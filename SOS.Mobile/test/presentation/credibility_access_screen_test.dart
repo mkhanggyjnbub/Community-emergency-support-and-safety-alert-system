@@ -27,13 +27,23 @@ void main() {
 
     expect(find.text('Access status'), findsOneWidget);
     expect(find.text('Restricted'), findsWidgets);
-    expect(find.text('Create comments'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Limited + review'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Limited + review'), findsOneWidget);
     expect(find.text('Used 1; 2 remaining of 3.'), findsOneWidget);
     expect(
       find.text('Pending moderator review before publication.'),
       findsOneWidget,
     );
+    await tester.scrollUntilVisible(
+      find.text('Create comments'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Create comments'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -51,6 +61,11 @@ void main() {
     expect(
       find.byKey(const ValueKey('credibility-access-score-bar')),
       findsOneWidget,
+    );
+    await tester.scrollUntilVisible(
+      find.text('All feature actions are available'),
+      300,
+      scrollable: find.byType(Scrollable).last,
     );
     expect(
       find.text('1-point buffer before restrictions may apply'),

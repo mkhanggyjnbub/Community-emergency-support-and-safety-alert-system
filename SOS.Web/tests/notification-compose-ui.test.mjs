@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import { test } from "vitest";
 
 const html = readFileSync(new URL("../pages/notification/notification.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../css/pages/notification.css", import.meta.url), "utf8");

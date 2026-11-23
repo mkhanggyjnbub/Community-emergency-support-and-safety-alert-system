@@ -5,7 +5,7 @@ import '../../providers/sos_provider.dart';
 
 Future<SosCloseReason?> showSosCloseReasonDialog(BuildContext context) {
   var selectedCode = 'safe';
-  final detailController = TextEditingController();
+  var detail = '';
   String? error;
 
   return showDialog<SosCloseReason>(
@@ -53,7 +53,6 @@ Future<SosCloseReason?> showSosCloseReasonDialog(BuildContext context) {
                 const SizedBox(height: 4),
                 TextField(
                   key: const ValueKey('sos-close-reason-detail'),
-                  controller: detailController,
                   autofocus: true,
                   maxLength: 500,
                   minLines: 2,
@@ -62,7 +61,8 @@ Future<SosCloseReason?> showSosCloseReasonDialog(BuildContext context) {
                     labelText: 'Vui lòng nhập lý do',
                     errorText: error,
                   ),
-                  onChanged: (_) {
+                  onChanged: (value) {
+                    detail = value;
                     if (error != null) setDialogState(() => error = null);
                   },
                 ),
@@ -78,8 +78,8 @@ Future<SosCloseReason?> showSosCloseReasonDialog(BuildContext context) {
           FilledButton(
             key: const ValueKey('confirm-close-sos'),
             onPressed: () {
-              final detail = detailController.text.trim();
-              if (selectedCode == 'other' && detail.isEmpty) {
+              final trimmedDetail = detail.trim();
+              if (selectedCode == 'other' && trimmedDetail.isEmpty) {
                 setDialogState(() => error = 'Vui lòng nhập lý do.');
                 return;
               }
@@ -87,7 +87,7 @@ Future<SosCloseReason?> showSosCloseReasonDialog(BuildContext context) {
                 dialogContext,
                 SosCloseReason(
                   code: selectedCode,
-                  detail: selectedCode == 'other' ? detail : null,
+                  detail: selectedCode == 'other' ? trimmedDetail : null,
                 ),
               );
             },
@@ -96,7 +96,7 @@ Future<SosCloseReason?> showSosCloseReasonDialog(BuildContext context) {
         ],
       ),
     ),
-  ).whenComplete(detailController.dispose);
+  );
 }
 
 Future<void> confirmAndStopActiveSos(

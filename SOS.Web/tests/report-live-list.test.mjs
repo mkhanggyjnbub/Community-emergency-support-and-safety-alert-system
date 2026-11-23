@@ -7,7 +7,7 @@ import { mountReportManagement } from '../js/pages/report-management.js';
 
 test('role filter lives in the table header and applies without submitting search', async () => {
   vi.clearAllMocks();
-  document.body.innerHTML = readFileSync('SOS.Web/pages/report/report-management.html', 'utf8');
+  document.body.innerHTML = readFileSync('pages/report/report-management.html', 'utf8');
   reportService.getSubjects.mockResolvedValue({ items: [], totalCount: 0 });
   await mountReportManagement();
   const role = document.getElementById('reportRole');
@@ -20,7 +20,7 @@ test('role filter lives in the table header and applies without submitting searc
   document.body.replaceChildren();
 });
 test('live refresh retains approved tab, page and applied filters', async () => {
-  document.body.innerHTML = readFileSync('SOS.Web/pages/report/report-management.html', 'utf8');
+  document.body.innerHTML = readFileSync('pages/report/report-management.html', 'utf8');
   const item = { subjectId: '1', accountType: 'user', fullName: 'Before', role: 'Customer', reportCount: 12 };
   reportService.getSubjects.mockResolvedValue({ items: [item], totalCount: 40 });
   await mountReportManagement();

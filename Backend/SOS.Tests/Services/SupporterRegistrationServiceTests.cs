@@ -65,6 +65,7 @@ public sealed class SupporterRegistrationServiceTests
     private readonly Mock<ILoginDeviceRepository> devices = new();
     private readonly Mock<IAuthTokenRepository> tokens = new();
     private readonly Mock<ISupporterLifecycleRepository> lifecycle = new();
+    private readonly Mock<ISupporterPerformanceRepository> performance = new();
     private readonly AppUser user = new() { AppUserId = Guid.NewGuid(), UserType = "Customer", Status = "active" };
     private SupporterRegistrationService Service(bool verified = true, bool pending = false, INotificationRepository? notices = null, SOS.BLL.Services.Interfaces.INotificationRealtimePublisher? realtime = null, CredibilityAccessPolicy? policy = null)
     {
@@ -74,7 +75,8 @@ public sealed class SupporterRegistrationServiceTests
         var work = new Mock<IAuthUnitOfWork>();
         work.Setup(w=>w.ExecuteAsync(It.IsAny<string>(),It.IsAny<Func<CancellationToken,Task<SupporterRegistrationResponse>>>(),It.IsAny<CancellationToken>()))
             .Returns((string key, Func<CancellationToken,Task<SupporterRegistrationResponse>> action, CancellationToken ct)=>action(ct));
-        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object, notices, realtime, credibilityPolicy: policy, lifecycle: lifecycle.Object);
+        return new(users.Object, registrations.Object, work.Object, staff.Object, devices.Object, tokens.Object,
+            performance.Object, notices, realtime, credibilityPolicy: policy, lifecycle: lifecycle.Object);
     }
     [TestMethod]
     public async Task VerifiedCustomerCreatesPendingApplicationWithoutChangingRole()
@@ -186,6 +188,8 @@ public sealed class SupporterRegistrationServiceTests
         Assert.AreEqual(admin,row.ReviewedByStaffId);Assert.IsNotNull(row.ReviewedAt);
         await Assert.ThrowsExactlyAsync<ConflictException>(()=>service.ReviewAsync(row.RegistrationId,admin,true,"Eligibility verified",default));
         devices.Verify(r=>r.RevokeAllAsync(user.AppUserId,false,It.IsAny<DateTime>(),It.IsAny<CancellationToken>()),Times.Once);
+        performance.Verify(repository => repository.InitializePointsIfMissingAsync(
+            user.AppUserId, 80, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
     [TestMethod]
     public async Task AdministratorCannotReviewAndRejectionRequiresReason()

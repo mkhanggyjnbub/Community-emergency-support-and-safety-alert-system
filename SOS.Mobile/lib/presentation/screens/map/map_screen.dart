@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 import '../../../app/theme.dart';
 import '../../../config/api_config.dart';
 import '../../widgets/map_comment_section.dart';
+import '../../widgets/sticky_comment_visibility.dart';
 import '../../../models/checkpoint_model.dart';
 import '../../../models/credibility_model.dart';
 import '../../../models/dangerous_route_model.dart';
@@ -235,10 +236,23 @@ class _MapScreenState extends State<MapScreen> {
   DateTime? _lastVerificationPromptAt;
   bool _dangerAlertDialogOpen = false;
   bool _credibilityAccessRequested = false;
+  bool? _wasMainMapTabActive;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final tabs = MainTabScope.of(context);
+    final isMainMapTabActive = tabs?.selectedIndex == 2;
+    final wasMainMapTabActive = _wasMainMapTabActive;
+    _wasMainMapTabActive = tabs == null ? null : isMainMapTabActive;
+    if (wasMainMapTabActive == false && isMainMapTabActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || MainTabScope.maybeOf(context)?.selectedIndex != 2) {
+          return;
+        }
+        unawaited(_focusCurrentLocationOnTabReturn());
+      });
+    }
     final provider = context.read<MapProvider>();
     if (!_credibilityAccessRequested) {
       _credibilityAccessRequested = true;
@@ -635,13 +649,23 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _focusCurrentLocationOnOpen() async {
     if (_hasAutoFocusedCurrentLocation) return;
     _hasAutoFocusedCurrentLocation = true;
+    await _focusCurrentLocation();
+  }
+
+  Future<void> _focusCurrentLocationOnTabReturn() async {
+    if (_map == null || _currentLocationMarkerManager == null) return;
+    await _focusCurrentLocation();
+  }
+
+  Future<void> _focusCurrentLocation() async {
     final provider = _provider;
     if (provider == null) return;
+    final map = _map;
     final location = await provider.startCurrentLocationTracking(
       requestPermissionIfDenied: true,
       preferLastKnownPosition: true,
     );
-    if (!mounted || location == null) return;
+    if (!mounted || !identical(map, _map) || location == null) return;
     await _showCurrentLocation(location);
   }
 
@@ -2919,6 +2943,7 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _viewportKey = GlobalKey();
   final GlobalKey _commentsKey = GlobalKey();
+  final GlobalKey _composerKey = GlobalKey();
   bool _commentsActive = false;
   bool _visibilityCheckScheduled = false;
 
@@ -2960,12 +2985,20 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
     final commentsBottom = commentsTop + commentsBox.size.height;
     final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
     final viewportBottom = viewportTop + viewportBox.size.height;
+    final composerBox = _composerKey.currentContext?.findRenderObject();
+    final composerHeight = composerBox is RenderBox && composerBox.hasSize
+        ? composerBox.size.height
+        : 0.0;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final nextActive = keyboardVisible && _commentsActive
-        ? true
-        : _commentsActive
-        ? commentsBottom > viewportTop && commentsTop < viewportBottom + 96
-        : commentsBottom > viewportTop && commentsTop < viewportBottom;
+    final nextActive = shouldShowStickyCommentComposer(
+      isActive: _commentsActive,
+      keyboardVisible: keyboardVisible,
+      commentsTop: commentsTop,
+      commentsBottom: commentsBottom,
+      viewportTop: viewportTop,
+      viewportBottom: viewportBottom,
+      composerHeight: composerHeight,
+    );
     if (nextActive != _commentsActive) {
       setState(() => _commentsActive = nextActive);
     }
@@ -3006,6 +3039,7 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
           Offstage(
             offstage: !_commentsActive,
             child: DecoratedBox(
+              key: _composerKey,
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface,
                 border: Border(

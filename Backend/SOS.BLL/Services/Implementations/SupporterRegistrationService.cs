@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using SOS.BLL.Policies.Credibility;
 namespace SOS.BLL.Services.Implementations;
 public sealed class SupporterRegistrationService(IUserRepository users, ISupporterRegistrationRepository registrations, IAuthUnitOfWork work, IStaffRepository staff, ILoginDeviceRepository devices, IAuthTokenRepository tokens,
+    ISupporterPerformanceRepository performance,
     INotificationRepository? notifications = null, INotificationRealtimePublisher? realtime = null, ILogger<SupporterRegistrationService>? logger = null,
     CredibilityAccessPolicy? credibilityPolicy = null,
     ICredibilityAccessService? credibilityAccess = null,
@@ -159,6 +160,8 @@ public sealed class SupporterRegistrationService(IUserRepository users, ISupport
                         applicant.UserType = "Supporter";
                         applicant.SupporterStatus = "active";
                         applicant.UpdatedAt = now;
+                        await performance.InitializePointsIfMissingAsync(
+                            applicant.AppUserId, SupporterPointDefaults.InitialBalance, now, token);
                     }
                     await devices.RevokeAllAsync(applicant.AppUserId, false, now, token);
                     foreach (var purpose in new[] { "otp", "password_reset", "email_verification" })

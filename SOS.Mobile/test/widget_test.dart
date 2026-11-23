@@ -310,7 +310,7 @@ void main() {
       ..activeSosAccepted = true
       ..activeSupporterCount = 2
       ..latestSupporterName = 'Supporter B'
-      ..activeSupporters = const [
+      ..activeSupporters = [
         SosTrackingSupporter(
           rescueRequestId: 'rescue-1',
           supporterUserId: 'supporter-1',
@@ -318,6 +318,7 @@ void main() {
           supporterAvatarUrl: 'https://example.test/supporter.jpg',
           supporterPhoneNumber: '0909123456',
           status: 'en_route',
+          respondedAt: DateTime.now().subtract(const Duration(minutes: 4)),
         ),
         SosTrackingSupporter(
           rescueRequestId: 'rescue-2',
@@ -325,6 +326,7 @@ void main() {
           additionalRescueRequestId: 'additional-1',
           supporterName: 'Supporter B',
           status: 'accepted',
+          respondedAt: DateTime.now(),
         ),
       ]
       ..activeAdditionalRescueRequests = [
@@ -380,6 +382,12 @@ void main() {
       find.byKey(const ValueKey('call-supporter-rescue-1')),
       findsOneWidget,
     );
+    final oldReport = find.byKey(const ValueKey('report-supporter-rescue-1'));
+    final newReport = find.byKey(const ValueKey('report-supporter-rescue-2'));
+    expect(tester.widget<TextButton>(oldReport).onPressed, isNotNull);
+    expect(tester.widget<TextButton>(newReport).onPressed, isNull);
+    expect(find.text('Available 3 minutes after acceptance.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('opens the SOS countdown from the Timer navigation item', (

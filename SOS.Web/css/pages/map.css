@@ -2300,6 +2300,10 @@
     "sidebar content";
 }
 
+.map-fullscreen-page .app-shell[data-layout="staff"][data-sidebar-collapsed] {
+  grid-template-columns: 5rem minmax(0, 1fr);
+}
+
 @media (max-width: 48rem) {
   .map-fullscreen-page .app-shell[data-layout="staff"] {
     grid-template-columns: minmax(0, 1fr);

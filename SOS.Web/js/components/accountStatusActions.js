@@ -6,27 +6,32 @@ export function mountAccountStatusActions(profile, type, session, root = documen
   const remove = root.getElementById('btnDeleteAccount');
   const allowed = session.loginType === 'STAFF' && session.role === 'Administrator' && profile.id !== session.userId;
   const deleted = profile.status === 'deleted', suspended = profile.status === 'suspended';
-  suspend.hidden = !allowed || deleted;
-  remove.hidden = !allowed;
-  suspend.dataset.action = suspended ? 'activate' : 'suspend';
+  const pending = profile.status === 'pending';
+  const restoreRegistration = (suspended || deleted) && profile.canRestoreRegistration;
+  suspend.hidden = !allowed || deleted || pending;
+  remove.hidden = !allowed || pending || (suspended && restoreRegistration);
+  suspend.dataset.action = suspended ? (restoreRegistration ? 'restore-registration' : 'activate') : 'suspend';
   if (suspended) {
     suspend.replaceChildren();
     const icon = document.createElement('span'); icon.textContent = '✓'; icon.setAttribute('aria-hidden', 'true');
-    suspend.append(icon, document.createTextNode('Unban Account'));
+    suspend.append(icon, document.createTextNode(restoreRegistration ? 'Restore Registration' : 'Unban Account'));
   }
-  remove.dataset.action = deleted ? 'restore' : 'delete';
-  remove.querySelector('span').textContent = deleted ? 'Restore Account' : 'Delete Account';
+  remove.dataset.action = deleted ? (restoreRegistration ? 'restore-registration' : 'restore') : 'delete';
+  remove.querySelector('span').textContent = deleted
+    ? (restoreRegistration ? 'Restore Registration' : 'Restore Account')
+    : 'Delete Account';
   let busy = false;
   async function update(status, message) {
     if (!allowed || busy) return;
     const destructive = status === 'deleted';
+    const pending = status === 'pending';
     const confirmed = await confirmAction({
-      title: destructive ? 'Delete this account?' : status === 'suspended' ? 'Suspend this account?' : 'Restore account access?',
+      title: destructive ? 'Delete this account?' : status === 'suspended' ? 'Suspend this account?' : pending ? 'Restore registration?' : 'Restore account access?',
       message,
       detail: destructive
         ? 'The account will no longer be able to sign in. An administrator can restore it later.'
         : 'This change takes effect immediately and is recorded in the system activity log.',
-      confirmLabel: destructive ? 'Delete account' : status === 'suspended' ? 'Suspend account' : 'Restore access',
+      confirmLabel: destructive ? 'Delete account' : status === 'suspended' ? 'Suspend account' : pending ? 'Restore registration' : 'Restore access',
       tone: destructive ? 'danger' : 'warning',
     });
     if (!confirmed || busy) return;
@@ -34,12 +39,12 @@ export function mountAccountStatusActions(profile, type, session, root = documen
     try {
       await accountService.updateAccountStatus(profile.code, type, status);
       await showNotice({
-        title: destructive ? 'Account deleted' : status === 'suspended' ? 'Account suspended' : 'Account restored',
+        title: destructive ? 'Account deleted' : status === 'suspended' ? 'Account suspended' : pending ? 'Registration restored' : 'Account restored',
         message: destructive
           ? 'The account can no longer sign in. It can be restored by an administrator.'
           : status === 'suspended'
             ? 'Account access has been suspended successfully.'
-            : 'Account access has been restored successfully.',
+            : pending ? 'The user can request a new code to verify their email.' : 'Account access has been restored successfully.',
         tone: 'success',
       });
       reload();
@@ -52,11 +57,19 @@ export function mountAccountStatusActions(profile, type, session, root = documen
     }
     finally { busy = false; suspend.disabled = remove.disabled = false; }
   }
+  function restorePendingRegistration() {
+    return update('pending', 'Allow the user to resume registration by verifying their email?');
+  }
   suspend.onclick = () => {
-    if (deleted) return;
+    if (suspend.hidden) return;
+    if (restoreRegistration) return restorePendingRegistration();
     return update(suspended ? 'active' : 'suspended', suspended
       ? 'Are you sure you want to unban this account?' : 'Are you sure you want to suspend this account?');
   };
-  remove.onclick = () => update(deleted ? 'active' : 'deleted', deleted
-    ? 'Are you sure you want to restore this account?' : 'Are you sure you want to delete this account?');
+  remove.onclick = () => {
+    if (remove.hidden) return;
+    if (restoreRegistration && deleted) return restorePendingRegistration();
+    return update(deleted ? 'active' : 'deleted', deleted
+      ? 'Are you sure you want to restore this account?' : 'Are you sure you want to delete this account?');
+  };
 }

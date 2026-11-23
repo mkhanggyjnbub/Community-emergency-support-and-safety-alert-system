@@ -9,8 +9,7 @@ public sealed record LiveLocationSampleData(
     LiveDeviceStatusData? Device = null);
 
 public sealed record LiveDeviceStatusData(DateTimeOffset CapturedAt, int? BatteryPercentage,
-    bool? IsCharging, string? NetworkType, bool WifiSsidConsent, string? WifiSsid,
-    string WifiSsidStatus);
+    string? NetworkType);
 
 public sealed record LiveLocationStateData(
     Guid UserId,

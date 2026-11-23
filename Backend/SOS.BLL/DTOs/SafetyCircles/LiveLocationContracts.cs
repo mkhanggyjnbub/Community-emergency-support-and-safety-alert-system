@@ -9,8 +9,7 @@ public sealed record UpdateLiveLocationRequest(double Latitude, double Longitude
     double? Accuracy, DateTimeOffset CapturedAt, double? Speed = null, LiveDeviceStatus? Device = null);
 
 public sealed record LiveDeviceStatus(DateTimeOffset CapturedAt, int? BatteryPercentage = null,
-    bool? IsCharging = null, string? NetworkType = null, bool WifiSsidConsent = false,
-    string? WifiSsid = null, string? WifiSsidStatus = null);
+    string? NetworkType = null);
 
 public sealed record UpdateLocationConsentRequest(bool Consent);
 

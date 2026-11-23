@@ -62,14 +62,16 @@ class _EkycScreenState extends State<EkycScreen> {
   }
 
   Widget panel(Widget child) => Container(
-    padding: const EdgeInsets.all(20),
     margin: const EdgeInsets.only(bottom: 16),
-    decoration: BoxDecoration(
+    child: Material(
       color: Colors.white,
-      border: Border.all(color: AppPalette.border),
-      borderRadius: BorderRadius.circular(20),
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: AppPalette.border),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: const EdgeInsets.all(20), child: child),
     ),
-    child: child,
   );
   @override
   Widget build(BuildContext context) {

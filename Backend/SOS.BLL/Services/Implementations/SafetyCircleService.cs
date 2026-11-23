@@ -247,6 +247,9 @@ public sealed class SafetyCircleService : ISafetyCircleService
             throw new ArgumentException(null, nameof(code));
 
         var circle = await ResolveCircleAsync(userId, trimmedCode, cancellationToken);
+        var member = await _safetyCircleRepository.GetMemberByCircleAndUserAsync(
+            circle.CircleId, userId, cancellationToken);
+        EnsureCanRequestJoin(member);
 
         return circle.ToJoinPreviewResponse();
     }
@@ -269,8 +272,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
 
         var member = await _safetyCircleRepository.GetMemberByCircleAndUserAsync(
             circle.CircleId, userId, cancellationToken);
-        if (member is not null && (member.Status == "accepted" || member.Status == "invited"))
-            throw new InvalidOperationException("You already belong to this circle or have a pending request.");
+        EnsureCanRequestJoin(member);
 
         if (member is null)
         {
@@ -358,6 +360,14 @@ public sealed class SafetyCircleService : ISafetyCircleService
             throw new InvalidOperationException("You cannot join your own Safety Circle.");
         return await _safetyCircleRepository.GetOrCreateOverviewByOwnerAsync(target.AppUserId, cancellationToken)
             ?? throw new KeyNotFoundException();
+    }
+
+    private static void EnsureCanRequestJoin(SafetyCircleMember? member)
+    {
+        if (member?.Status == "accepted")
+            throw new InvalidOperationException("You have already joined this Safety Circle.");
+        if (member?.Status == "invited")
+            throw new InvalidOperationException("You already have a pending request to join this Safety Circle.");
     }
 
     private Task EnsureManagementAllowedAsync(Guid userId, CancellationToken cancellationToken) =>

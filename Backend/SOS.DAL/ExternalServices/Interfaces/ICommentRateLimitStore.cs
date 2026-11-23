@@ -10,6 +10,13 @@ public interface ICommentRateLimitStore
         CommentRateLimitReservation reservation,
         CancellationToken cancellationToken = default);
 
+    Task<bool> RemoveDuplicateAsync(
+        Guid userId,
+        string targetType,
+        Guid targetId,
+        string contentHash,
+        CancellationToken cancellationToken = default);
+
     Task<CommentRateLimitRenewalResult> RenewAsync(
         CommentRateLimitReservation reservation,
         CancellationToken cancellationToken = default);

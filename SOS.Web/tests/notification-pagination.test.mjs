@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
@@ -42,13 +42,15 @@ test('notification list does not count duplicate IDs twice', () => {
   assert.equal(page.remaining, 1);
 });
 
-test('staff notification page uses a dedicated scroll panel and view-more control', async () => {
+test('staff notification page uses a dedicated scroll panel and pagination controls', async () => {
   const [html, source] = await Promise.all([
     readFile(new URL('../pages/notification/notification.html', import.meta.url), 'utf8'),
     readFile(new URL('../js/pages/notificationPage.js', import.meta.url), 'utf8'),
   ]);
   assert.match(html, /data-list-panel/);
-  assert.match(html, /data-load-more/);
-  assert.match(source, /canCreate \? NOTIFICATION_PAGE_SIZE : Number\.MAX_SAFE_INTEGER/);
+  assert.match(html, /data-pagination/);
+  assert.match(html, /data-page-previous/);
+  assert.match(html, /data-page-next/);
+  assert.match(source, /NOTIFICATION_PAGE_SIZE/);
   assert.match(source, /notification-list-panel--managed/);
 });

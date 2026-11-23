@@ -112,8 +112,9 @@ class _RescueRequestDetailsScreenState
                     rescue.message.trim().isEmpty
                         ? 'No additional message was provided.'
                         : rescue.message,
-                    style: Theme.of(context).textTheme.bodyLarge
-                        ?.copyWith(height: 1.5),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyLarge?.copyWith(height: 1.5),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -298,8 +299,9 @@ class _RescueRequestDetailsScreenState
       final message = result.recipientCount == 0
           ? 'Request recorded, but no additional responders are currently available.'
           : _successMessage(result);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     } catch (_) {
       if (!mounted) return;
       final provider = context.read<RescueProvider>();
@@ -417,7 +419,7 @@ class _RescueRequestDetailsScreenState
 
   Future<void> _cancelAcceptedRescue(RescueDetail rescue) async {
     final formKey = GlobalKey<FormState>();
-    final reasonController = TextEditingController();
+    var cancellationReason = '';
     final reason = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -434,7 +436,6 @@ class _RescueRequestDetailsScreenState
               const SizedBox(height: 16),
               TextFormField(
                 key: const ValueKey('rescue-cancel-reason'),
-                controller: reasonController,
                 maxLength: 500,
                 minLines: 3,
                 maxLines: 5,
@@ -447,6 +448,7 @@ class _RescueRequestDetailsScreenState
                 validator: (value) => value == null || value.trim().isEmpty
                     ? 'Enter a reason before cancelling.'
                     : null,
+                onChanged: (value) => cancellationReason = value,
               ),
             ],
           ),
@@ -460,7 +462,7 @@ class _RescueRequestDetailsScreenState
             key: const ValueKey('confirm-rescue-cancellation'),
             onPressed: () {
               if (formKey.currentState?.validate() != true) return;
-              Navigator.pop(dialogContext, reasonController.text.trim());
+              Navigator.pop(dialogContext, cancellationReason.trim());
             },
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(dialogContext).colorScheme.error,
@@ -470,7 +472,6 @@ class _RescueRequestDetailsScreenState
         ],
       ),
     );
-    reasonController.dispose();
     if (reason == null || !mounted) return;
 
     setState(() => _cancelling = true);
@@ -554,8 +555,9 @@ class _AdditionalSupportSheetState extends State<_AdditionalSupportSheet> {
           children: [
             Text(
               'Request reinforcement',
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w700),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
             Text(
@@ -672,8 +674,9 @@ class _CompletionStateCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(message),
@@ -712,8 +715,9 @@ class _SituationHeader extends StatelessWidget {
               Expanded(
                 child: Text(
                   detail.requesterName,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               _StatusLabel(value: detail.dangerLevel, danger: true),
@@ -795,8 +799,9 @@ class _DetailSection extends StatelessWidget {
         children: [
           Text(
             title,
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 12),
           child,

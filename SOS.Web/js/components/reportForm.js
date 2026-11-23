@@ -1,4 +1,4 @@
-import { reportService } from "../services/reportService.js?v=20261119.2";
+import { reportService } from "../services/reportService.js";
 const LABELS = { checkpoint: "Checkpoint", dangerous_route: "Dangerous route", danger_zone: "Danger zone", sos: "SOS request", comment: "Comment" };
 function node(tag, cls, text) {
   const el = document.createElement(tag); if (cls) el.className = cls;
@@ -6,6 +6,7 @@ function node(tag, cls, text) {
 }
 export function createReportButton(target, session, { sidebar = false } = {}) {
   if (session?.loginType !== "USER" || !["Customer", "Supporter"].includes(session?.role)) return null;
+  if (target.targetType === "sos" && session.role !== "Supporter") return null;
   const button = node("button", sidebar ? "map-report-trigger" : "report-open-button", "⚑");
   button.type = "button"; button.title = `Report ${LABELS[target.targetType] || 'item'}`;
   button.setAttribute("aria-label", button.title);
@@ -110,7 +111,7 @@ export function openReportForm(target, trigger) {
     });
     body.append(photoLabel, camera, node("small", "report-form__hint", "Use your camera to take a photo. Existing images cannot be selected."), video, capture, stop, preview, remove);
   }
-  if (target.targetType === "sos") body.append(node("p", "report-form__hint", "Only Supporters who participated in this rescue can report it, once resolved or 15 minutes after it was triggered. These reports are reviewed automatically."));
+  if (target.targetType === "sos") body.append(node("p", "report-form__hint", "Only Supporters who participated in this rescue can report it, once resolved or 15 minutes after it was triggered. A dispatcher reviews these reports."));
   const status = node("p", "report-form__status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); body.append(status);
   const footer = node("footer", "report-form__footer");
   const cancel = node("button", "report-form__cancel", "Cancel"); cancel.type = "button";
@@ -191,7 +192,9 @@ export function openReportForm(target, trigger) {
       const currentAccess = await loadReportAccess();
       const outcome = result?.status === "valid"
         ? "Your report has been submitted and automatically approved."
-        : "Your report has been submitted and is pending review.";
+        : result?.status === "invalid"
+          ? "Your report was submitted and automatically marked invalid."
+          : "Your report has been submitted and is pending review.";
       const accessSummary = currentAccess?.accessMode === "RequireReview"
         ? ` Your current credibility level requires moderator review. ${currentAccess.remaining} of ${currentAccess.limit} standard submissions remain in the current ${currentAccess.windowMinutes}-minute window.`
         : currentAccess?.accessMode === "RateLimit"

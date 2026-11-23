@@ -22,9 +22,13 @@
   grid-template-columns: 17.5rem minmax(0, 1fr);
 }
 
+.app-shell[data-layout="staff"][data-sidebar-collapsed] {
+  grid-template-columns: 5rem minmax(0, 1fr);
+}
+
 .app-shell[data-layout="staff"] > [data-component="sidebar"] {
   min-height: 0;
-  background: var(--brand-ground);
+  background: var(--brand-ink);
 }
 
 .app-shell[data-layout="staff"] > [data-component="sidebar"] > .sidebar__nav--staff {
@@ -35,7 +39,7 @@
 }
 
 .app-shell[data-layout="staff"] .navbar__menu-toggle {
-  display: none;
+  display: grid;
 }
 
 .app-shell[hidden] {

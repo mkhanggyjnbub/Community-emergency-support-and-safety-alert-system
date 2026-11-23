@@ -26,8 +26,7 @@ public sealed class CheckpointRepository : ICheckpointRepository
         if (!includeUnapproved)
             query = query.Where(item => item.Status == "approved"
                 && item.Visibility == "public"
-                && item.ExpiresAt != null
-                && item.ExpiresAt > DateTime.UtcNow);
+                && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow));
 
         var checkpoints = await query
             .OrderByDescending(item => item.CreatedAt)
@@ -44,8 +43,7 @@ public sealed class CheckpointRepository : ICheckpointRepository
             item => item.CheckpointId == checkpointId
                 && (includeUnapproved || (item.Status == "approved"
                     && item.Visibility == "public"
-                    && item.ExpiresAt != null
-                    && item.ExpiresAt > DateTime.UtcNow)),
+                    && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow))),
             cancellationToken);
         return checkpoint is null ? null : ToData(checkpoint);
     }
@@ -414,7 +412,7 @@ public sealed class CheckpointRepository : ICheckpointRepository
     {
         return string.Equals(checkpoint.Status, "approved", StringComparison.OrdinalIgnoreCase)
             && string.Equals(checkpoint.Visibility, "public", StringComparison.OrdinalIgnoreCase)
-            && checkpoint.ExpiresAt > DateTime.UtcNow;
+            && (checkpoint.ExpiresAt is null || checkpoint.ExpiresAt > DateTime.UtcNow);
     }
 
     private sealed record CheckpointChangePayload(

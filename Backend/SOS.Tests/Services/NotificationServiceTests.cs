@@ -1500,6 +1500,10 @@ public sealed class NotificationServiceTests
             Task.FromResult(AddedEntities.FirstOrDefault(notification =>
                 notification.NotificationId == notificationId && notification.CreatedByStaffId == staffId));
 
+        public Task<int> CancelScheduledNotificationAsync(
+            Guid notificationId, Guid staffId,
+            CancellationToken cancellationToken = default) => Task.FromResult(0);
+
         public void DeleteRecipient(NotificationRecipient recipient) => DeletedRecipient = recipient;
 
         public Task<(IReadOnlyList<Guid> AppUserIds, IReadOnlyList<Guid> StaffIds)> ResolveTargetsAsync(

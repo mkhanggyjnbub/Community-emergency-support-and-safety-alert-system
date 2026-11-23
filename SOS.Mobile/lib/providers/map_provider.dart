@@ -614,11 +614,7 @@ class MapProvider extends ChangeNotifier {
         final now = DateTime.now().toUtc();
         _dangerZones = (await dangerZoneRepository.getDangerZones())
             .where(
-              (zone) => _isMapItemActive(
-                zone.expiresAt,
-                now,
-                requiresExpiration: true,
-              ),
+              (zone) => _isMapItemActive(zone.expiresAt, now),
             )
             .toList(growable: false);
         if (_disposed) return;
@@ -903,8 +899,7 @@ class MapProvider extends ChangeNotifier {
       final now = DateTime.now().toUtc();
       final zones = (await repository.getDangerZones())
           .where(
-            (zone) =>
-                _isMapItemActive(zone.expiresAt, now, requiresExpiration: true),
+            (zone) => _isMapItemActive(zone.expiresAt, now),
           )
           .toList(growable: false);
       if (_disposed) return;
@@ -1804,20 +1799,12 @@ class MapProvider extends ChangeNotifier {
     final now = DateTime.now().toUtc();
     final merged = <String, CheckpointModel>{
       for (final checkpoint in publicCheckpoints)
-        if (_isMapItemActive(
-          checkpoint.expiresAt,
-          now,
-          requiresExpiration: true,
-        ))
+        if (_isMapItemActive(checkpoint.expiresAt, now))
           checkpoint.id: checkpoint,
       for (final checkpoint in ownedCheckpoints)
         if ((checkpoint.status == 'approved' ||
                 checkpoint.status == 'pending') &&
-            _isMapItemActive(
-              checkpoint.expiresAt,
-              now,
-              requiresExpiration: checkpoint.visibility == 'public',
-            ))
+            _isMapItemActive(checkpoint.expiresAt, now))
           checkpoint.id: checkpoint,
     };
     return merged.values.toList(growable: false);
@@ -1830,25 +1817,18 @@ class MapProvider extends ChangeNotifier {
     final now = DateTime.now().toUtc();
     final merged = <String, DangerousRouteModel>{
       for (final route in publicRoutes)
-        if (_isMapItemActive(route.expiresAt, now, requiresExpiration: true))
+        if (_isMapItemActive(route.expiresAt, now))
           route.id: route,
       for (final route in ownedRoutes)
         if ((route.status == 'approved' || route.status == 'pending') &&
-            _isMapItemActive(
-              route.expiresAt,
-              now,
-              requiresExpiration: route.visibility == 'public',
-            ))
+            _isMapItemActive(route.expiresAt, now))
           route.id: route,
     };
     return merged.values.toList(growable: false);
   }
 
-  static bool _isMapItemActive(
-    DateTime? expiresAt,
-    DateTime now, {
-    bool requiresExpiration = false,
-  }) => expiresAt?.isAfter(now) ?? !requiresExpiration;
+  static bool _isMapItemActive(DateTime? expiresAt, DateTime now) =>
+      expiresAt?.isAfter(now) ?? true;
 
   static double _distanceMeters(
     double firstLatitude,
@@ -1880,11 +1860,7 @@ class MapProvider extends ChangeNotifier {
       if (checkpoint.status != 'approved' ||
           checkpoint.visibility != 'public' ||
           !checkpoint.hasValidCoordinates ||
-          !_isMapItemActive(
-            checkpoint.expiresAt,
-            now,
-            requiresExpiration: true,
-          )) {
+          !_isMapItemActive(checkpoint.expiresAt, now)) {
         continue;
       }
       final distance = _distanceMeters(
@@ -1909,7 +1885,7 @@ class MapProvider extends ChangeNotifier {
       if (route.status != 'approved' ||
           route.visibility != 'public' ||
           !route.hasValidCoordinates ||
-          !_isMapItemActive(route.expiresAt, now, requiresExpiration: true)) {
+          !_isMapItemActive(route.expiresAt, now)) {
         continue;
       }
       final distance = route.distanceTo(location.latitude, location.longitude);
@@ -1928,7 +1904,7 @@ class MapProvider extends ChangeNotifier {
     for (final zone in _dangerZones) {
       if (zone.status != 'approved' ||
           !zone.hasValidBoundary ||
-          !_isMapItemActive(zone.expiresAt, now, requiresExpiration: true)) {
+          !_isMapItemActive(zone.expiresAt, now)) {
         continue;
       }
       final distance = zone.distanceTo(location.latitude, location.longitude);
@@ -2024,26 +2000,17 @@ class MapProvider extends ChangeNotifier {
     final now = DateTime.now().toUtc();
     final checkpoints = _checkpoints
         .where(
-          (item) => _isMapItemActive(
-            item.expiresAt,
-            now,
-            requiresExpiration: item.visibility == 'public',
-          ),
+          (item) => _isMapItemActive(item.expiresAt, now),
         )
         .toList(growable: false);
     final routes = _dangerousRoutes
         .where(
-          (item) => _isMapItemActive(
-            item.expiresAt,
-            now,
-            requiresExpiration: item.visibility == 'public',
-          ),
+          (item) => _isMapItemActive(item.expiresAt, now),
         )
         .toList(growable: false);
     final zones = _dangerZones
         .where(
-          (item) =>
-              _isMapItemActive(item.expiresAt, now, requiresExpiration: true),
+          (item) => _isMapItemActive(item.expiresAt, now),
         )
         .toList(growable: false);
     if (checkpoints.length == _checkpoints.length &&

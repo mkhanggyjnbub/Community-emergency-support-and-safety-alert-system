@@ -28,4 +28,5 @@ public sealed record CommentDeleteData(
     Guid AuthorUserId,
     string Status,
     string TargetType,
-    Guid TargetId);
+    Guid TargetId,
+    string Content);
