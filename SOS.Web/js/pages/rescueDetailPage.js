@@ -95,7 +95,7 @@ function createAdditionalDialog() {
   const dialog = element("dialog", "rescue-additional-dialog");
   dialog.setAttribute("aria-labelledby", "rescueDetailAdditionalTitle");
   const form = element("form", "rescue-additional-dialog__form");
-  const title = element("h2", "", "Request reinforcement");
+  const title = element("h2", "", "Additional Rescue Requests");
   title.id = "rescueDetailAdditionalTitle";
   const context = element("p", "rescue-additional-dialog__context");
   const reasonLabel = element("label", "rescue-additional-dialog__label", "Why is reinforcement needed?");
@@ -284,7 +284,7 @@ function renderDetail(root, detail, {
     const additional = element(
       "button",
       "rescue-detail__action",
-      "Request reinforcement",
+      "Additional Rescue Requests",
     );
     additional.type = "button";
     additional.addEventListener("click", onAdditional);
