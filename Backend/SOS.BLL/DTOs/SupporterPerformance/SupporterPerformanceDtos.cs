@@ -1,6 +1,12 @@
 namespace SOS.BLL.DTOs.SupporterPerformance;
 
-public sealed record SupportPointResponseDto(Guid UserId, string FullName, int SupportPoints);
+public sealed record SupportPointResponseDto(
+    Guid UserId,
+    string FullName,
+    int SupportPoints,
+    string UserType,
+    string? SupporterStatus,
+    SupporterLifecycleSummaryDto? Lifecycle);
 
 public sealed record SupporterPerformanceResponseDto(
     Guid UserId,
@@ -12,7 +18,9 @@ public sealed record SupporterPerformanceResponseDto(
     int CancelledTasks,
     int DeclinedTasks,
     decimal SuccessRate,
-    decimal? AverageResponseSeconds);
+    decimal? AverageResponseSeconds,
+    string? SupporterStatus = null,
+    SupporterLifecycleSummaryDto? Lifecycle = null);
 
 public sealed record SupportPointHistoryItemDto(
     Guid SupportPointHistoryId,

@@ -5,6 +5,13 @@ namespace SOS.DAL.Repositories.Implementations;
 
 internal static class PenaltyApplication
 {
+    private static readonly HashSet<string> HardDemotionBehaviorCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SUPPORTER_MONEY_EXTORTION",
+        "SUPPORTER_ABANDON_MISSION",
+        "SUPPORTER_UNSAFE_RESCUE_CONDUCT"
+    };
+
     internal static async Task<ViolationRecord> ApplyAsync(SosDbContext db, AppUser user, Penalty penalty,
         Guid? handledByStaffId, Guid? sourceReportId, string reason, string idempotencyKey, DateTime now, CancellationToken cancellationToken)
     {
@@ -80,8 +87,7 @@ internal static class PenaltyApplication
         {
             supporterPerformance.CurrentSupportPoints -= appliedSupportPointDeduction;
             supporterPerformance.UpdatedAt = now;
-            SupporterPointSuspension.ApplyAfterDeduction(user, supporterPerformance.CurrentSupportPoints, now);
-            await db.SupportPointHistories.AddAsync(new SupportPointHistory
+            var supportHistory = new SupportPointHistory
             {
                 SupportPointHistoryId = Guid.NewGuid(),
                 SupporterUserId = userId,
@@ -93,7 +99,26 @@ internal static class PenaltyApplication
                 PerformedByStaffId = handledByStaffId,
                 IdempotencyKey = $"violation:{record.ViolationRecordId}:support-point",
                 CreatedAt = now
-            }, cancellationToken);
+            };
+            await db.SupportPointHistories.AddAsync(supportHistory, cancellationToken);
+            await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
+                db, user, supporterPerformance, reason, idempotencyKey, now,
+                supportHistory.SupportPointHistoryId, record.ViolationRecordId,
+                handledByStaffId, cancellationToken);
+        }
+
+        if (string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) &&
+            HardDemotionBehaviorCodes.Contains(penalty.Behavior.BehaviorCode))
+        {
+            supporterPerformance ??= await db.SupporterPerformances
+                .FromSqlInterpolated(
+                    $"SELECT * FROM supporter_performance WHERE supporter_user_id = {userId} FOR UPDATE")
+                .SingleAsync(cancellationToken);
+            await SupporterLifecyclePersistence.DemoteAsync(
+                db, user, supporterPerformance, "hard_demotion", reason,
+                penalty.Behavior.BehaviorCode,
+                idempotencyKey + ":hard-demotion", now, null,
+                record.ViolationRecordId, null, handledByStaffId, cancellationToken);
         }
 
         user.UpdatedAt = now;

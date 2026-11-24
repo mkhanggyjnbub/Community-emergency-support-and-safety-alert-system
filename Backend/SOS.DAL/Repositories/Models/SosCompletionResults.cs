@@ -12,4 +12,5 @@ public sealed record SosCompletionDecisionResult(
     Guid RequesterUserId,
     IReadOnlyList<Guid> SupporterUserIds,
     bool Completed,
-    bool AutoClosed);
+    bool AutoClosed,
+    IReadOnlyList<Guid> DemotedSupporterUserIds);

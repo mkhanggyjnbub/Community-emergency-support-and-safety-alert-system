@@ -124,10 +124,54 @@ export async function mountProfileSupportPoints(root = document) {
     feedback.textContent = "Loading Support Points...";
     try {
       const data = await supporterPerformanceService.getPoints();
-      root.getElementById("currentSupportPointsValue").textContent = String(data.supportPoints ?? 0);
+      const points = Math.max(0, Math.min(100, Number(data.supportPoints ?? 0)));
+      root.getElementById("currentSupportPointsValue").textContent = `${points} / 100`;
+      const bar = root.getElementById("currentSupportPointsBar");
+      bar.style.width = `${points}%`;
+      bar.dataset.status = points < 30 ? "demoted" : points < 50 ? "probation" : "active";
+      renderLifecycle(data.lifecycle);
       feedback.textContent = "";
     } catch (error) {
       feedback.textContent = error.message || "Unable to load Support Points.";
+    }
+  }
+
+  function renderLifecycle(lifecycle) {
+    const summary = root.getElementById("supporterLifecycleSummary");
+    const timeline = root.getElementById("supporterLifecycleTimeline");
+    if (!lifecycle) {
+      summary.hidden = true;
+      timeline.hidden = true;
+      return;
+    }
+    summary.hidden = false;
+    const badge = root.getElementById("supporterLifecycleBadge");
+    badge.textContent = lifecycle.statusLabel || lifecycle.supporterStatus || "Unknown";
+    badge.dataset.status = String(lifecycle.supporterStatus || "unknown").toLowerCase();
+    summary.dataset.status = badge.dataset.status;
+    root.getElementById("supporterLifecycleDescription").textContent = lifecycle.statusDescription || "";
+    const latest = Array.isArray(lifecycle.events) ? lifecycle.events[0] : null;
+    root.getElementById("supporterLifecycleChangedAt").textContent = latest?.effectiveAt
+      ? new Date(latest.effectiveAt).toLocaleString() : "Not available";
+    root.getElementById("supporterLifecycleReason").textContent = latest?.reason || lifecycle.lastDemotionReason || "Not available";
+    root.getElementById("supporterLifecycleCooldown").textContent = lifecycle.cooldownUntil
+      ? new Date(lifecycle.cooldownUntil).toLocaleString() : "Not applicable";
+    const events = Array.isArray(lifecycle.events) ? lifecycle.events : [];
+    timeline.hidden = events.length === 0;
+    timeline.replaceChildren();
+    if (!events.length) return;
+    const heading = document.createElement("h4");
+    heading.textContent = "Supporter lifecycle history";
+    timeline.append(heading);
+    for (const item of events) {
+      const entry = document.createElement("article");
+      entry.dataset.status = String(item.toSupporterStatus || "unknown").toLowerCase();
+      const title = document.createElement("strong");
+      title.textContent = String(item.eventType || "status_changed").replaceAll("_", " ");
+      const detail = document.createElement("p");
+      detail.textContent = `${new Date(item.effectiveAt).toLocaleString()} · ${item.reason || "No reason provided"}`;
+      entry.append(title, detail);
+      timeline.append(entry);
     }
   }
 
@@ -321,6 +365,7 @@ export async function mountProfileSupportPoints(root = document) {
   };
   const realtimeEvents = [
     "sos:support-points-changed",
+    "sos:supporter-lifecycle-changed",
     "sos:supporter-performance-changed",
     "sos:restore-request-changed",
     "sos:violation-catalog-changed",

@@ -10,4 +10,7 @@ public sealed record SupporterRegistrationInfo
     public required string AccountStatus { get; init; }
     public bool IsEkycVerified { get; init; }
     public string? ReviewerName { get; init; }
+    public int CredibilityScore { get; init; }
+    public int? CurrentSupportPoints { get; init; }
+    public string? LifecycleData { get; init; }
 }

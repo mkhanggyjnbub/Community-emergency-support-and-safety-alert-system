@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.Credibility;
 using SOS.BLL.DTOs.Realtime;
+using SOS.BLL.Mappings;
 using SOS.BLL.Policies.Credibility;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
@@ -88,7 +89,9 @@ public sealed class CredibilityService : ICredibilityService
             SupportPoints: user.SupporterPerformance?.CurrentSupportPoints,
             TasksDone: user.SupporterPerformance is null ? null : user.SupporterPerformance.CompletedRescues + user.SupporterPerformance.CancelledRescues,
             TasksResolved: user.SupporterPerformance?.CompletedRescues,
-            AvgResponseSeconds: user.SupporterPerformance?.AverageResponseSeconds
+            AvgResponseSeconds: user.SupporterPerformance?.AverageResponseSeconds,
+            SupporterStatus: user.SupporterStatus,
+            SupporterLifecycle: user.ToLifecycleSummary(DateTime.UtcNow)
         );
     }
 
@@ -232,7 +235,13 @@ public sealed class CredibilityService : ICredibilityService
             UserType: updatedUser.UserType,
             CredibilityScore: updatedUser.CredibilityScore,
             CredibilityStatus: credibilityStatus,
-            RecentHistories: histories
+            RecentHistories: histories,
+            SupportPoints: updatedUser.SupporterPerformance?.CurrentSupportPoints,
+            TasksDone: updatedUser.SupporterPerformance is null ? null : updatedUser.SupporterPerformance.CompletedRescues + updatedUser.SupporterPerformance.CancelledRescues,
+            TasksResolved: updatedUser.SupporterPerformance?.CompletedRescues,
+            AvgResponseSeconds: updatedUser.SupporterPerformance?.AverageResponseSeconds,
+            SupporterStatus: updatedUser.SupporterStatus,
+            SupporterLifecycle: updatedUser.ToLifecycleSummary(DateTime.UtcNow)
         );
     }
 

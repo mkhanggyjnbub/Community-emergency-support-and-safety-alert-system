@@ -18,9 +18,14 @@ public sealed class SupporterRegistrationRepository(SosDbContext db) : ISupporte
         join u in db.AppUsers.AsNoTracking() on r.AppUserId equals u.AppUserId
         join s in db.Staff.AsNoTracking() on r.ReviewedByStaffId equals (Guid?)s.StaffId into staff
         from reviewer in staff.DefaultIfEmpty()
+        join p in db.SupporterPerformances.AsNoTracking() on u.AppUserId equals p.SupporterUserId into performances
+        from performance in performances.DefaultIfEmpty()
         select new SupporterRegistrationInfo {
             Registration = r, ApplicantName = u.FullName, Email = u.Email, Phone = u.PhoneNumber, Role = u.UserType, AccountStatus = u.Status,
-            IsEkycVerified = u.EkycVerifications.Any(e => e.Status == "approved"), ReviewerName = reviewer == null ? null : reviewer.FullName
+            IsEkycVerified = u.EkycVerifications.Any(e => e.Status == "approved"), ReviewerName = reviewer == null ? null : reviewer.FullName,
+            CredibilityScore = u.CredibilityScore,
+            CurrentSupportPoints = performance == null ? null : performance.CurrentSupportPoints,
+            LifecycleData = performance == null ? null : performance.LifecycleData
         };
     public Task<SupporterRegistrationInfo?> DetailAsync(Guid id, Guid? owner, CancellationToken ct) => Info()
         .FirstOrDefaultAsync(r => r.Registration.RegistrationId == id && (owner == null || r.Registration.AppUserId == owner), ct);

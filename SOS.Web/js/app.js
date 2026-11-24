@@ -276,6 +276,9 @@ async function startNotificationRealtime() {
       realtimeClient.onSupportPointsChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:support-points-changed", { detail: change }));
       });
+      realtimeClient.onSupporterLifecycleChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:supporter-lifecycle-changed", { detail: change }));
+      });
       realtimeClient.onSupporterPerformanceChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:supporter-performance-changed", { detail: change }));
       });

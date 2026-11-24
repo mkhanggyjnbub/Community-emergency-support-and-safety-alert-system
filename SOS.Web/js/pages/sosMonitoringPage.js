@@ -201,6 +201,11 @@ function dangerTag(value) {
 }
 
 function availabilityTag(candidate) {
+  if (candidate.isRecoveryCandidate) {
+    const tag = element("span", "supporter-availability", "Probation recovery");
+    tag.dataset.ready = "recovery";
+    return tag;
+  }
   const ready = candidate.isReadyToHelp;
   const tag = element("span", "supporter-availability", ready ? "Ready to help" : "Not ready");
   tag.dataset.ready = String(ready);
@@ -711,6 +716,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
       supporterAreaFilter.value !== candidateAreaKey(candidate)) return false;
     if (filter === "ready") return candidate.isReadyToHelp;
     if (filter === "not-ready") return !candidate.isReadyToHelp;
+    if (filter === "recovery") return candidate.isRecoveryCandidate;
     if (filter === "busy") return candidate.isBusy;
     return true;
   };
@@ -792,7 +798,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
       : "Choose Supporters";
     supporterPickerDescription.textContent = additionalRequests.length
       ? "Review the reinforcement request, then select available Supporters to invite for this SOS."
-      : "Select multiple Supporters to invite. Invitations may exceed available places; the first to accept fills each place. Only active, Ready to help Supporters who are not busy can receive an invitation.";
+      : "Select multiple Supporters to invite. Invitations may exceed available places; the first to accept fills each place. All Supporters are shown. Active Supporters must be Ready and not busy. Probation Supporters can only receive a Dispatcher-controlled recovery mission.";
     supporterSubmit.textContent = additionalRequests.length
       ? "Invite selected Supporters"
       : "Send invitations";

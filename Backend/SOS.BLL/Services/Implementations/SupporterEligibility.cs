@@ -25,13 +25,23 @@ internal static class SupporterEligibility
         && user.SupportLocationCapturedAt is DateTime captured
         && captured >= now - LocationMaxAge && captured <= now + FutureTolerance;
 
-    internal static string? Unavailable(AppUser user, Guid requester, Point origin, DateTime now, double radius)
+    internal static string? Unavailable(
+        AppUser user,
+        Guid requester,
+        Point origin,
+        DateTime now,
+        double radius,
+        bool allowProbationRecovery = false)
     {
         if (user.AppUserId == requester) return "Cannot support your own SOS";
-        if (user.UserType != "Supporter" || user.Status != "active" || user.SupporterStatus != "active") return "Supporter account is not active";
+        var isActiveSupporter = user.UserType == "Supporter" && user.Status == "active" &&
+                                user.SupporterStatus == "active";
+        var isProbationRecovery = allowProbationRecovery && user.UserType == "Supporter" &&
+                                  user.Status == "active" && user.SupporterStatus == "probation";
+        if (!isActiveSupporter && !isProbationRecovery) return "Supporter account is not active";
         if (user.CredibilityScore < CredibilityLevels.WarningMinimumScore) return $"Credibility score below {CredibilityLevels.WarningMinimumScore}";
         if (user.SuspensionIsPermanent || user.SuspendedUntil > now) return "Supporter account is suspended";
-        if (!user.IsAvailableForSupport) return "Not Ready to help";
+        if (!isProbationRecovery && !user.IsAvailableForSupport) return "Not Ready to help";
         if (!ValidLocation(user.SupportLocation) || user.SupportLocationCapturedAt is null) return "Location unavailable";
         if (!Fresh(user, now)) return "Location outdated or timestamp invalid";
         if (!ValidLocation(origin)) return "SOS location unavailable";

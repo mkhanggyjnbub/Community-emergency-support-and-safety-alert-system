@@ -24,6 +24,39 @@ test("rule client uses the administrator API and sends optimistic version", asyn
   assert.match(page, /notificationQueued/);
 });
 
+test("administrator can open rule history with loading, retry, and empty states", async () => {
+  const html = await readFile(new URL("pages/admin/credibility-access-rules.html", root), "utf8");
+  const page = await readFile(new URL("js/pages/credibilityAccessRulesPage.js", root), "utf8");
+  const api = await readFile(new URL("js/api/credibilityAccessRuleApi.js", root), "utf8");
+  assert.match(html, /data-history-dialog/);
+  assert.match(html, /data-history-list/);
+  assert.match(html, /data-history-retry/);
+  assert.match(page, /credibilityAccessRuleService\.history\(historyRule\.ruleId\)/);
+  assert.match(page, /updatedByStaffName/);
+  assert.match(page, /No changes have been recorded for this rule/);
+  assert.match(api, /\/history/);
+});
+
+test("rule history compares only changed audit fields and accepts legacy PascalCase JSON", async () => {
+  const { buildRuleHistoryChanges, parseRuleHistorySnapshot } = await import("../js/pages/credibilityAccessRulesPage.js");
+  const changes = buildRuleHistoryChanges(
+    JSON.stringify({ accessType: "LIMIT", maxUsage: 2, isActive: true }),
+    JSON.stringify({ accessType: "LIMIT_REVIEW", maxUsage: 3, isActive: true }),
+  );
+  assert.deepEqual(changes.map(item => item.key), ["accessType", "maxUsage"]);
+  assert.equal(parseRuleHistorySnapshot('{"AccessType":"BLOCK"}').AccessType, "BLOCK");
+  assert.equal(parseRuleHistorySnapshot("invalid"), null);
+});
+
+test("rule history ignores sub-second effective time precision that the editor cannot display", async () => {
+  const { buildRuleHistoryChanges } = await import("../js/pages/credibilityAccessRulesPage.js");
+  const changes = buildRuleHistoryChanges(
+    { effectiveFrom: "2026-11-22T14:33:06.842191Z", maxUsage: 6 },
+    { effectiveFrom: "2026-11-22T14:33:06.000Z", maxUsage: 7 },
+  );
+  assert.deepEqual(changes.map(item => item.key), ["maxUsage"]);
+});
+
 test("user access UI renders quota, reset time, and moderation state from API", async () => {
   const page = await readFile(new URL("js/pages/profileCredibilityPage.js", root), "utf8");
   const html = await readFile(new URL("pages/profile/credibility_management.html", root), "utf8");

@@ -45,8 +45,20 @@
             <p id="currentSupportPointsFeedback" class="profile-credibility__feedback" role="status"></p>
             <div class="supporter-score-container supporter-points-container">
               <div class="supporter-score-header"><span class="supporter-score-label">Support Points</span><strong class="supporter-score-val" id="currentSupportPointsValue">0</strong></div>
-              <p class="supporter-points-hint">Cumulative points &middot; No maximum</p>
+              <div class="supporter-score-bar-bg supporter-lifecycle-bar" aria-label="Support Point scale: 0 to 29 demoted, 30 to 49 probation, 50 to 100 active">
+                <div id="currentSupportPointsBar" class="supporter-score-bar-fill"></div>
+                <span class="supporter-lifecycle-marker" style="left:30%" aria-hidden="true"></span>
+                <span class="supporter-lifecycle-marker" style="left:50%" aria-hidden="true"></span>
+              </div>
+              <div class="supporter-lifecycle-scale" aria-hidden="true"><span>0</span><span style="left:30%">30</span><span style="left:50%">50</span><span style="left:100%">100</span></div>
+              <div class="supporter-lifecycle-legend"><span data-zone="demoted"><strong>0–29</strong><small>Demoted</small></span><span data-zone="probation"><strong>30–49</strong><small>Probation</small></span><span data-zone="active"><strong>50–100</strong><small>Active*</small></span></div>
+              <p class="supporter-points-hint">Cumulative points &middot; Maximum 100</p>
             </div>
+            <div class="supporter-lifecycle-summary" id="supporterLifecycleSummary" hidden>
+              <div><span class="supporter-lifecycle-badge" id="supporterLifecycleBadge"></span><strong id="supporterLifecycleDescription"></strong></div>
+              <dl><dt>Last changed</dt><dd id="supporterLifecycleChangedAt">Not available</dd><dt>Reason</dt><dd id="supporterLifecycleReason">Not available</dd><dt>Reinstatement available</dt><dd id="supporterLifecycleCooldown">Not applicable</dd></dl>
+            </div>
+            <div id="supporterLifecycleTimeline" class="supporter-lifecycle-timeline" hidden></div>
           </section>
 
           <section class="profile-credibility__section" id="supportPointHistory" role="tabpanel" aria-labelledby="supportTabHistory" data-support-panel hidden>

@@ -184,8 +184,7 @@ export async function mountProfileCredibility(root = document) {
       currentDataRequest = credibilityService.getCurrent()
         .then((data) => {
           currentData = data;
-          const isSupporter = data.userType === "Supporter"
-            || (data.supportPoints !== undefined && data.supportPoints !== null);
+          const isSupporter = data.userType === "Supporter";
           currentAudience = isSupporter ? "supporter" : "customer";
           if (!selectedViolationAudience) {
             selectedViolationAudience = currentAudience;
@@ -215,7 +214,7 @@ export async function mountProfileCredibility(root = document) {
       status.textContent = data.credibilityStatus || "Unknown";
       status.dataset.status = (data.credibilityStatus || "unknown").toLowerCase();
 
-      const isSupporter = data.userType === "Supporter" || (data.supportPoints !== undefined && data.supportPoints !== null);
+      const isSupporter = data.userType === "Supporter";
       const customerView = root.getElementById("customerCredibilityView");
       const supporterView = root.getElementById("supporterCredibilityView");
 

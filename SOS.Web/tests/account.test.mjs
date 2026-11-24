@@ -277,7 +277,7 @@ test('supporter account detail groups both point histories in one section', asyn
   assert.match(html, /data-account-point-history="support"/);
   assert.match(html, /id="accountCredibilityHistoryPanel"/);
   assert.match(html, /id="accountSupportHistoryPanel"/);
-  assert.match(html, /Cumulative points · No maximum/);
+  assert.match(html, /Cumulative points · Maximum 100/);
   assert.match(html, />Point History</);
 });
 

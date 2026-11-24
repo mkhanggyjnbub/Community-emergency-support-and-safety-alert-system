@@ -1900,6 +1900,10 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CancelledRescues).HasColumnName("cancelled_rescues");
             entity.Property(e => e.CompletedRescues).HasColumnName("completed_rescues");
             entity.Property(e => e.CurrentSupportPoints).HasColumnName("current_support_points");
+            entity.Property(e => e.LifecycleData)
+                .HasColumnType("jsonb")
+                .HasDefaultValueSql("'{\"version\":1,\"events\":[],\"summary\":{}}'::jsonb")
+                .HasColumnName("lifecycle_data");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");

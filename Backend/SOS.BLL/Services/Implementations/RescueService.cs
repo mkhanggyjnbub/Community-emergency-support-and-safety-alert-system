@@ -1,4 +1,5 @@
 using SOS.BLL.Policies.Credibility;
+using SOS.BLL.Mappings;
 using Microsoft.Extensions.Configuration;
 using SOS.BLL.DTOs.Rescue;
 using SOS.BLL.DTOs.Realtime;
@@ -32,7 +33,8 @@ public sealed class RescueService(
     ISupporterCoordinationRepository? coordination = null,
     IAuthUnitOfWork? work = null,
     ICredibilitySupportRealtimePublisher? performanceRealtime = null, IConfiguration? configuration = null,
-    CredibilityAccessPolicy? credibilityPolicy = null, ICredibilityAccessService? credibilityAccess = null) : IRescueService
+    CredibilityAccessPolicy? credibilityPolicy = null, ICredibilityAccessService? credibilityAccess = null,
+    ICredibilitySupportNotifier? supporterLifecycleNotifier = null) : IRescueService
 {
     private const int CompletionRewardPoints = 5;
     private const int DailyRescueRewardPointCap = 50;
@@ -49,7 +51,12 @@ public sealed class RescueService(
         Guid supporterUserId,
         CancellationToken cancellationToken = default)
     {
-        var supporter = await EnsureEligibleSupporterAsync(supporterUserId, cancellationToken);
+        var hasRecoveryInvitation = await rescues.ExistsAsync(
+            rescue => rescue.SupporterUserId == supporterUserId &&
+                      rescue.DispatcherStaffId != null && rescue.Status == "pending",
+            cancellationToken);
+        var supporter = await EnsureEligibleSupporterAsync(
+            supporterUserId, cancellationToken, hasRecoveryInvitation);
         var busyAssignment = await FindBusyAssignmentAsync(supporterUserId, cancellationToken);
         var visible = await GetDispatchedSosAsync(
             supporterUserId,
@@ -215,9 +222,15 @@ public sealed class RescueService(
             await coordination.LockSosAsync(sosRequestId, cancellationToken);
             await coordination.ExpirePendingAsync(supporterUserId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
         }
+        var existing = await FindOpenAssignmentAsync(
+            supporterUserId,
+            sosRequestId,
+            cancellationToken);
+        var isDispatcherRecoveryInvitation = existing?.DispatcherStaffId is not null;
         var supporter = await EnsureEligibleSupporterAsync(
             supporterUserId,
-            cancellationToken);
+            cancellationToken,
+            isDispatcherRecoveryInvitation);
         if (credibilityAccess is not null)
             await credibilityAccess.EnsureAllowedAsync(
                 supporterUserId, CredibilityFeatureCodes.RescueAccept, cancellationToken);
@@ -232,10 +245,6 @@ public sealed class RescueService(
                 cancellationToken))
             throw new ConflictException(
                 "You already cancelled this rescue and cannot accept it again.");
-        var existing = await FindOpenAssignmentAsync(
-            supporterUserId,
-            sosRequestId,
-            cancellationToken);
         if (existing is not null && existing.Status != "pending") return ToResponse(existing);
         var busyAssignment = await FindBusyAssignmentAsync(supporterUserId, cancellationToken);
         if (busyAssignment is not null && busyAssignment.RescueRequestId != existing?.RescueRequestId)
@@ -263,7 +272,8 @@ public sealed class RescueService(
         AdditionalRescueRequest? additionalRequest = null;
         if (existing?.DispatcherStaffId is not null) {
             var reason = SupporterEligibility.Unavailable(supporter, sos.RequesterUserId,
-                sos.LastLocation ?? sos.Location, now, SupporterEligibility.Radius(configuration));
+                sos.LastLocation ?? sos.Location, now, SupporterEligibility.Radius(configuration),
+                allowProbationRecovery: isDispatcherRecoveryInvitation);
             if (reason is not null) throw new ConflictException(reason);
             if (existing.AdditionalRescueRequestId is Guid reinforcementId) {
                 additionalRequest = additionalRequests is null ? null : await additionalRequests.FirstOrDefaultAsync(
@@ -744,6 +754,55 @@ public sealed class RescueService(
         }
         if (persistence is null) throw new KeyNotFoundException("Rescue request not found.");
         await PublishRescueStatusSafelyAsync(persistence.Rescue, cancellationToken);
+        if (performanceRealtime is not null && persistence.AwardedPoints > 0)
+        {
+            await RealtimePublishHelper.TryPublishAsync(
+                () => performanceRealtime.PublishSupportPointsChangedAsync(
+                    new AccountMetricChangedDto(
+                        Guid.NewGuid(), persistence.Rescue.SupporterUserId,
+                        "rescue_reward", persistence.Rescue.RescueRequestId, reviewedAt),
+                    cancellationToken),
+                logger,
+                CredibilityRealtimeConstants.SupportPointsChangedEvent,
+                persistence.Rescue.RescueRequestId,
+                cancellationToken);
+        }
+        if (performanceRealtime is not null &&
+            persistence.SupporterLifecycleChangeType is not null)
+        {
+            await RealtimePublishHelper.TryPublishAsync(
+                () => performanceRealtime.PublishSupporterLifecycleChangedAsync(
+                    new AccountMetricChangedDto(
+                        Guid.NewGuid(), persistence.Rescue.SupporterUserId,
+                        persistence.SupporterLifecycleChangeType,
+                        persistence.Rescue.RescueRequestId, reviewedAt),
+                    cancellationToken),
+                logger,
+                CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
+                persistence.Rescue.RescueRequestId,
+                cancellationToken);
+        }
+        if (persistence.SupporterDemoted &&
+            (supporterLifecycleNotifier is not null || performanceRealtime is not null))
+        {
+            var supporter = await users.GetByIdAsync(
+                [persistence.Rescue.SupporterUserId], cancellationToken);
+            if (supporter?.SupporterPerformance is not null)
+            {
+                var lifecycle = supporter.ToLifecycleSummary(reviewedAt);
+                if (supporterLifecycleNotifier is not null)
+                {
+                    await supporterLifecycleNotifier.NotifySupporterLifecycleChangedAsync(
+                        supporter.AppUserId,
+                        "pending_demotion_finalized",
+                        supporter.SupporterStatus,
+                        supporter.SupporterPerformance.CurrentSupportPoints,
+                        "The active rescue ended, so the pending Supporter demotion is now effective.",
+                        lifecycle?.CooldownUntil,
+                        cancellationToken);
+                }
+            }
+        }
         return new ReviewRescueCompletionResponse(
             persistence.Rescue.RescueRequestId,
             persistence.Rescue.Status,
@@ -757,16 +816,20 @@ public sealed class RescueService(
 
     private async Task<AppUser> EnsureEligibleSupporterAsync(
         Guid supporterUserId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowProbationRecovery = false)
     {
         if (supporterUserId == Guid.Empty)
             throw new ArgumentException("A Supporter account is required.", nameof(supporterUserId));
         var supporter = await users.GetByIdAsync([supporterUserId], cancellationToken)
             ?? throw new KeyNotFoundException("Supporter account not found.");
+        var isActive = string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase) &&
+                       supporter.IsAvailableForSupport;
+        var isRecovery = allowProbationRecovery &&
+                         string.Equals(supporter.SupporterStatus, "probation", StringComparison.OrdinalIgnoreCase);
         if (!string.Equals(supporter.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase) ||
-            !supporter.IsAvailableForSupport)
+            (!isActive && !isRecovery))
             throw new ForbiddenException("Enable support availability with an active Supporter account first.");
         return supporter;
     }
