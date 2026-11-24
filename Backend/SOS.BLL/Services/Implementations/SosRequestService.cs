@@ -519,6 +519,8 @@ public sealed class SosRequestService : ISosRequestService
             SosRequestId = request.SosRequestId,
             RequesterUserId = request.RequesterUserId,
             RequesterName = request.RequesterUser.FullName,
+            RequesterPhoneNumber = request.RequesterUser.PhoneNumber,
+            RequesterAvatarUrl = request.RequesterUser.AvatarUrl,
             Latitude = location.Y,
             Longitude = location.X,
             LocationAccuracyM = request.LocationAccuracyM,
