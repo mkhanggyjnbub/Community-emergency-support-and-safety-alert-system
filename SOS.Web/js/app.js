@@ -540,7 +540,7 @@ async function bootstrap() {
     mountSafetyCircle(safetyCirclePage, session);
   }
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261118.2");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261124.1");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
