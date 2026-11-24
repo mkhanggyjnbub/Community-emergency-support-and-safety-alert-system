@@ -62,6 +62,21 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
                 request => request.SosRequestId == sosRequestId,
                 cancellationToken);
 
+    public async Task<IReadOnlyList<AdditionalRescueRequest>> GetAdditionalRescueRequestsAsync(
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
+        return await DbContext.AdditionalRescueRequests
+            .AsNoTracking()
+            .Include(request => request.SosRequest)
+            .Include(request => request.RequestingSupporterUser)
+            .OrderByDescending(request => request.CreatedAt)
+            .ThenByDescending(request => request.AdditionalRescueRequestId)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<SosRequest?> GetForUpdateAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default) =>

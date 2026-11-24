@@ -16,6 +16,29 @@ public sealed class DispatcherRescueService(
     TimeProvider timeProvider,
     IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IConfiguration? configuration = null) : IDispatcherRescueService
 {
+    public async Task<IReadOnlyList<AdditionalRescueRequestResponse>> GetAdditionalRequestsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var items = await sosRequests.GetAdditionalRescueRequestsAsync(100, cancellationToken);
+
+        return items.Select(item => new AdditionalRescueRequestResponse(
+                item.AdditionalRescueRequestId,
+                item.SosRequestId,
+                item.RequestingRescueRequestId,
+                item.RequestingSupporterUserId,
+                item.RequestingSupporterUser.FullName,
+                item.Reason,
+                item.RequestedSupporterCount,
+                item.AcceptedSupporterCount,
+                item.Status,
+                item.SosRequest.Status,
+                item.SosRequest.DangerLevel,
+                ToOffset(item.CreatedAt)!.Value,
+                ToOffset(item.ExpiresAt)!.Value,
+                ToOffset(item.FulfilledAt)))
+            .ToArray();
+    }
+
     public async Task<IReadOnlyList<DispatcherSupporterCandidateResponse>> GetSupportersAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default)
@@ -122,6 +145,8 @@ public sealed class DispatcherRescueService(
             supporter.Status,
             supporter.SupporterStatus,
             supporter.IsAvailableForSupport,
+            SupporterEligibility.Fresh(supporter, now),
+            ToOffset(supporter.SupportLocationCapturedAt),
             isBusy,
             isAssigned,
             isInvited,

@@ -68,6 +68,7 @@ export function createSignalRClient(signalR = globalThis.signalR) {
       connection.invoke("JoinCommentGroup", targetType, targetId),
     leaveCommentGroup: (targetType, targetId) =>
       connection.invoke("LeaveCommentGroup", targetType, targetId),
+    supporterHeartbeat: () => connection.invoke("SupporterHeartbeat"),
     start: () => connection.start(),
     stop: () => connection.stop(),
   };

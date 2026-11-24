@@ -52,6 +52,33 @@ void main() {
     expect(find.text('01:00:30'), findsOneWidget);
   });
 
+  testWidgets('deletes a saved countdown and returns to the empty state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _testApp(
+        const SosCountdownTimerScreen(
+          initialSeconds: 30,
+          showBottomNavigation: false,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('delete-countdown-timer')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Delete countdown timer?'), findsOneWidget);
+    expect(find.text('00:00:30'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('confirm-delete-countdown-timer')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('create-countdown-timer')), findsOneWidget);
+    expect(find.text('00:00:00'), findsOneWidget);
+    expect(find.byKey(const Key('saved-countdown-duration')), findsNothing);
+    expect(find.byKey(const Key('start-countdown-timer')), findsNothing);
+  });
+
   testWidgets('cancels a running countdown without triggering SOS', (
     tester,
   ) async {

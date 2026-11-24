@@ -11,6 +11,8 @@ public sealed record DispatcherSupporterCandidateResponse(
     string AccountStatus,
     string? SupporterStatus,
     bool IsReadyToHelp,
+    bool IsOnline,
+    DateTimeOffset? LastSeenAt,
     bool IsBusy,
     bool IsAssignedToThisSos,
     bool IsAlreadyInvited,

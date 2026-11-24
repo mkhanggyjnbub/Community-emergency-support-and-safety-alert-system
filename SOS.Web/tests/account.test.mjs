@@ -144,7 +144,7 @@ test('account table renders untrusted fields as text and encodes detail links', 
 });
 test('an older user response cannot overwrite the newer staff tab', async () => {
   const originalAccess = accountService.requireAccess, originalFetch = accountService.fetchAccounts;
-  const ids = ['accountTableBody', 'searchAccount', 'roleFilter', 'statusFilter', 'ekycFilter', 'btnCreateAccount', 'previousPage', 'nextPage', 'pageInfo', 'thEkyc', 'userTabs', 'btnFilterSearch'];
+  const ids = ['accountTableBody', 'searchAccount', 'roleFilter', 'statusFilter', 'ekycFilter', 'btnCreateAccount', 'previousPage', 'nextPage', 'pageInfo', 'thEkyc', 'thEvidenceAccess', 'userTabs', 'btnFilterSearch'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
   const root = { getElementById: id => nodes[id], querySelectorAll: () => [] };
   const requests = [];

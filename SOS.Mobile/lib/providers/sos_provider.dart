@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../constants/storage_constants.dart';
 import '../data/repositories/sos_repository.dart';
+import '../data/repositories/sos_countdown_timer_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/remote_failure.dart';
 import '../data/remote/api_client.dart';
@@ -36,10 +37,12 @@ class SosProvider extends ChangeNotifier {
     EmergencyContactDispatcher? emergencyContactDispatcher,
     SosShortcutRepository? shortcutRepository,
     this.onCriticalChanged,
+    SosCountdownTimerRepository? countdownTimerRepository,
   ]) : _syncService = syncService ?? SyncService(),
        _evidenceRecorder = evidenceRecorder,
        _emergencyContactDispatcher = emergencyContactDispatcher,
-       _shortcutRepository = shortcutRepository {
+       _shortcutRepository = shortcutRepository,
+       _countdownTimerRepository = countdownTimerRepository {
     _syncService.start(
       operation: _synchronizePendingRequests,
       shouldSynchronize: () => !_disposed && _initializedOwnerUserId != null,
@@ -62,6 +65,7 @@ class SosProvider extends ChangeNotifier {
   final SosEvidenceRecorder? _evidenceRecorder;
   final EmergencyContactDispatcher? _emergencyContactDispatcher;
   final SosShortcutRepository? _shortcutRepository;
+  final SosCountdownTimerRepository? _countdownTimerRepository;
 
   SosTriggerState triggerState = SosTriggerState.idle;
   SosSyncState syncState = SosSyncState.idle;
@@ -74,6 +78,9 @@ class SosProvider extends ChangeNotifier {
   List<SosShortcutItem?> shortcuts = SosShortcutItem.defaults();
   bool shortcutsLoading = false;
   String? shortcutErrorMessage;
+  int? savedCountdownTimerSeconds;
+  bool countdownTimerLoaded = false;
+  String? countdownTimerErrorMessage;
   bool isSosActive = false;
   bool isRecordingEvidence = false;
   bool isStoppingSos = false;
@@ -114,6 +121,8 @@ class SosProvider extends ChangeNotifier {
       final ownerUserId = currentUser.id;
       if (_initializedOwnerUserId == ownerUserId) return;
       _resetSessionState(ownerUserId);
+      await _loadCountdownTimer(ownerUserId);
+      if (_disposed || _initializedOwnerUserId != ownerUserId) return;
       await _loadShortcuts(ownerUserId);
       if (_disposed || _initializedOwnerUserId != ownerUserId) return;
       final active = await _repository.getActiveRequests();
@@ -168,6 +177,9 @@ class SosProvider extends ChangeNotifier {
     shortcuts = SosShortcutItem.defaults();
     shortcutsLoading = false;
     shortcutErrorMessage = null;
+    savedCountdownTimerSeconds = null;
+    countdownTimerLoaded = false;
+    countdownTimerErrorMessage = null;
     isSosActive = false;
     isRecordingEvidence = false;
     isStoppingSos = false;
@@ -186,6 +198,57 @@ class SosProvider extends ChangeNotifier {
     completionDecisionError = null;
     _acceptedNotificationIds.clear();
     _activeOwnerUserId = null;
+  }
+
+  Future<void> _loadCountdownTimer(String ownerUserId) async {
+    try {
+      savedCountdownTimerSeconds = await _countdownTimerRepository
+          ?.getDurationSeconds(ownerUserId);
+      countdownTimerErrorMessage = null;
+    } catch (error) {
+      savedCountdownTimerSeconds = null;
+      countdownTimerErrorMessage = _message(error);
+    } finally {
+      if (!_disposed && _initializedOwnerUserId == ownerUserId) {
+        countdownTimerLoaded = true;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> saveCountdownTimerDuration(int seconds) async {
+    if (seconds < 1 || seconds > 24 * 60 * 60) {
+      throw ArgumentError.value(
+        seconds,
+        'seconds',
+        'Countdown duration must be between 1 second and 24 hours.',
+      );
+    }
+    final ownerUserId = _initializedOwnerUserId;
+    if (ownerUserId == null) {
+      throw StateError('No signed-in user is available for this timer.');
+    }
+
+    await _countdownTimerRepository?.saveDurationSeconds(ownerUserId, seconds);
+    if (_disposed || _initializedOwnerUserId != ownerUserId) return;
+    savedCountdownTimerSeconds = seconds;
+    countdownTimerLoaded = true;
+    countdownTimerErrorMessage = null;
+    _notify();
+  }
+
+  Future<void> deleteCountdownTimer() async {
+    final ownerUserId = _initializedOwnerUserId;
+    if (ownerUserId == null) {
+      throw StateError('No signed-in user is available for this timer.');
+    }
+
+    await _countdownTimerRepository?.deleteDuration(ownerUserId);
+    if (_disposed || _initializedOwnerUserId != ownerUserId) return;
+    savedCountdownTimerSeconds = null;
+    countdownTimerLoaded = true;
+    countdownTimerErrorMessage = null;
+    _notify();
   }
 
   Future<void> _loadShortcuts(String ownerUserId) async {
@@ -565,9 +628,7 @@ class SosProvider extends ChangeNotifier {
         : null;
     if (trackingRepository == null) return null;
     final tracking = await trackingRepository.getTracking(sosRequestId);
-    if (_disposed || (isSosActive && !_matchesActiveSos(sosRequestId))) {
-      return null;
-    }
+    if (_disposed) return null;
     completionConfirmation = tracking.completionConfirmation;
     _notify();
     return completionConfirmation;

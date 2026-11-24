@@ -14,6 +14,58 @@ namespace SOS.Tests.Services;
 public sealed class DispatcherRescueServiceTests
 {
     [TestMethod]
+    public async Task GetAdditionalRequestsAsync_ReturnsNewestRequestsWithDispatcherContext()
+    {
+        var sosId = Guid.CreateVersion7();
+        var supporterId = Guid.CreateVersion7();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        sosRequests.Setup(repository => repository.GetAdditionalRescueRequestsAsync(
+                100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new AdditionalRescueRequest
+                {
+                    AdditionalRescueRequestId = Guid.CreateVersion7(),
+                    SosRequestId = sosId,
+                    RequestingRescueRequestId = Guid.CreateVersion7(),
+                    RequestingSupporterUserId = supporterId,
+                    RequestingSupporterUser = new AppUser
+                    {
+                        AppUserId = supporterId,
+                        FullName = "Ready Supporter"
+                    },
+                    SosRequest = new SosRequest
+                    {
+                        SosRequestId = sosId,
+                        DangerLevel = "high",
+                        Status = "pending",
+                        Location = new Point(106.7, 10.77) { SRID = 4326 }
+                    },
+                    Reason = "Need help carrying the Customer",
+                    RequestedSupporterCount = 2,
+                    AcceptedSupporterCount = 1,
+                    Status = "active",
+                    CreatedAt = DateTime.UtcNow.AddMinutes(-2),
+                    ExpiresAt = DateTime.UtcNow.AddMinutes(8)
+                }
+            });
+        var service = new DispatcherRescueService(
+            sosRequests.Object,
+            Mock.Of<IUserRepository>(),
+            Mock.Of<IRescueRepository>(),
+            Mock.Of<ISupporterCoordinationService>(),
+            TimeProvider.System);
+
+        var result = await service.GetAdditionalRequestsAsync();
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual(sosId, result[0].SosRequestId);
+        Assert.AreEqual("Ready Supporter", result[0].RequestingSupporterName);
+        Assert.AreEqual("high", result[0].DangerLevel);
+        Assert.AreEqual(1, result[0].AcceptedSupporterCount);
+    }
+
+    [TestMethod]
     public async Task InvitationUsesPendingAssignmentAndRetryReturnsSameAssignment()
     {
         var sosId = Guid.NewGuid(); var owner = Guid.NewGuid(); var dispatcher = Guid.NewGuid();

@@ -94,6 +94,63 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
+    public async Task GetAvailableAsync_DoesNotReturnSupportersOwnSosFromStaleNotification()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        var users = new Mock<IUserRepository>();
+        var notifications = new Mock<INotificationRepository>();
+        users.Setup(repository => repository.GetByIdAsync(
+                It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppUser
+            {
+                AppUserId = supporterId,
+                UserType = "Supporter",
+                Status = "active",
+                SupporterStatus = "active",
+                IsAvailableForSupport = true,
+                SupportLocation = new Point(106.70, 10.77) { SRID = 4326 }
+            });
+        notifications.Setup(repository => repository.GetNotificationsByRecipientAsync(
+                supporterId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new NotificationRecipient
+            {
+                AppUserId = supporterId,
+                Notification = new Notification
+                {
+                    NotificationType = "sos_alert",
+                    TargetType = "sos_request",
+                    TargetId = sosId
+                }
+            }]);
+        sosRequests.Setup(repository => repository.GetActiveAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SosRequest
+            {
+                SosRequestId = sosId,
+                RequesterUserId = supporterId,
+                RequesterUser = new AppUser { AppUserId = supporterId, FullName = "Same Supporter" },
+                Location = new Point(106.705, 10.775) { SRID = 4326 },
+                LocationCapturedAt = DateTime.UtcNow,
+                DangerLevel = "high",
+                Status = "pending",
+                TriggeredAt = DateTime.UtcNow
+            }]);
+        rescues.Setup(repository => repository.GetPageAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<System.Linq.Expressions.Expression<Func<RescueRequest, object>>>(),
+                1, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<RescueRequest>(), 0));
+        var service = new RescueService(
+            rescues.Object, sosRequests.Object, users.Object, notifications.Object, TimeProvider.System);
+
+        var result = await service.GetAvailableAsync(supporterId);
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
     public async Task GetAvailableAsync_WhenSupporterIsBusy_ReturnsOnlyCurrentRescue()
     {
         var supporterId = Guid.CreateVersion7();
@@ -1014,7 +1071,7 @@ public sealed class RescueServiceTests
                 dispatcherId,
                 true,
                 "Verified",
-                10,
+                5,
                 50,
                 It.IsAny<DateTime>(),
                 It.IsAny<DateTime>(),
@@ -1028,9 +1085,10 @@ public sealed class RescueServiceTests
                 {
                     RescueRequestId = rescueId,
                     DispatcherStaffId = dispatcherId,
-                    Status = "completed"
+                    Status = "completed",
+                    RewardReviewStatus = "approved"
                 },
-                10,
+                5,
                 false,
                 false));
         var service = new RescueService(
@@ -1046,7 +1104,8 @@ public sealed class RescueServiceTests
             new ReviewRescueCompletionRequest(true, " Verified "));
 
         Assert.AreEqual("completed", result.Status);
-        Assert.AreEqual(10, result.AwardedPoints);
+        Assert.AreEqual("approved", result.RewardReviewStatus);
+        Assert.AreEqual(5, result.AwardedPoints);
         rescues.VerifyAll();
     }
 
@@ -1081,7 +1140,7 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewCompletionAsync_BlocksAwardBeyondDailyCap()
+    public async Task ReviewCompletionAsync_AllowsAwardBeyondDailyReviewThreshold()
     {
         var dispatcherId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
@@ -1095,6 +1154,30 @@ public sealed class RescueServiceTests
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateRewardPolicyData(rescue, pointsAwardedToday: 50));
+        rescues.Setup(repository => repository.ReviewCompletionAsync(
+                rescueId,
+                dispatcherId,
+                true,
+                "Verified",
+                5,
+                50,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                false,
+                null,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RescueReviewPersistenceResult(
+                new RescueRequest
+                {
+                    RescueRequestId = rescueId,
+                    Status = "completed",
+                    RewardReviewStatus = "approved"
+                },
+                5,
+                false,
+                false));
         var service = new RescueService(
             rescues.Object,
             Mock.Of<ISosRequestRepository>(),
@@ -1102,12 +1185,13 @@ public sealed class RescueServiceTests
             Mock.Of<INotificationRepository>(),
             TimeProvider.System);
 
-        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.ReviewCompletionAsync(
+        var result = await service.ReviewCompletionAsync(
             dispatcherId,
             rescueId,
-            new ReviewRescueCompletionRequest(true, "Verified")));
+            new ReviewRescueCompletionRequest(true, "Verified"));
 
-        VerifyNoReviewPersistence(rescues);
+        Assert.AreEqual(5, result.AwardedPoints);
+        Assert.AreEqual("approved", result.RewardReviewStatus);
     }
 
     [TestMethod]
@@ -1130,6 +1214,62 @@ public sealed class RescueServiceTests
         VerifyNoReviewPersistence(rescues);
     }
 
+    [TestMethod]
+    public async Task ReviewCompletionAsync_RejectionKeepsRescueCompletedAndAwardsNoPoints()
+    {
+        var dispatcherId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var rescues = new Mock<IRescueRepository>();
+        var rescue = CreatePendingReviewRescue(rescueId);
+        rescues.Setup(repository => repository.GetRewardPolicyDataAsync(
+                rescueId,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateRewardPolicyData(rescue));
+        rescues.Setup(repository => repository.ReviewCompletionAsync(
+                rescueId,
+                dispatcherId,
+                false,
+                "Evidence is unclear",
+                5,
+                50,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                false,
+                null,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RescueReviewPersistenceResult(
+                new RescueRequest
+                {
+                    RescueRequestId = rescueId,
+                    Status = "completed",
+                    RewardReviewStatus = "rejected"
+                },
+                0,
+                false,
+                false));
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        var result = await service.ReviewCompletionAsync(
+            dispatcherId,
+            rescueId,
+            new ReviewRescueCompletionRequest(false, "Evidence is unclear"));
+
+        Assert.AreEqual("completed", result.Status);
+        Assert.AreEqual("rejected", result.RewardReviewStatus);
+        Assert.AreEqual(0, result.AwardedPoints);
+    }
+
     private static void VerifyNoReviewPersistence(Mock<IRescueRepository> rescues) =>
         rescues.Verify(repository => repository.ReviewCompletionAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(),
@@ -1145,7 +1285,8 @@ public sealed class RescueServiceTests
             RescueRequestId = rescueId,
             SosRequestId = Guid.CreateVersion7(),
             SupporterUserId = Guid.CreateVersion7(),
-            Status = "pending_review",
+            Status = "completed",
+            RewardReviewStatus = "pending",
             CompletionImageUrl = "https://example.test/proof.jpg",
             CompletionSubmittedAt = DateTime.UtcNow,
             SosRequest = new SosRequest

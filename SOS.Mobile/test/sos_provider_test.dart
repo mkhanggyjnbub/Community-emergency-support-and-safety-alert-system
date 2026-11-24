@@ -1,4 +1,5 @@
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
+import 'package:community_emergency_sos/data/repositories/sos_countdown_timer_repository.dart';
 import 'package:community_emergency_sos/data/repositories/sos_shortcut_repository.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/sos_shortcut_model.dart';
@@ -14,6 +15,38 @@ import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
 void main() {
+  test(
+    'initialize restores and updates the current user countdown timer',
+    () async {
+      final countdownTimers = _FakeCountdownTimerRepository()
+        ..durations['user-1'] = 45;
+      final provider = SosProvider(
+        _FakeSosRepository(),
+        _FakeLocationService(),
+        null,
+        null,
+        null,
+        null,
+        null,
+        countdownTimers,
+      );
+
+      await provider.initialize();
+
+      expect(provider.countdownTimerLoaded, isTrue);
+      expect(provider.savedCountdownTimerSeconds, 45);
+
+      await provider.saveCountdownTimerDuration(120);
+      expect(countdownTimers.durations['user-1'], 120);
+      expect(provider.savedCountdownTimerSeconds, 120);
+
+      await provider.deleteCountdownTimer();
+      expect(countdownTimers.durations['user-1'], isNull);
+      expect(provider.savedCountdownTimerSeconds, isNull);
+      provider.dispose();
+    },
+  );
+
   test('tracking waits for acknowledgement of the active SOS', () async {
     final repository = _FakeSosRepository()
       ..requests.add(_FakeSosRepository.sos(acknowledged: false));
@@ -581,6 +614,34 @@ void main() {
     provider.dispose();
   });
 
+  test(
+    'loads requester completion confirmation despite stale local SOS identity',
+    () async {
+      final confirmation = SosCompletionConfirmation(
+        id: 'confirmation-1',
+        initiatedByRescueRequestId: 'rescue-1',
+        attemptNumber: 1,
+        status: 'pending',
+        startedAt: DateTime.utc(2026, 11, 23, 12),
+        expiresAt: DateTime.utc(2026, 11, 23, 12, 5),
+      );
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos())
+        ..tracking = SosTrackingSnapshot(
+          sosRequestId: 'server-sos-2',
+          supporters: const [],
+          completionConfirmation: confirmation,
+        );
+      final provider = SosProvider(repository, _FakeLocationService());
+      addTearDown(provider.dispose);
+      await provider.initialize();
+
+      final result = await provider.loadCompletionConfirmation('server-sos-2');
+
+      expect(result, same(confirmation));
+    },
+  );
+
   testWidgets('dispatches emergency contacts after SOS is saved locally', (
     tester,
   ) async {
@@ -796,6 +857,24 @@ class _FakeShortcutRepository implements SosShortcutRepository {
     if (saveError case final error?) throw error;
     savedOwner = owner;
     saved = List.unmodifiable(shortcuts);
+  }
+}
+
+class _FakeCountdownTimerRepository implements SosCountdownTimerRepository {
+  final Map<String, int> durations = <String, int>{};
+
+  @override
+  Future<int?> getDurationSeconds(String ownerUserId) async =>
+      durations[ownerUserId];
+
+  @override
+  Future<void> saveDurationSeconds(String ownerUserId, int seconds) async {
+    durations[ownerUserId] = seconds;
+  }
+
+  @override
+  Future<void> deleteDuration(String ownerUserId) async {
+    durations.remove(ownerUserId);
   }
 }
 

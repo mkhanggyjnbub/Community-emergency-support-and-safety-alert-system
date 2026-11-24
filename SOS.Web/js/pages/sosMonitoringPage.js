@@ -11,6 +11,7 @@ export function isOverdueWaitingSos(item, now = Date.now()) {
   ).expired;
 }
 const ACTIVE_SUPPORT_STATUSES = new Set(["accepted", "en_route", "arrived", "reserved"]);
+const OPEN_ADDITIONAL_RESCUE_STATUSES = new Set(["active", "pending"]);
 const PROGRESS_STAGES = Object.freeze([
   ["SOS triggered", "triggered"],
   ["Supporter on the way", "on_the_way"],
@@ -211,6 +212,12 @@ function availabilityTag(candidate) {
   return tag;
 }
 
+function presenceTag(candidate) {
+  const tag = element("span", "supporter-presence", candidate.isOnline ? "Online" : "Offline");
+  tag.dataset.online = String(candidate.isOnline);
+  return tag;
+}
+
 function supporterCandidateRow(candidate, selected, onSelect) {
   const label = element("label", "supporter-candidate");
   label.dataset.available = String(candidate.canInvite);
@@ -233,7 +240,7 @@ function supporterCandidateRow(candidate, selected, onSelect) {
   identity.append(avatar, name);
 
   const status = element("span", "supporter-candidate__status");
-  status.append(availabilityTag(candidate));
+  status.append(presenceTag(candidate), availabilityTag(candidate));
   if (candidate.isBusy) status.append(element("span", "supporter-candidate__note", "Busy"));
   else if (candidate.isAssignedToThisSos) status.append(element("span", "supporter-candidate__note", "Assigned"));
   else if (candidate.isAlreadyInvited) status.append(element("span", "supporter-candidate__note", "Invited"));
@@ -426,20 +433,51 @@ function supporterGroup(title, detail, supporters, emptyMessage) {
   return group;
 }
 
-function reinforcementGroup(request, supporters) {
-  const group = supporterGroup(
-    "Reinforcement",
-    `${Number(request.acceptedSupporterCount || 0)}/${Number(request.requestedSupporterCount || 0)} assigned`,
-    supporters,
-    "Waiting for an invited Supporter to accept.",
-  );
-  group.dataset.additionalRescueRequestId = request.additionalRescueRequestId;
-  const reason = element("p", "sos-supporter-group__reason", request.reason || "No reason provided.");
-  group.insertBefore(reason, group.querySelector(".sos-tracking__supporter-list"));
-  return group;
+export function activeAdditionalRescueRequests(tracking, now = Date.now()) {
+  const requests = Array.isArray(tracking?.additionalRescueRequests)
+    ? tracking.additionalRescueRequests
+    : [];
+  return requests.filter((request) => {
+    const status = String(request?.status || "").toLowerCase();
+    const requested = Number(request?.requestedSupporterCount || 0);
+    const accepted = Number(request?.acceptedSupporterCount || 0);
+    const expiresAt = Date.parse(request?.expiresAt);
+    return OPEN_ADDITIONAL_RESCUE_STATUSES.has(status)
+      && accepted < requested
+      && (!Number.isFinite(expiresAt) || expiresAt > now);
+  });
 }
 
-function renderTracking(detailRoot, tracking, onChooseSupporter) {
+function additionalRescueAlert(tracking, onCoordinate) {
+  const requests = activeAdditionalRescueRequests(tracking);
+  if (!requests.length) return null;
+
+  const remaining = requests.reduce((total, request) => total + Math.max(
+    0,
+    Number(request.requestedSupporterCount || 0) - Number(request.acceptedSupporterCount || 0),
+  ), 0);
+  const alert = element("section", "sos-additional-request-alert");
+  alert.dataset.additionalRequestAlert = "";
+  alert.setAttribute("role", "status");
+  const marker = element("span", "sos-additional-request-alert__marker");
+  marker.setAttribute("aria-hidden", "true");
+  const copy = element("div", "sos-additional-request-alert__copy");
+  copy.append(
+    element("h3", "", "Additional Supporters requested"),
+    element(
+      "p",
+      "",
+      `${requests.length} active request${requests.length === 1 ? "" : "s"} · ${remaining} more Supporter${remaining === 1 ? "" : "s"} needed.`,
+    ),
+  );
+  const action = element("button", "sos-additional-request-alert__action", "View Additional Rescue Request");
+  action.type = "button";
+  action.addEventListener("click", () => onCoordinate(action, requests));
+  alert.append(marker, copy, action);
+  return alert;
+}
+
+function renderTracking(detailRoot, tracking, onChooseSupporter, onCoordinateAdditionalRequest) {
   const terminal = ["resolved", "completed", "closed", "cancelled"]
     .includes(String(tracking.status || "").toLowerCase());
   const header = element("header", "sos-tracking__heading");
@@ -501,34 +539,15 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
   supportSection.append(supportHeading);
 
   const supporters = tracking.supporters || [];
-  const additionalRequests = tracking.additionalRescueRequests || [];
-  const primarySupporters = supporters.filter((item) => !item.additionalRescueRequestId);
-  const knownRequestIds = new Set(additionalRequests.map((item) => item.additionalRescueRequestId));
-  const ungroupedReinforcements = supporters.filter((item) =>
-    item.additionalRescueRequestId && !knownRequestIds.has(item.additionalRescueRequestId));
-
-  if (primarySupporters.length) {
+  if (supporters.length) {
     supportSection.append(supporterGroup(
-      "Primary support",
-      `${primarySupporters.length} assigned`,
-      primarySupporters,
-      "No primary Supporter assigned.",
+      "Assigned Supporters",
+      `${supporters.length} assigned`,
+      supporters,
+      "No Supporter assigned.",
     ));
   }
-  additionalRequests.forEach((request) => {
-    const assigned = supporters.filter((item) =>
-      item.additionalRescueRequestId === request.additionalRescueRequestId);
-    supportSection.append(reinforcementGroup(request, assigned));
-  });
-  if (ungroupedReinforcements.length) {
-    supportSection.append(supporterGroup(
-      "Additional support",
-      `${ungroupedReinforcements.length} assigned`,
-      ungroupedReinforcements,
-      "No additional Supporter assigned.",
-    ));
-  }
-  if (!supporters.length && !additionalRequests.length) {
+  if (!supporters.length) {
     const empty = element("div", "sos-empty-assignment");
     empty.append(
       supportWaitIndicator(tracking, "sos-support-wait--detail"),
@@ -539,10 +558,12 @@ function renderTracking(detailRoot, tracking, onChooseSupporter) {
   }
 
   const confirmationPanel = completionConfirmationPanel(tracking.completionConfirmation);
+  const additionalAlert = additionalRescueAlert(tracking, onCoordinateAdditionalRequest);
   detailRoot.replaceChildren(
     header,
     location,
     facts,
+    ...(additionalAlert ? [additionalAlert] : []),
     ...(confirmationPanel ? [confirmationPanel] : []),
     supportSection,
   );
@@ -558,6 +579,9 @@ export function mountSosMonitoringPage(root, services = sosService) {
   const supporterPickerForm = root.querySelector("[data-supporter-picker-form]");
   const supporterPickerList = root.querySelector("[data-supporter-picker-list]");
   const supporterPickerStatus = root.querySelector("[data-supporter-picker-status]");
+  const supporterPickerTitle = root.querySelector("[data-supporter-picker-title]");
+  const supporterPickerDescription = root.querySelector("[data-supporter-picker-description]");
+  const additionalRequestContext = root.querySelector("[data-additional-request-context]");
   const supporterSearch = root.querySelector("[data-supporter-search]");
   const supporterAreaFilter = root.querySelector("[data-supporter-area-filter]");
   const supporterFilter = root.querySelector("[data-supporter-filter]");
@@ -580,6 +604,42 @@ export function mountSosMonitoringPage(root, services = sosService) {
   let pickerTrigger = null;
   let supporterGeneration = 0;
   let invitationPending = false;
+
+  const renderAdditionalRequestContext = (additionalRequests) => {
+    additionalRequestContext.replaceChildren();
+    additionalRequestContext.hidden = !additionalRequests.length;
+    if (!additionalRequests.length) return;
+
+    const remaining = additionalRequests.reduce((total, request) => total + Math.max(
+      0,
+      Number(request.requestedSupporterCount || 0) - Number(request.acceptedSupporterCount || 0),
+    ), 0);
+    const summary = element("header", "supporter-picker__context-summary");
+    summary.append(
+      element("span", "", "Additional rescue request"),
+      element("strong", "", `${remaining} more Supporter${remaining === 1 ? "" : "s"} needed`),
+    );
+    additionalRequestContext.append(summary);
+
+    additionalRequests.forEach((request) => {
+      const item = element("article", "supporter-picker__request");
+      const heading = element("div", "supporter-picker__request-heading");
+      heading.append(
+        element("strong", "", request.requestingSupporterName || "Assigned Supporter"),
+        element("span", "", `Requested ${formatDate(request.createdAt)}`),
+      );
+      const reason = element("p", "supporter-picker__request-reason", request.reason || "No reason provided.");
+      const facts = element("dl", "supporter-picker__request-facts");
+      [
+        ["Requested", String(Number(request.requestedSupporterCount || 0))],
+        ["Accepted", String(Number(request.acceptedSupporterCount || 0))],
+        ["Danger level", String(request.dangerLevel || "unknown")],
+        ["Expires", formatDate(request.expiresAt)],
+      ].forEach(([label, value]) => facts.append(fact(label, value)));
+      item.append(heading, reason, facts);
+      additionalRequestContext.append(item);
+    });
+  };
 
   const inFilter = (item, filter) => {
     if (filter === "waiting") return String(item.status).toLowerCase() === "pending";
@@ -730,9 +790,19 @@ export function mountSosMonitoringPage(root, services = sosService) {
     }
   };
 
-  function openSupporterPicker(trigger) {
+  function openSupporterPicker(trigger, additionalRequests = []) {
     if (!selectedId || invitationPending) return;
     pickerTrigger = trigger;
+    supporterPickerTitle.textContent = additionalRequests.length
+      ? "Coordinate Additional Rescue Request"
+      : "Choose Supporters";
+    supporterPickerDescription.textContent = additionalRequests.length
+      ? "Review the reinforcement request, then select available Supporters to invite for this SOS."
+      : "Select multiple Supporters to invite. Invitations may exceed available places; the first to accept fills each place. All Supporters are shown. Active Supporters must be Ready and not busy. Probation Supporters can only receive a Dispatcher-controlled recovery mission.";
+    supporterSubmit.textContent = additionalRequests.length
+      ? "Invite selected Supporters"
+      : "Send invitations";
+    renderAdditionalRequestContext(additionalRequests);
     supporterSearch.value = "";
     supporterAreaFilter.value = "all";
     supporterFilter.value = "all";
@@ -753,7 +823,9 @@ export function mountSosMonitoringPage(root, services = sosService) {
     try {
       const tracking = await services.getTracking(selectedId);
       if (disposed || generation !== detailGeneration) return;
-      renderTracking(detail, tracking, openSupporterPicker);
+      renderTracking(detail, tracking, openSupporterPicker, (trigger, requests) => {
+        openSupporterPicker(trigger, requests);
+      });
     } catch (error) {
       if (disposed || generation !== detailGeneration) return;
       if (error?.status === 404) {

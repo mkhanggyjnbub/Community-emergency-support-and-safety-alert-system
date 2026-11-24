@@ -59,11 +59,12 @@
 .account-page .user-table { table-layout:fixed; min-width:1100px; }
 .account-page .user-table th,.account-page .user-table td { max-width:none; padding:1rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; }
 .account-page .user-table th:nth-child(1) { width:9%; }
-.account-page .user-table th:nth-child(2) { width:22%; }
-.account-page .user-table th:nth-child(3) { width:30%; }
-.account-page .user-table th:nth-child(4) { width:15%; }
+.account-page .user-table th:nth-child(2) { width:19%; }
+.account-page .user-table th:nth-child(3) { width:25%; }
+.account-page .user-table th:nth-child(4) { width:14%; }
 .account-page .user-table th:nth-child(5) { width:10%; }
-.account-page .user-table th:nth-child(6) { width:14%; }
+.account-page .user-table th:nth-child(6) { width:11%; }
+.account-page .user-table th:nth-child(7) { width:12%; }
 .account-page .user-table[data-account-type="staff"] th:nth-child(2) { width:25%; }
 .account-page .user-table[data-account-type="staff"] th:nth-child(3) { width:35%; }
 .account-page .user-table[data-account-type="staff"] th:nth-child(4) { width:18%; }
@@ -74,4 +75,20 @@
 .account-page .account-role-switch { max-width:100%; min-width:0; }
 .account-page .account-role-switch > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .account-page .account-role-switch__track { flex-shrink:0; }
+.account-page .account-evidence-action { overflow:visible; }
+.account-page .account-evidence-link { display:inline-flex; align-items:center; justify-content:center; min-height:32px; padding:.4rem .7rem; border:1px solid var(--control-border); border-radius:6px; background:var(--surface); color:var(--primary); font-size:.75rem; font-weight:600; line-height:1; text-decoration:none; white-space:nowrap; transition:border-color .18s,background .18s; }
+.account-page .account-evidence-link:hover:not(:disabled) { border-color:var(--primary); background:var(--surface-soft); }
+.account-page .account-evidence-link:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.account-page .account-evidence-link:disabled { cursor:default; opacity:.65; }
+.account-access-dialog { width:min(480px,calc(100% - 32px)); padding:0; border:0; border-radius:16px; color:var(--text); background:var(--surface); box-shadow:0 20px 55px #0f172a2b; }
+.account-access-dialog::backdrop { background:#17211cb8; }
+.account-access-dialog form { display:grid; gap:16px; padding:24px; }
+.account-access-dialog h2,.account-access-dialog p { margin:0; }
+.account-access-dialog__context { font-weight:600; }
+.account-access-dialog__scope { color:var(--muted); line-height:1.5; }
+.account-access-dialog label { display:grid; gap:8px; font-weight:600; }
+.account-access-dialog textarea { width:100%; resize:vertical; min-height:104px; padding:12px; border:1px solid var(--control-border); border-radius:8px; color:var(--text); background:var(--surface); font:inherit; }
+.account-access-dialog textarea:focus { outline:2px solid var(--primary); outline-offset:2px; }
+.account-access-dialog__error { color:#b42318; }
+.account-access-dialog__actions { display:flex; justify-content:flex-end; gap:10px; }
 @media(prefers-reduced-motion:reduce) { .account-frame-cap path,.account-page .user-management-tab { transition:none; } }

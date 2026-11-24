@@ -58,6 +58,14 @@ public partial class SosDbContext : DbContext
 
     public virtual DbSet<EvidencePassword> EvidencePasswords { get; set; }
 
+    public virtual DbSet<EvidenceAccessRequest> EvidenceAccessRequests { get; set; }
+
+    public virtual DbSet<EvidenceAccessRequestItem> EvidenceAccessRequestItems { get; set; }
+
+    public virtual DbSet<EvidenceAccessGrant> EvidenceAccessGrants { get; set; }
+
+    public virtual DbSet<EvidenceAccessAuditLog> EvidenceAccessAuditLogs { get; set; }
+
     public virtual DbSet<LoginDevice> LoginDevices { get; set; }
 
     public virtual DbSet<Notification> Notifications { get; set; }
@@ -87,6 +95,8 @@ public partial class SosDbContext : DbContext
     public virtual DbSet<SupportPointHistory> SupportPointHistories { get; set; }
 
     public virtual DbSet<SupporterPerformance> SupporterPerformances { get; set; }
+
+    public virtual DbSet<SupporterPresence> SupporterPresences { get; set; }
 
     public virtual DbSet<SystemActivityLog> SystemActivityLogs { get; set; }
 
@@ -321,6 +331,7 @@ public partial class SosDbContext : DbContext
                 .HasDefaultValueSql("uuidv7()")
                 .HasColumnName("token_id");
             entity.Property(e => e.AppUserId).HasColumnName("app_user_id");
+            entity.Property(e => e.ContextId).HasColumnName("context_id");
             entity.Property(e => e.AttemptCount).HasColumnName("attempt_count");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
@@ -1409,6 +1420,28 @@ public partial class SosDbContext : DbContext
                 .HasConstraintName("fk_additional_rescue_requesting_supporter");
         });
 
+        modelBuilder.Entity<SupporterPresence>(entity =>
+        {
+            entity.HasKey(e => e.PresenceId).HasName("supporter_presence_pkey");
+            entity.ToTable("supporter_presence");
+            entity.HasIndex(e => e.ConnectionId, "ux_supporter_presence_connection").IsUnique();
+            entity.HasIndex(e => new { e.SupporterUserId, e.LastHeartbeatAt }, "ix_supporter_presence_online")
+                .IsDescending(false, true)
+                .HasFilter("disconnected_at IS NULL");
+            entity.Property(e => e.PresenceId)
+                .HasDefaultValueSql("uuidv7()")
+                .HasColumnName("presence_id");
+            entity.Property(e => e.SupporterUserId).HasColumnName("supporter_user_id");
+            entity.Property(e => e.ConnectionId).HasMaxLength(200).HasColumnName("connection_id");
+            entity.Property(e => e.ConnectedAt).HasColumnName("connected_at");
+            entity.Property(e => e.LastHeartbeatAt).HasColumnName("last_heartbeat_at");
+            entity.Property(e => e.DisconnectedAt).HasColumnName("disconnected_at");
+            entity.HasOne(e => e.SupporterUser).WithMany(e => e.SupporterPresences)
+                .HasForeignKey(e => e.SupporterUserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_supporter_presence_user");
+        });
+
         modelBuilder.Entity<RescueRequest>(entity =>
         {
             entity.HasKey(e => e.RescueRequestId).HasName("rescue_request_pkey");
@@ -1423,7 +1456,7 @@ public partial class SosDbContext : DbContext
                 .IsDescending(false, true);
 
             entity.HasIndex(e => new { e.CompletionSubmittedAt, e.RescueRequestId }, "ix_rescue_pending_review_submitted")
-                .HasFilter("((status)::text = 'pending_review'::text)");
+                .HasFilter("((reward_review_status)::text = 'pending'::text)");
 
             entity.HasIndex(e => new { e.SosRequestId, e.SupporterUserId }, "ux_open_rescue_assignment")
                 .IsUnique()
@@ -1453,6 +1486,9 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.DispatcherStaffId).HasColumnName("dispatcher_staff_id");
             entity.Property(e => e.AdditionalRescueRequestId).HasColumnName("additional_rescue_request_id");
             entity.Property(e => e.RespondedAt).HasColumnName("responded_at");
+            entity.Property(e => e.RewardReviewStatus)
+                .HasMaxLength(20)
+                .HasColumnName("reward_review_status");
             entity.Property(e => e.ReviewedAt).HasColumnName("reviewed_at");
             entity.Property(e => e.ReviewNote).HasColumnName("review_note");
             entity.Property(e => e.SosRequestId).HasColumnName("sos_request_id");

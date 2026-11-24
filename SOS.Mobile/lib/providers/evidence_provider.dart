@@ -237,6 +237,7 @@ class EvidenceProvider extends ChangeNotifier {
   }
 
   Future<EvidenceModel> save(EvidenceDraft draft) async {
+    _ensureSosAttachmentsUnchanged(draft);
     if (!isOnline && draft.initial != null) {
       throw const AppFailure(
         FailureKind.network,
@@ -270,6 +271,32 @@ class EvidenceProvider extends ChangeNotifier {
       failure = error;
       notifyListeners();
       rethrow;
+    }
+  }
+
+  void _ensureSosAttachmentsUnchanged(EvidenceDraft draft) {
+    final initial = draft.initial;
+    if (initial == null || initial.sourceType.toUpperCase() != 'SOS') return;
+    final expected = initial.attachments;
+    final retained = draft.retainedAttachments;
+    final unchanged =
+        draft.localFilePaths.isEmpty &&
+        expected.length == retained.length &&
+        List.generate(expected.length, (index) => index).every((index) {
+          final before = expected[index];
+          final after = retained[index];
+          return before.evidenceAttachmentId == after.evidenceAttachmentId &&
+              before.mediaType == after.mediaType &&
+              before.fileUrl == after.fileUrl &&
+              before.fileSizeBytes == after.fileSizeBytes &&
+              before.capturedAt == after.capturedAt &&
+              before.sortOrder == after.sortOrder;
+        });
+    if (!unchanged) {
+      throw const AppFailure(
+        FailureKind.validation,
+        'Files captured for SOS evidence cannot be changed or removed.',
+      );
     }
   }
 

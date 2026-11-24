@@ -13,7 +13,6 @@ export function mountEvidencePage(root, session) {
   const detailDialog = $("[data-detail-dialog]", document);
   let access = null;
   let items = [];
-  let currentPin = null;
   let activeDetail = null;
   let pinRequest = null;
   let mediaRevision = 0;
@@ -62,7 +61,6 @@ export function mountEvidencePage(root, session) {
     const banner = $("[data-access-status]");
     const title = $("[data-access-title]");
     const description = $("[data-access-description]");
-    const lock = $("[data-lock]");
     const managePin = $("[data-pin-manage]");
     if (!access?.hasPin) {
       banner.dataset.state = "disabled";
@@ -72,16 +70,11 @@ export function mountEvidencePage(root, session) {
       banner.dataset.state = "disabled";
       title.textContent = "Evidence is disabled";
       description.textContent = "Evidence must be enabled before files can be viewed.";
-    } else if (!currentPin) {
+    } else {
       banner.dataset.state = "locked";
       title.textContent = "The list is in protected mode";
-      description.textContent = "Names and timestamps remain visible; enter your PIN to view files or details.";
-    } else {
-      banner.dataset.state = "unlocked";
-      title.textContent = "Evidence is unlocked for this session";
-      description.textContent = "The web is view-only; your PIN will be cleared when you reload or leave this page.";
+      description.textContent = "Enter your PIN every time you open an Evidence item.";
     }
-    lock.hidden = !currentPin;
     managePin.hidden = !access;
     managePin.textContent = access?.hasPin ? "Change PIN" : "Create PIN";
   }
@@ -123,9 +116,8 @@ export function mountEvidencePage(root, session) {
         );
         access = await evidenceService.getAccess(session.userId);
       } else {
-        access = await evidenceService.setPin(session.userId, newPin, form.elements.confirmPin.value);
+        access = await evidenceService.createPin(session.userId, newPin, form.elements.confirmPin.value);
       }
-      currentPin = newPin;
       renderAccess();
       closeDialog(pinManageDialog);
       form.reset();
@@ -219,11 +211,6 @@ export function mountEvidencePage(root, session) {
     return promise;
   }
 
-  async function ensureUnlocked() {
-    if (currentPin) return currentPin;
-    return openPin();
-  }
-
   async function submitPin(event) {
     event.preventDefault();
     if (!pinRequest) return;
@@ -235,8 +222,6 @@ export function mountEvidencePage(root, session) {
     dialogError.hidden = true;
     try {
       await evidenceService.verifyPin(session.userId, pin);
-      currentPin = pin;
-      renderAccess();
       const request = pinRequest;
       pinRequest = null;
       closeDialog(pinDialog);
@@ -264,7 +249,7 @@ export function mountEvidencePage(root, session) {
     $("[data-detail-media]", detailDialog).replaceChildren();
   }
 
-  async function renderMedia(attachments) {
+  async function renderMedia(attachments, pin) {
     clearMedia();
     const revision = mediaRevision;
     const container = $("[data-detail-media]", detailDialog);
@@ -276,7 +261,7 @@ export function mountEvidencePage(root, session) {
       const frame = element("div", "evidence-detail__media-item", "Loading file…");
       container.append(frame);
       try {
-        const blob = await evidenceService.download(attachment.fileUrl, currentPin);
+        const blob = await evidenceService.download(attachment.fileUrl, pin);
         if (revision !== mediaRevision) return;
         const url = URL.createObjectURL(blob);
         objectUrls.push(url);
@@ -297,8 +282,8 @@ export function mountEvidencePage(root, session) {
 
   async function openDetail(groupId) {
     try {
-      await ensureUnlocked();
-      activeDetail = await evidenceService.getDetail(session.userId, groupId, currentPin);
+      const pin = await openPin();
+      activeDetail = await evidenceService.getDetail(session.userId, groupId, pin);
       const evidence = activeDetail.activeVersion;
       $("[data-detail-title]", detailDialog).textContent = evidence.evidenceTitle;
       $("[data-detail-meta]", detailDialog).textContent = `${sourceLabel(evidence.sourceType)} · ${formatDate(evidence.createdAt)}`;
@@ -316,7 +301,7 @@ export function mountEvidencePage(root, session) {
       }));
       $("[data-detail-error]", detailDialog).hidden = true;
       detailDialog.showModal();
-      void renderMedia(evidence.attachments || []);
+      void renderMedia(evidence.attachments || [], pin);
     } catch (failure) {
       if (failure?.name !== "AbortError") showPageError(failure, "Could not open Evidence details.");
     }
@@ -335,12 +320,6 @@ export function mountEvidencePage(root, session) {
   $("[data-pin-form]", pinDialog).addEventListener("submit", submitPin);
   $("[data-pin-manage-form]", pinManageDialog).addEventListener("submit", submitPinManager);
   $("[data-pin-manage]").addEventListener("click", openPinManager);
-  $("[data-lock]").addEventListener("click", () => {
-    currentPin = null;
-    activeDetail = null;
-    clearMedia();
-    renderAccess();
-  });
   $("[data-retry]").addEventListener("click", load);
   search.addEventListener("input", renderList);
   void load();

@@ -8,7 +8,7 @@ const userQuery = (userId) => `userId=${encodeURIComponent(userId)}`;
 
 export const evidenceApi = {
   getAccess: (userId) => apiClient.get(`/evidence/access?${userQuery(userId)}`),
-  setPin: (body) => apiClient.post("/evidence/pin", body),
+  createPin: (body) => apiClient.post("/evidence/pin", body),
   changePin: (body) => apiClient.put("/evidence/pin", body, {
     preserveSessionOnUnauthorized: true,
   }),

@@ -28,7 +28,6 @@
           <div><strong data-access-title>Checking Evidence protection</strong><p data-access-description>Please wait a moment.</p></div>
           <div class="evidence__access-actions">
             <button type="button" class="button button--secondary" data-pin-manage hidden>Create PIN</button>
-            <button type="button" class="button button--text" data-lock hidden>Lock</button>
           </div>
         </div>
 
@@ -61,10 +60,10 @@
 
   <dialog class="evidence-dialog" data-pin-dialog aria-labelledby="pin-dialog-title">
     <form method="dialog" class="evidence-dialog__panel" data-pin-form>
-      <header><div><h2 id="pin-dialog-title">Unlock Evidence</h2><p>Enter your 6-digit PIN to view files and details.</p></div><button type="button" class="evidence-dialog__close" data-close aria-label="Close">×</button></header>
+      <header><div><h2 id="pin-dialog-title">Verify Evidence PIN</h2><p>Enter your 6-digit PIN to view this Evidence. You will be asked again next time.</p></div><button type="button" class="evidence-dialog__close" data-close aria-label="Close">×</button></header>
       <label>PIN Evidence<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
       <p class="evidence-dialog__error" data-dialog-error role="alert" hidden></p>
-      <footer><button type="button" class="button button--secondary" data-cancel>Cancel</button><button type="submit" class="button button--primary" data-pin-submit>Unlock</button></footer>
+      <footer><button type="button" class="button button--secondary" data-cancel>Cancel</button><button type="submit" class="button button--primary" data-pin-submit>View Evidence</button></footer>
     </form>
   </dialog>
 

@@ -5,7 +5,7 @@ public sealed record EvidenceAccessStatusResponse(
     bool HasPin,
     DateTime? LockedUntil);
 
-public sealed record SetEvidencePinRequest(
+public sealed record CreateEvidencePinRequest(
     Guid UserId,
     string Pin,
     string ConfirmPin);

@@ -11,6 +11,8 @@ public partial class AuthToken
 
     public Guid? StaffId { get; set; }
 
+    public Guid? ContextId { get; set; }
+
     public string Purpose { get; set; } = null!;
 
     public string TokenHash { get; set; } = null!;
