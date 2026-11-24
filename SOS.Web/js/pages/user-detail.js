@@ -91,7 +91,10 @@ function scheduleDetailRealtimeRefresh(event) {
     if (detailRealtimeTimer !== null) window.clearTimeout(detailRealtimeTimer);
     detailRealtimeTimer = window.setTimeout(async () => {
         const tasks = [loadCurrentCredibility(context.userId)];
-        if (event?.type === 'sos:supporter-lifecycle-changed') {
+        if (event?.type === 'sos:supporter-lifecycle-changed' ||
+            event?.type === 'sos:support-points-changed' ||
+            event?.type === 'sos:supporter-registration-changed' ||
+            event?.type === 'sos:account-changed') {
             tasks.push(loadAccountLifecycleOverview(context));
         }
         if (context.isSupporter) tasks.push(loadSupporterPerformance(context.userId));
@@ -108,6 +111,7 @@ function scheduleDetailRealtimeRefresh(event) {
 }
 
 async function loadAccountLifecycleOverview(context) {
+    if (!context) return;
     try {
         const profile = await accountService.getAccountDetail(context.userId, 'user');
         if (!profile) return;
@@ -650,6 +654,7 @@ function setupCredibilityPanels(userId, access, isSupporter) {
                 supportHistoryState.pageNumber = 1;
                 supportRestoreState.pageNumber = 1;
                 await Promise.all([
+                    loadAccountLifecycleOverview(activeDetailRealtimeContext),
                     loadSupporterPerformance(userId),
                     loadSupportPointHistory(userId),
                     loadSupportRestoreRequests(userId)
@@ -921,6 +926,8 @@ function updatePagination(prefix, state) {
 if (typeof document !== 'undefined' && document.getElementById?.('loadingIndicator')) void init();
 
 const detailRealtimeEvents = [
+    'sos:account-changed',
+    'sos:supporter-registration-changed',
     'sos:credibility-changed',
     'sos:support-points-changed',
     'sos:supporter-lifecycle-changed',

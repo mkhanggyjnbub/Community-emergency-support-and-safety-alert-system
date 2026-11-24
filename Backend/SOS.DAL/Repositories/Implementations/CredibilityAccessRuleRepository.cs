@@ -57,6 +57,7 @@ public sealed class CredibilityAccessRuleRepository(SosDbContext db) : ICredibil
     public async Task<IReadOnlyList<CredibilityRestrictionRuleHistory>> GetHistoryAsync(Guid ruleId,
         CancellationToken cancellationToken = default) =>
         await db.CredibilityRestrictionRuleHistories.AsNoTracking()
+            .Include(history => history.UpdatedByStaff)
             .Where(history => history.RestrictionRuleId == ruleId)
             .OrderByDescending(history => history.NewVersion)
             .ToListAsync(cancellationToken);
