@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 import '../../../app/theme.dart';
 import '../../../config/api_config.dart';
 import '../../widgets/map_comment_section.dart';
+import '../../widgets/sos_request_details_sheet.dart';
 import '../../widgets/sticky_comment_visibility.dart';
 import '../../../models/checkpoint_model.dart';
 import '../../../models/credibility_model.dart';
@@ -207,9 +208,11 @@ class _MapScreenState extends State<MapScreen> {
   Cancelable? _checkpointTapListener;
   Cancelable? _dangerousRouteTapListener;
   Cancelable? _dangerZoneTapListener;
+  Cancelable? _sosTapListener;
   final Map<String, CheckpointModel> _checkpointByAnnotationId = {};
   final Map<String, DangerousRouteModel> _dangerousRouteByAnnotationId = {};
   final Map<String, DangerZoneModel> _dangerZoneByAnnotationId = {};
+  final Map<String, ActiveSosMapItem> _sosByAnnotationId = {};
   Map<String, _ProjectedCircleLocation> _projectedCircleLocations = const {};
   ui.Size _mapSize = ui.Size.zero;
   String? _selectedCircleKey;
@@ -278,6 +281,7 @@ class _MapScreenState extends State<MapScreen> {
       _checkpointTapListener?.cancel();
       _dangerousRouteTapListener?.cancel();
       _dangerZoneTapListener?.cancel();
+      _sosTapListener?.cancel();
       _provider = provider..addListener(_onProviderChanged);
       _renderedLocation = provider.selectedLocation;
       _renderedCurrentLocation = provider.currentMapLocation;
@@ -316,6 +320,7 @@ class _MapScreenState extends State<MapScreen> {
     _checkpointTapListener?.cancel();
     _dangerousRouteTapListener?.cancel();
     _dangerZoneTapListener?.cancel();
+    _sosTapListener?.cancel();
     _searchDebounce?.cancel();
     _safetyVerificationTimer?.cancel();
     _delayedSafetyVerificationTimer?.cancel();
@@ -1127,6 +1132,12 @@ class _MapScreenState extends State<MapScreen> {
         if (zone != null) _provider?.selectDangerZone(zone);
       },
     );
+    _sosTapListener = sosIconManager.tapEvents(
+      onTap: (annotation) {
+        final request = _sosByAnnotationId[annotation.id];
+        if (request != null) _openSosRequestDetails(request);
+      },
+    );
     await _renderCheckpointsSafely(_provider?.checkpoints ?? const []);
     await _renderDangerousRoutes(_provider?.dangerousRoutes ?? const []);
     await _renderDangerZones(_provider?.dangerZones ?? const []);
@@ -1831,7 +1842,7 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
       );
-      await iconManager.create(
+      final annotation = await iconManager.create(
         PointAnnotationOptions(
           geometry: point,
           image: markerImage,
@@ -1839,6 +1850,7 @@ class _MapScreenState extends State<MapScreen> {
           iconSize: .68,
         ),
       );
+      _sosByAnnotationId[annotation.id] = location;
     }
     _sosPulseAnnotations = pulses;
     _startSosPulse();
@@ -1861,6 +1873,18 @@ class _MapScreenState extends State<MapScreen> {
       if (_sosIconManager case final manager?) manager.deleteAll(),
     ]);
     _sosPulseAnnotations = const [];
+    _sosByAnnotationId.clear();
+  }
+
+  void _openSosRequestDetails(ActiveSosMapItem request) {
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => SosRequestDetailsSheet(request: request),
+    );
   }
 
   void _startSosPulse() {

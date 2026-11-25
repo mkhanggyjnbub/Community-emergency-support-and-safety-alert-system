@@ -146,9 +146,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
             return const Center(child: Text('No credibility data available.'));
           }
 
-          final isSupporter =
-              data.userType.toLowerCase() == 'supporter' ||
-              (data.supportPoints != null && data.supportPoints! > 0);
+          final isSupporter = data.userType.toLowerCase() == 'supporter';
+          final hasSupporterHistory = data.supportPoints != null;
 
           return RefreshIndicator(
             onRefresh: () async {
@@ -169,6 +168,10 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   _buildSupporterView(data)
                 else
                   _buildCustomerView(data),
+                if (hasSupporterHistory) ...[
+                  const SizedBox(height: 16),
+                  _buildSupportPointLifecycleView(data),
+                ],
                 if (widget.targetUserId == null) ...[
                   const SizedBox(height: 16),
                   _buildCheckInCard(provider),
@@ -197,7 +200,8 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                         builder: (context) => CredibilityHistoryScreen(
                           targetUserId: widget.targetUserId,
                           includeSupportPoints:
-                              isSupporter && widget.targetUserId == null,
+                              hasSupporterHistory &&
+                              widget.targetUserId == null,
                         ),
                       ),
                     );
@@ -228,7 +232,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                     iconBg: const Color(0xFFF3E8FF),
                     iconColor: const Color(0xFF7E22CE),
                     title: 'Restore requests',
-                    subtitle: isSupporter
+                    subtitle: hasSupporterHistory
                         ? 'Credibility and Support Point requests'
                         : 'Credibility requests and review status',
                     onTap: () {
@@ -236,7 +240,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                         context,
                         MaterialPageRoute<void>(
                           builder: (_) => CredibilityRestoreRequestsScreen(
-                            includeSupportPoints: isSupporter,
+                            includeSupportPoints: hasSupporterHistory,
                           ),
                         ),
                       );
@@ -244,7 +248,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   ),
                   const SizedBox(height: 10),
                 ],
-                if (isSupporter && widget.targetUserId == null) ...[
+                if (hasSupporterHistory && widget.targetUserId == null) ...[
                   _buildActionCard(
                     icon: Icons.insights_outlined,
                     iconBg: const Color(0xFFE0F2FE),
@@ -669,12 +673,6 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                _buildUnboundedPoints(
-                  label: 'Support points',
-                  value: data.supportPoints ?? 0,
-                  color: const Color(0xFF0284C7),
-                ),
-                const SizedBox(height: 20),
                 Row(
                   children: [
                     const Expanded(
@@ -760,7 +758,18 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
     required String label,
     required int value,
     required Color color,
+    SupporterLifecycleModel? lifecycle,
   }) {
+    final lifecycleStatus = lifecycle?.supporterStatus?.toLowerCase();
+    final visualStatus =
+        lifecycleStatus ??
+        (value < 30
+            ? 'demoted'
+            : value < 50
+            ? 'probation'
+            : 'active');
+    final statusColor = _supporterStatusColor(visualStatus);
+    final statusBackground = _supporterStatusBackground(visualStatus);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -784,7 +793,7 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
               ),
               const SizedBox(width: 8),
               Text(
-                '$value',
+                '$value / 100',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -793,11 +802,130 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          _buildSupportPointScale(value),
+          const SizedBox(height: 10),
+          const Row(
+            children: [
+              Expanded(
+                child: _SupportPointZone(
+                  range: '0–29',
+                  status: 'Demoted',
+                  foreground: Color(0xFFB91C1C),
+                ),
+              ),
+              Expanded(
+                child: _SupportPointZone(
+                  range: '30–49',
+                  status: 'Probation',
+                  foreground: Color(0xFFB45309),
+                ),
+              ),
+              Expanded(
+                child: _SupportPointZone(
+                  range: '50–100',
+                  status: 'Active',
+                  foreground: Color(0xFF15803D),
+                ),
+              ),
+            ],
+          ),
+          if (lifecycle != null) ...[
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: statusBackground,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: statusColor.withValues(alpha: .35)),
+                ),
+                child: Text(
+                  lifecycle.statusLabel,
+                  style: TextStyle(
+                    color: statusColor,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(lifecycle.statusDescription),
+            ),
+            if (lifecycle.cooldownUntil != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Reinstatement available: '
+                  '${_formatLifecycleDate(lifecycle.cooldownUntil!)}',
+                ),
+              ),
+            if (lifecycle.events.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Divider(),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Supporter lifecycle history',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...lifecycle.events
+                  .take(5)
+                  .map(
+                    (event) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            margin: const EdgeInsets.only(top: 5, right: 10),
+                            decoration: BoxDecoration(
+                              color: color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _formatLifecycleEventName(event.eventType),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(event.reason),
+                                Text(
+                                  _formatLifecycleDate(event.effectiveAt),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+            ],
+          ],
           const SizedBox(height: 6),
           const Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              'Cumulative points · No maximum',
+              'Cumulative points · Maximum 100',
               style: TextStyle(
                 fontSize: 12,
                 color: Color(0xFF64748B),
@@ -809,6 +937,139 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
       ),
     );
   }
+
+  Widget _buildSupportPointScale(int value) {
+    final progress = (value / 100).clamp(0.0, 1.0).toDouble();
+    return Column(
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const thumbWidth = 5.0;
+            final thumbLeft = (constraints.maxWidth - thumbWidth) * progress;
+            return SizedBox(
+              height: 22,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    top: 3,
+                    bottom: 3,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE2E8F0),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                    ),
+                  ),
+                  if (progress > 0)
+                    Positioned(
+                      left: 0,
+                      top: 3,
+                      bottom: 3,
+                      width: constraints.maxWidth * progress,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF64748B),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                  for (final position in const [.3, .5])
+                    Positioned(
+                      left: constraints.maxWidth * position - 1,
+                      top: 0,
+                      bottom: 0,
+                      child: Container(
+                        width: 2,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF475569).withValues(alpha: .75),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: thumbLeft,
+                    top: 0,
+                    bottom: 0,
+                    child: Container(
+                      width: thumbWidth,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F172A),
+                        border: Border.all(color: Colors.white, width: 1.5),
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x400F172A),
+                            blurRadius: 4,
+                            offset: Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 3),
+        const SizedBox(
+          height: 20,
+          child: Stack(
+            children: [
+              Align(alignment: Alignment.centerLeft, child: Text('0')),
+              Align(alignment: Alignment(-.4, 0), child: Text('30')),
+              Align(alignment: Alignment.center, child: Text('50')),
+              Align(alignment: Alignment.centerRight, child: Text('100')),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Color _supporterStatusColor(String status) => switch (status) {
+    'demoted' => const Color(0xFF991B1B),
+    'probation' || 'demotion_pending' => const Color(0xFF92400E),
+    'active' => const Color(0xFF166534),
+    _ => const Color(0xFF475569),
+  };
+
+  Color _supporterStatusBackground(String status) => switch (status) {
+    'demoted' => const Color(0xFFFEF2F2),
+    'probation' || 'demotion_pending' => const Color(0xFFFFFBEB),
+    'active' => const Color(0xFFF0FDF4),
+    _ => const Color(0xFFF1F5F9),
+  };
+
+  String _formatLifecycleEventName(String value) => value
+      .split('_')
+      .where((part) => part.isNotEmpty)
+      .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
+      .join(' ');
+
+  String _formatLifecycleDate(DateTime value) {
+    final local = value.toLocal();
+    String twoDigits(int number) => number.toString().padLeft(2, '0');
+    return '${twoDigits(local.day)}/${twoDigits(local.month)}/${local.year} '
+        '${twoDigits(local.hour)}:${twoDigits(local.minute)}';
+  }
+
+  Widget _buildSupportPointLifecycleView(CredibilityModel data) => Card(
+    elevation: 0,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: _buildUnboundedPoints(
+        label: data.userType.toLowerCase() == 'supporter'
+            ? 'Support Points'
+            : 'Previous Support Points',
+        value: data.supportPoints ?? 0,
+        color: const Color(0xFF0284C7),
+        lifecycle: data.supporterLifecycle,
+      ),
+    ),
+  );
 
   Widget _buildActionCard({
     required IconData icon,
@@ -852,4 +1113,41 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
       ),
     );
   }
+}
+
+class _SupportPointZone extends StatelessWidget {
+  const _SupportPointZone({
+    required this.range,
+    required this.status,
+    required this.foreground,
+  });
+
+  final String range;
+  final String status;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        range,
+        maxLines: 1,
+        style: TextStyle(
+          color: foreground,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      Text(
+        status,
+        maxLines: 1,
+        style: TextStyle(
+          color: foreground,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ],
+  );
 }

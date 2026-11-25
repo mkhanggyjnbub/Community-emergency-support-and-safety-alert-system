@@ -11,6 +11,8 @@ public sealed record DispatcherSupporterCandidateResponse(
     string AccountStatus,
     string? SupporterStatus,
     bool IsReadyToHelp,
+    bool IsOnline,
+    DateTimeOffset? LastSeenAt,
     bool IsBusy,
     bool IsAssignedToThisSos,
     bool IsAlreadyInvited,
@@ -19,7 +21,8 @@ public sealed record DispatcherSupporterCandidateResponse(
     double? Latitude,
     double? Longitude,
     DateTimeOffset? LocationCapturedAt,
-    double? DistanceKm);
+    double? DistanceKm,
+    bool IsRecoveryCandidate = false);
 
 public sealed record InviteSupporterRequest(Guid SupporterUserId);
 

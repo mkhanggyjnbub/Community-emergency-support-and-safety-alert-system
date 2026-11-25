@@ -12,7 +12,7 @@ namespace SOS.API.Controllers;
 public sealed class SupporterPerformanceController(ISupporterPerformanceService service) : ControllerBase
 {
     [HttpGet("points")]
-    [Authorize(Roles = "Supporter,Dispatcher,Administrator")]
+    [Authorize(Roles = "Customer,Supporter,Dispatcher,Administrator")]
     public Task<IActionResult> GetSupportPoints([FromQuery] Guid? targetUserId, CancellationToken cancellationToken) =>
         ExecuteAsync((id, role) => service.GetSupportPointsAsync(id, role, targetUserId, cancellationToken));
 
@@ -22,7 +22,7 @@ public sealed class SupporterPerformanceController(ISupporterPerformanceService 
         ExecuteAsync((id, role) => service.GetPerformanceAsync(id, role, targetUserId, cancellationToken));
 
     [HttpGet("history")]
-    [Authorize(Roles = "Supporter,Dispatcher,Administrator")]
+    [Authorize(Roles = "Customer,Supporter,Dispatcher,Administrator")]
     public Task<IActionResult> GetHistory(
         [FromQuery] Guid? targetUserId,
         [FromQuery] int pageNumber = 1,
@@ -38,7 +38,7 @@ public sealed class SupporterPerformanceController(ISupporterPerformanceService 
         ExecuteAsync((id, role) => service.UpdatePointsAsync(id, role, request, cancellationToken));
 
     [HttpPost("restore-requests")]
-    [Authorize(Roles = "Supporter")]
+    [Authorize(Roles = "Customer,Supporter")]
     public Task<IActionResult> CreateRestoreRequest(
         [FromBody] CreateSupportPointRestoreRequestDto request,
         CancellationToken cancellationToken) =>

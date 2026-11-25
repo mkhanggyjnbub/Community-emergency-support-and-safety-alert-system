@@ -22,8 +22,8 @@ function requireMatchingPins(pin, confirmation) {
 
 export const evidenceService = {
   getAccess: async (userId) => dataOf(await evidenceApi.getAccess(userId), "loading Evidence access"),
-  setPin: async (userId, pin, confirmation) => dataOf(
-    await evidenceApi.setPin({
+  createPin: async (userId, pin, confirmation) => dataOf(
+    await evidenceApi.createPin({
       userId,
       pin: requireMatchingPins(pin, confirmation),
       confirmPin: confirmation,

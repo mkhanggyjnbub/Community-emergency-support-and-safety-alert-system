@@ -147,9 +147,10 @@ for (const [role, moderation] of [
     assert.ok(sidebar.querySelector('[data-nav-path="/pages/map/map.html"]'));
     assert.equal(!!sidebar.querySelector("[data-map-moderator-only]"), moderation);
     assert.equal(Boolean(sidebar.querySelector("[data-account-management]")), role === 'Administrator');
-    assert.equal(sidebar.querySelectorAll("[data-nav-path]").length, role === 'Administrator' ? 9 : 6);
+    assert.equal(sidebar.querySelectorAll("[data-nav-path]").length, role === 'Administrator' ? 10 : 6);
     assert.equal(!!sidebar.querySelector('[data-statistics-management]'), ['Administrator', 'MapModerator'].includes(role));
     assert.equal(!!sidebar.querySelector('[data-system-log]'), role === 'Administrator');
+    assert.equal(!!sidebar.querySelector('[data-evidence-access-management]'), role === 'Administrator');
     assert.equal(!!sidebar.querySelector('[data-supporter-coordination]'), role === 'Dispatcher');
     assert.equal(sidebar.querySelector('[data-ekyc-review]'), null);
     assert.equal(!!sidebar.querySelector("[data-report-management]"), true);

@@ -144,7 +144,7 @@ test('account table renders untrusted fields as text and encodes detail links', 
 });
 test('an older user response cannot overwrite the newer staff tab', async () => {
   const originalAccess = accountService.requireAccess, originalFetch = accountService.fetchAccounts;
-  const ids = ['accountTableBody', 'searchAccount', 'roleFilter', 'statusFilter', 'ekycFilter', 'btnCreateAccount', 'previousPage', 'nextPage', 'pageInfo', 'thEkyc', 'userTabs', 'btnFilterSearch'];
+  const ids = ['accountTableBody', 'searchAccount', 'roleFilter', 'statusFilter', 'ekycFilter', 'btnCreateAccount', 'previousPage', 'nextPage', 'pageInfo', 'thEkyc', 'thEvidenceAccess', 'userTabs', 'btnFilterSearch'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
   const root = { getElementById: id => nodes[id], querySelectorAll: () => [] };
   const requests = [];
@@ -277,7 +277,7 @@ test('supporter account detail groups both point histories in one section', asyn
   assert.match(html, /data-account-point-history="support"/);
   assert.match(html, /id="accountCredibilityHistoryPanel"/);
   assert.match(html, /id="accountSupportHistoryPanel"/);
-  assert.match(html, /Cumulative points · No maximum/);
+  assert.match(html, /Cumulative points · Maximum 100/);
   assert.match(html, />Point History</);
 });
 

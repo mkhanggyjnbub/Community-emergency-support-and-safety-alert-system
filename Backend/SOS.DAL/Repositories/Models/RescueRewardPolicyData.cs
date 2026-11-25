@@ -16,4 +16,6 @@ public sealed record RescueRewardPolicyData(
 public sealed record RescueReviewPersistenceResult(
     RescueRequest Rescue,
     int AwardedPoints,
-    bool PairLimitOverridden);
+    bool PairLimitOverridden,
+    bool SupporterDemoted,
+    string? SupporterLifecycleChangeType = null);

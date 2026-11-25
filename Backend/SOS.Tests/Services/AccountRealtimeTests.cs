@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SOS.API.Hubs;
+using SOS.BLL.DTOs.Realtime;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
@@ -14,6 +15,37 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class AccountRealtimeTests
 {
+    [TestMethod]
+    public async Task SupporterLifecycleInvalidationTargetsSubjectAndAccountViewers()
+    {
+        var subjectUserId = Guid.NewGuid();
+        var change = new AccountMetricChangedDto(
+            Guid.NewGuid(), subjectUserId, "reinstated", Guid.NewGuid(), DateTime.UtcNow);
+        var hub = new Mock<IHubContext<SafetyAlertHub>>();
+        var clients = new Mock<IHubClients>();
+        var proxy = new Mock<IClientProxy>();
+        hub.SetupGet(item => item.Clients).Returns(clients.Object);
+        clients.Setup(item => item.Groups(It.Is<IReadOnlyList<string>>(groups =>
+                groups.Count == 2 &&
+                groups.Contains(SafetyAlertHub.UserGroup(subjectUserId)) &&
+                groups.Contains(SafetyAlertHub.AccountViewersGroup))))
+            .Returns(proxy.Object);
+
+        object[]? sent = null;
+        proxy.Setup(item => item.SendCoreAsync(
+                CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
+                It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) => sent = args)
+            .Returns(Task.CompletedTask);
+
+        await new CredibilitySupportRealtimePublisher(hub.Object)
+            .PublishSupporterLifecycleChangedAsync(change);
+
+        Assert.IsNotNull(sent);
+        Assert.AreSame(change, sent.Single());
+        clients.Verify(item => item.All, Times.Never);
+    }
+
     [TestMethod]
     public async Task RegistrationChangesNotifyOnlyApplicantAfterCommit()
     {

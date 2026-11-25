@@ -5,6 +5,7 @@ using SOS.BLL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Exceptions;
+using SOS.BLL.Mappings;
 using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
@@ -30,6 +31,9 @@ public sealed class AccountService(
             // Repeated requests must not reset points or reactivate a suspended Supporter.
             if (user.UserType == "Supporter") return new(user.AppUserId, user.ConnectionCode, user.UserType, user.SupporterStatus, false);
             if (user.UserType != "Customer") throw new ConflictException("Only Customer accounts can be promoted to Supporter.");
+            if (string.Equals(user.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase))
+                throw new ConflictException(
+                    "A demoted former Supporter must use the Supporter reinstatement workflow.");
             var now = time.GetUtcNow().UtcDateTime;
             user.UserType = "Supporter";
             user.SupporterStatus = "active";
@@ -108,7 +112,9 @@ public sealed class AccountService(
                 SupportPoints = user.SupporterPerformance?.CurrentSupportPoints,
                 TasksDone = user.SupporterPerformance is null ? null : user.SupporterPerformance.CompletedRescues + user.SupporterPerformance.CancelledRescues,
                 TasksResolved = user.SupporterPerformance?.CompletedRescues,
-                AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds
+                AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds,
+                SupporterStatus = user.SupporterStatus,
+                SupporterLifecycle = user.ToLifecycleSummary(time.GetUtcNow().UtcDateTime)
             };
         }
         else if (accountType.Equals("staff", StringComparison.OrdinalIgnoreCase))

@@ -79,7 +79,7 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
             user,
             cancellationToken);
         await NotifyLevelChangeAsync(record, user.CredibilityScore, cancellationToken);
-        await PublishAppliedChangesAsync(record, cancellationToken);
+        await PublishAppliedChangesAsync(record, user, cancellationToken);
 
         return ToResponse(record, user);
     }
@@ -104,6 +104,17 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
                 record.AppliedPermanentSuspension,
                 record.Reason,
                 cancellationToken);
+            if (user.SupporterStatus is "probation" or "demotion_pending" or "demoted")
+            {
+                await _notifier.NotifySupporterLifecycleChangedAsync(
+                    user.AppUserId,
+                    user.SupporterStatus == "demoted" ? "hard_or_automatic_demotion" : "supporter_status_changed",
+                    user.SupporterStatus,
+                    user.SupporterPerformance?.CurrentSupportPoints ?? 0,
+                    record.Reason,
+                    null,
+                    cancellationToken);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -138,6 +149,7 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
 
     private async Task PublishAppliedChangesAsync(
         SOS.DAL.Entities.ViolationRecord record,
+        SOS.DAL.Entities.AppUser user,
         CancellationToken cancellationToken)
     {
         if (_realtimePublisher is null) return;
@@ -165,6 +177,23 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
                     cancellationToken),
                 _logger,
                 CredibilityRealtimeConstants.SupportPointsChangedEvent,
+                record.ViolationRecordId,
+                cancellationToken);
+        }
+
+        if (user.SupporterStatus is "probation" or "demotion_pending" or "demoted")
+        {
+            await RealtimePublishHelper.TryPublishAsync(
+                () => _realtimePublisher.PublishSupporterLifecycleChangedAsync(
+                    new AccountMetricChangedDto(
+                        Guid.NewGuid(), record.UserId,
+                        user.SupporterStatus == "demoted"
+                            ? "hard_or_automatic_demotion"
+                            : "supporter_status_changed",
+                        record.ViolationRecordId, DateTime.UtcNow),
+                    cancellationToken),
+                _logger,
+                CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
                 record.ViolationRecordId,
                 cancellationToken);
         }

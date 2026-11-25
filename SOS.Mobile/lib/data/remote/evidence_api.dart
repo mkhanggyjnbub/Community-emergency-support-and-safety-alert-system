@@ -15,7 +15,7 @@ class EvidenceApi {
         ),
       );
 
-  Future<EvidenceAccessStatus> setPin(
+  Future<EvidenceAccessStatus> createPin(
     String userId,
     String pin,
     String confirmation,

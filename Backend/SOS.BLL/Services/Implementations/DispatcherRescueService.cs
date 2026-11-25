@@ -16,6 +16,29 @@ public sealed class DispatcherRescueService(
     TimeProvider timeProvider,
     IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IConfiguration? configuration = null) : IDispatcherRescueService
 {
+    public async Task<IReadOnlyList<AdditionalRescueRequestResponse>> GetAdditionalRequestsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var items = await sosRequests.GetAdditionalRescueRequestsAsync(100, cancellationToken);
+
+        return items.Select(item => new AdditionalRescueRequestResponse(
+                item.AdditionalRescueRequestId,
+                item.SosRequestId,
+                item.RequestingRescueRequestId,
+                item.RequestingSupporterUserId,
+                item.RequestingSupporterUser.FullName,
+                item.Reason,
+                item.RequestedSupporterCount,
+                item.AcceptedSupporterCount,
+                item.Status,
+                item.SosRequest.Status,
+                item.SosRequest.DangerLevel,
+                ToOffset(item.CreatedAt)!.Value,
+                ToOffset(item.ExpiresAt)!.Value,
+                ToOffset(item.FulfilledAt)))
+            .ToArray();
+    }
+
     public async Task<IReadOnlyList<DispatcherSupporterCandidateResponse>> GetSupportersAsync(
         Guid sosRequestId,
         CancellationToken cancellationToken = default)
@@ -102,7 +125,9 @@ public sealed class DispatcherRescueService(
         var reason = isInvited ? "Invitation already sent"
             : isAssigned ? "Already assigned to this SOS"
             : isBusy ? "Currently helping another SOS"
-            : SupporterEligibility.Unavailable(supporter, requester, requestLocation, now, radius) ?? capacityReason;
+            : SupporterEligibility.Unavailable(
+                supporter, requester, requestLocation, now, radius,
+                allowProbationRecovery: true) ?? capacityReason;
         var canInvite = reason is null;
         var validLocation = SupporterEligibility.ValidLocation(supporter.SupportLocation);
         var distance = validLocation && SupporterEligibility.ValidLocation(requestLocation)
@@ -120,6 +145,8 @@ public sealed class DispatcherRescueService(
             supporter.Status,
             supporter.SupporterStatus,
             supporter.IsAvailableForSupport,
+            SupporterEligibility.Fresh(supporter, now),
+            ToOffset(supporter.SupportLocationCapturedAt),
             isBusy,
             isAssigned,
             isInvited,
@@ -128,7 +155,8 @@ public sealed class DispatcherRescueService(
             validLocation ? supporter.SupportLocation!.Y : null,
             validLocation ? supporter.SupportLocation!.X : null,
             ToOffset(supporter.SupportLocationCapturedAt),
-            distance);
+            distance,
+            string.Equals(supporter.SupporterStatus, "probation", StringComparison.OrdinalIgnoreCase));
     }
 
     private static DateTimeOffset? ToOffset(DateTime? value) => value.HasValue

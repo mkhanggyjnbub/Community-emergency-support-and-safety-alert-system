@@ -74,6 +74,20 @@ public sealed class SosRequestControllerTests
         Assert.AreEqual("Dispatcher,Customer,Supporter", attribute.Roles);
     }
 
+    [TestMethod]
+    [DataRow(nameof(SosRequestController.ConfirmCompletion))]
+    [DataRow(nameof(SosRequestController.ContinueSupport))]
+    public void CompletionResponse_AllowsCustomerAndSupporterRequesters(string methodName)
+    {
+        var method = typeof(SosRequestController).GetMethod(methodName);
+        var attribute = method?.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.IsNotNull(attribute);
+        Assert.AreEqual("Customer,Supporter", attribute.Roles);
+    }
+
     private sealed class SosRequestServiceStub : ISosRequestService
     {
         public Guid? CreateRequesterUserId { get; private set; }

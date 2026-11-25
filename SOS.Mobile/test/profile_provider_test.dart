@@ -82,6 +82,27 @@ void main() {
       session.dispose();
     },
   );
+  test(
+    'supporter lifecycle realtime refresh updates the shared session profile',
+    () async {
+      final storage = Sessions();
+      final session = SessionProvider(storage);
+      await session.establishSession(a.copyWith(supportPoints: 0), jwt('A'));
+      final remote = SequentialProfiles([a.copyWith(supportPoints: 50)]);
+      final realtime = ProfileRealtime();
+      final provider = ProfileProvider(remote, session, realtime: realtime);
+
+      realtime.emitSupporterLifecycleChanged();
+      await pumpEventQueue();
+
+      expect(remote.reads, 1);
+      expect(session.currentUser?.supportPoints, 50);
+      expect(storage.user?.supportPoints, 50);
+
+      provider.dispose();
+      session.dispose();
+    },
+  );
   test('offline failure preserves cached profile and permits retry', () async {
     final session = SessionProvider(Sessions());
     await session.establishSession(a, jwt('A'));
@@ -369,6 +390,7 @@ class SequentialProfiles implements ProfileRepository {
 class ProfileRealtime extends SignalRService {
   RealtimeHandler? _credibilityChanged;
   RealtimeHandler? _supportPointsChanged;
+  RealtimeHandler? _supporterLifecycleChanged;
   void Function()? _reconnected;
 
   @override
@@ -390,6 +412,16 @@ class ProfileRealtime extends SignalRService {
   }
 
   @override
+  RealtimeSubscription onSupporterLifecycleChanged(RealtimeHandler handler) {
+    _supporterLifecycleChanged = handler;
+    return () {
+      if (identical(_supporterLifecycleChanged, handler)) {
+        _supporterLifecycleChanged = null;
+      }
+    };
+  }
+
+  @override
   RealtimeSubscription onDomainReconnected(void Function() handler) {
     _reconnected = handler;
     return () {
@@ -399,6 +431,8 @@ class ProfileRealtime extends SignalRService {
 
   void emitCredibilityChanged() => _credibilityChanged?.call(const []);
   void emitSupportPointsChanged() => _supportPointsChanged?.call(const []);
+  void emitSupporterLifecycleChanged() =>
+      _supporterLifecycleChanged?.call(const []);
 }
 
 class Sessions implements SessionRepository, MutableSessionRepository {

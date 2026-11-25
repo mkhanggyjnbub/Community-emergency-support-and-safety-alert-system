@@ -26,6 +26,15 @@ public sealed class CredibilitySupportRealtimePublisher(
             change,
             cancellationToken);
 
+    public Task PublishSupporterLifecycleChangedAsync(
+        AccountMetricChangedDto change,
+        CancellationToken cancellationToken = default) =>
+        SendToMetricAudienceAsync(
+            change.SubjectUserId,
+            CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
+            change,
+            cancellationToken);
+
     public Task PublishSupporterPerformanceChangedAsync(
         AccountMetricChangedDto change,
         CancellationToken cancellationToken = default) =>

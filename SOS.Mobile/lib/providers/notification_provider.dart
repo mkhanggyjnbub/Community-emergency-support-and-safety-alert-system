@@ -100,16 +100,17 @@ class NotificationProvider extends ChangeNotifier {
       if (revision == _revision) {
         if (_notificationBaselineLoaded) {
           newlyDiscovered = loaded
-              .where((item) => !_knownNotificationIds.contains(item.id))
-              .toList(growable: false);
-        } else {
-          // A pending completion confirmation must still open when the
-          // Customer launches the app after receiving the push notification.
-          newlyDiscovered = loaded
               .where(
                 (item) =>
-                    item.type == 'sos_completion_confirmation' && !item.isRead,
+                    !_knownNotificationIds.contains(item.id) ||
+                    _shouldSurfaceOnLoad(item),
               )
+              .toList(growable: false);
+        } else {
+          // Pending decisions must still open when the user launches the app
+          // after missing SignalR or a device push notification.
+          newlyDiscovered = loaded
+              .where(_shouldSurfaceOnLoad)
               .toList(growable: false);
         }
         _knownNotificationIds.addAll(loaded.map((item) => item.id));
@@ -132,6 +133,13 @@ class NotificationProvider extends ChangeNotifier {
       }
     }
   }
+
+  static bool _shouldSurfaceOnLoad(NotificationModel item) =>
+      const {
+        'sos_completion_confirmation',
+        'evidence_access_requested',
+      }.contains(item.type) &&
+      !item.isRead;
 
   Future<NotificationDetail> open(String id) async {
     if (busy) throw StateError('Notification is already opening.');

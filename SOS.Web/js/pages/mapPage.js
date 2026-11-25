@@ -2,7 +2,6 @@ import { reportContextId } from '../utils/reportNavigation.js';
 import { mapService } from "../services/mapService.js?v=20261111.3";
 import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
-import { openSosUserProfile } from '../components/sosUserProfile.js';
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
 import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261112.3";
 import { createMapComments } from "../components/mapComments.js?v=20261101.2";
@@ -12,6 +11,7 @@ import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.1
 import { confirmAction, showNotice, showToast } from "../components/systemDialog.js";
 import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 import { credibilityService } from "../services/credibilityService.js";
+import { avatarDataUrl } from "../utils/avatar.js";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -520,22 +520,38 @@ function renderActiveSosMarkers(state, requests) {
       element.textContent = "SOS";
       element.title = `SOS - ${request.requesterName || "User"}`;
       element.setAttribute("aria-label", element.title);
-      const popupContent = document.createElement('div');
-      const name = document.createElement('button');
-      name.type = 'button'; name.className = 'sos-profile-trigger';
-      name.textContent = request.requesterName || 'User';
-      name.addEventListener('click', () => openSosUserProfile(request.sosRequestId, null, name));
-      const description = document.createElement('p');
-      description.textContent = `SOS ${request.status || 'active'} · ${Number(request.latitude).toFixed(6)}, ${Number(request.longitude).toFixed(6)}`;
-      popupContent.append(name, description);
-      const reportButton = createReportButton({ targetType: "sos", targetId: request.sosRequestId, name: request.requesterName || "SOS request" }, state.session);
-      if (reportButton) popupContent.append(reportButton);
+      const popupContent = createSosRequestDetails(request);
       const popup = new window.mapboxgl.Popup({ offset: 28 }).setDOMContent(popupContent);
       return new window.mapboxgl.Marker({ element, anchor: "center" })
         .setLngLat([Number(request.longitude), Number(request.latitude)])
         .setPopup(popup)
         .addTo(state.map);
     });
+}
+
+export function createSosRequestDetails(request) {
+  const nameText = String(request?.requesterName || "Unknown sender").trim();
+  const phoneText = String(request?.requesterPhoneNumber || "Not provided").trim();
+  const imageUrl = String(
+    request?.sosImageUrl || request?.requesterAvatarUrl || avatarDataUrl(nameText),
+  ).trim();
+  const article = document.createElement("article");
+  article.className = "sos-request-details";
+
+  const image = document.createElement("img");
+  image.className = "sos-request-details__image";
+  image.src = imageUrl;
+  image.alt = `Image for ${nameText}`;
+  image.addEventListener("error", () => {
+    image.src = avatarDataUrl(nameText);
+  }, { once: true });
+
+  const details = document.createElement("dl");
+  details.className = "sos-request-details__list";
+  appendDetailRow(details, "Sender", nameText || "Unknown sender");
+  appendDetailRow(details, "Contact phone", phoneText || "Not provided");
+  article.append(image, details);
+  return article;
 }
 
 function getElements(root) {

@@ -97,6 +97,44 @@ void main() {
     },
   );
 
+  test('REST fallback retries an unread SOS completion confirmation', () async {
+    final repository = _FakeNotificationRepository()
+      ..notifications = [
+        _notification('completion', 'sos_completion_confirmation'),
+      ];
+    final received = <NotificationModel>[];
+    final provider = NotificationProvider(
+      repository,
+      onRealtimeNotification: received.add,
+    );
+    addTearDown(provider.dispose);
+
+    await provider.load();
+    await provider.load();
+
+    expect(received.map((item) => item.id), ['completion', 'completion']);
+  });
+
+  test(
+    'initial REST load surfaces an unread Evidence access request',
+    () async {
+      final repository = _FakeNotificationRepository()
+        ..notifications = [
+          _notification('evidence-request', 'evidence_access_requested'),
+        ];
+      final received = <NotificationModel>[];
+      final provider = NotificationProvider(
+        repository,
+        onRealtimeNotification: received.add,
+      );
+      addTearDown(provider.dispose);
+
+      await provider.load();
+
+      expect(received.map((item) => item.id), ['evidence-request']);
+    },
+  );
+
   test('delete removes the notification from provider state', () async {
     final repository = _FakeNotificationRepository()
       ..notifications = [_notification('delete-me', 'emergency')];

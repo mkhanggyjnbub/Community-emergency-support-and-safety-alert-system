@@ -2405,6 +2405,27 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    public async Task InitiateForgotPassword_UnconfiguredEmailReturnsUnavailableBeforeAccountLookup()
+    {
+        var user = EnabledUser();
+        var tokens = new AuthTokenRepositoryStub();
+        var sender = new EmailSenderStub { IsConfigured = false };
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), tokens,
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender);
+
+        var exception = await Assert.ThrowsExactlyAsync<PasswordResetEmailUnavailableException>(() =>
+            service.InitiateForgotPasswordAsync(new ForgotPasswordRequest
+            {
+                Email = user.Email,
+                LoginType = "USER"
+            }));
+
+        Assert.AreEqual("We couldn't send the password reset email. Please try again shortly.", exception.Message);
+        Assert.AreEqual(0, tokens.Tokens.Count);
+        Assert.AreEqual(0, sender.SendAttemptCount);
+    }
+
+    [TestMethod]
     [DataRow("USER")]
     [DataRow("STAFF")]
     public async Task PendingAccount_RequiresEmailOtpAndStrongPasswordBeforeActivation(string type)
@@ -2753,6 +2774,19 @@ public sealed class AuthServiceTests
             return Task.CompletedTask;
         }
 
+        public Task<AuthToken?> FindLatestByContextAsync(Guid ownerId, string purpose, Guid contextId,
+            CancellationToken cancellationToken = default) => Task.FromResult(Tokens
+            .Where(t => t.AppUserId == ownerId && t.Purpose == purpose && t.ContextId == contextId)
+            .OrderByDescending(t => t.CreatedAt).FirstOrDefault());
+
+        public Task InvalidateByContextAsync(Guid ownerId, string purpose, Guid contextId, DateTime now,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (var token in Tokens.Where(t => t.AppUserId == ownerId && t.Purpose == purpose
+                         && t.ContextId == contextId && t.UsedAt == null)) token.UsedAt = now;
+            return Task.CompletedTask;
+        }
+
         public override Task<AuthToken?> FirstOrDefaultAsync(
             Expression<Func<AuthToken, bool>> predicate,
             CancellationToken cancellationToken = default) =>
@@ -2978,8 +3012,9 @@ public sealed class AuthServiceTests
         notices.Verify(r => r.AddAsync(Moq.It.IsAny<Notification>(), Moq.It.IsAny<CancellationToken>()), Moq.Times.Never);
     }
 
-    private sealed class EmailSenderStub : IEmailSender
+    private sealed class EmailSenderStub : IEmailSender, IEmailSenderReadiness
     {
+        public bool IsConfigured { get; init; } = true;
         public bool FailDelivery { get; init; }
         public int SendAttemptCount { get; private set; }
         public int SendCallCount { get; private set; }

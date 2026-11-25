@@ -33,6 +33,7 @@ config:
   themeCSS: ".actor{rx:0!important;ry:0!important}.note{rx:0!important;ry:0!important}.loopLine{stroke-dasharray:none!important}"
 ---
 %% Create Evidence PIN from SettingsScreen when the user enables Evidence for the first time.
+%% This is one use case and one POST API; opening the PIN dialog is a UI step, not a separate Trigger Evidence PIN function.
 %% Sources: settings_screen.dart, evidence_provider.dart, local_first_evidence_repository.dart,
 %% evidence_access_cache.dart, evidence_api.dart, EvidenceController.cs,
 %% EvidenceService.cs, EvidenceRepository.cs.
@@ -78,9 +79,9 @@ sequenceDiagram
         Dialog-->>Settings: 22. Return PIN and confirmation
         Settings->>EP: 23. createPin(userId, pin, confirmation)
         EP->>LR: 24. createPin(userId, pin, confirmation)
-        LR->>EA: 25. setPin(userId, pin, confirmation)
+        LR->>EA: 25. createPin(userId, pin, confirmation)
         EA->>API: 26. POST /api/evidence/pin
-        API->>Svc: 27. SetPinAsync(request)
+        API->>Svc: 27. CreatePinAsync(request)
         Svc->>Svc: 28. Validate PIN and confirmation
         Svc->>ER: 29. UserExistsAsync(userId)
         ER->>PG: 30. Check user exists

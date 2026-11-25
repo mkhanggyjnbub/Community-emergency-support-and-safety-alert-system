@@ -8,6 +8,7 @@ public partial class SosDbContext
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
         ConfigureSupporterRegistration(modelBuilder);
+        ConfigureEvidenceAccess(modelBuilder);
         modelBuilder.Entity<AppUser>(entity =>
         {
             entity.Property(user => user.SupporterSuspendedUntil).HasColumnName("supporter_suspended_until");

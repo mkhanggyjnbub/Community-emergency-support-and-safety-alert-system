@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/pages/violation-behaviors.css">
   <link rel="stylesheet" href="../../css/pages/account-management.css">
+  <link rel="stylesheet" href="../../css/pages/credibility-access-rules.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
   <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
@@ -47,6 +48,18 @@
             <p class="behavior-dialog__error" data-save-status role="status"></p>
             <div class="behavior-dialog__actions"><button type="button" class="btn btn-secondary" data-editor-cancel>Cancel</button><button type="submit" class="btn btn-primary">Save changes</button></div>
           </form>
+        </dialog>
+        <dialog class="behavior-dialog rule-history-dialog" data-history-dialog aria-labelledby="rule-history-title">
+          <div class="behavior-dialog__header">
+            <h2 id="rule-history-title">Access rule history</h2>
+            <p data-history-context>Recorded policy changes for this rule.</p>
+          </div>
+          <p class="rule-history-dialog__feedback" data-history-feedback role="status"></p>
+          <div class="rule-history-list" data-history-list aria-live="polite"></div>
+          <div class="behavior-dialog__actions">
+            <button type="button" class="btn btn-secondary" data-history-retry hidden>Retry</button>
+            <button type="button" class="btn btn-primary" data-history-close>Close</button>
+          </div>
         </dialog>
       </div>
     </main>

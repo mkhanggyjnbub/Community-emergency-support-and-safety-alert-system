@@ -15,6 +15,8 @@ public partial class SupporterPerformance
 
     public int CurrentSupportPoints { get; set; }
 
+    public string LifecycleData { get; set; } = "{\"version\":1,\"events\":[],\"summary\":{}}";
+
     public DateTime UpdatedAt { get; set; }
 
     public virtual AppUser SupporterUser { get; set; } = null!;
