@@ -59,7 +59,7 @@ public sealed class SupporterLifecycleRepository(SosDbContext db) : ISupporterLi
                 SupporterUserId = applicant.AppUserId,
                 PointDelta = pointDelta,
                 BalanceAfter = 50,
-                EventType = "reinstatement_adjustment",
+                EventType = SupportPointHistoryEventTypes.ReinstatementAdjustment,
                 Reason = reason,
                 PerformedByStaffId = dispatcherStaffId,
                 IdempotencyKey = $"supporter-reinstatement:{registration.RegistrationId:N}",

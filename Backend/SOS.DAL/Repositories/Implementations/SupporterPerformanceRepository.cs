@@ -25,7 +25,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO support_point_history
                 (support_point_history_id, supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key, created_at)
-            VALUES ({Guid.CreateVersion7()}, {userId}, {initialPoints}, {initialPoints}, 'adjustment',
+            VALUES ({Guid.CreateVersion7()}, {userId}, {initialPoints}, {initialPoints}, {SupportPointHistoryEventTypes.AccountInitialization},
                 'Initial points on becoming a Supporter', {key}, {changedAt})
             """, cancellationToken);
     }
@@ -150,7 +150,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                 SupporterUserId = targetUserId,
                 PointDelta = appliedDelta,
                 BalanceAfter = newBalance,
-                EventType = "manual_adjustment",
+                EventType = SupportPointHistoryEventTypes.ManualAdjustment,
                 Reason = reason,
                 PerformedByStaffId = administratorId,
                 IdempotencyKey = idempotencyKey,
@@ -350,7 +350,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                     PerformedByStaffId = reviewerStaffId,
                     PointDelta = change.AppliedDelta,
                     BalanceAfter = performance.CurrentSupportPoints,
-                    EventType = "restoration",
+                    EventType = SupportPointHistoryEventTypes.Restoration,
                     Reason = $"Support Points restored: {reviewNote}",
                     IdempotencyKey = $"support-point-restore:{restoreRequestId}",
                     CreatedAt = reviewedAt

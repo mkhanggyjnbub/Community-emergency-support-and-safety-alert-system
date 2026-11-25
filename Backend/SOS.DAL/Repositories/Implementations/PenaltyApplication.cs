@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Models;
 namespace SOS.DAL.Repositories.Implementations;
 
 internal static class PenaltyApplication
@@ -94,7 +95,7 @@ internal static class PenaltyApplication
                 ViolationRecordId = record.ViolationRecordId,
                 PointDelta = -appliedSupportPointDeduction,
                 BalanceAfter = supporterPerformance.CurrentSupportPoints,
-                EventType = "violation_penalty",
+                EventType = SupportPointHistoryEventTypes.ViolationPenalty,
                 Reason = reason,
                 PerformedByStaffId = handledByStaffId,
                 IdempotencyKey = $"violation:{record.ViolationRecordId}:support-point",

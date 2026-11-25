@@ -42,10 +42,49 @@ ALTER TABLE public.support_point_history
 ALTER TABLE public.support_point_history
     DROP CONSTRAINT IF EXISTS ck_support_history_event_type;
 ALTER TABLE public.support_point_history
+    DROP CONSTRAINT IF EXISTS ck_support_history_source;
+ALTER TABLE public.support_point_history
     ADD CONSTRAINT ck_support_history_event_type CHECK (event_type IN (
-        'rescue_reward', 'penalty', 'restoration', 'adjustment',
-        'manual_adjustment', 'violation_penalty',
-        'initial_supporter_points', 'reinstatement_adjustment'
+        'account_initialization', 'manual_adjustment', 'rescue_reward',
+        'violation_penalty', 'restoration', 'reinstatement_adjustment'
+    ));
+ALTER TABLE public.support_point_history
+    ADD CONSTRAINT ck_support_history_source CHECK (
+        (event_type = 'account_initialization'
+            AND point_delta > 0
+            AND performed_by_staff_id IS NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NULL)
+        OR (event_type = 'manual_adjustment'
+            AND point_delta <> 0
+            AND performed_by_staff_id IS NOT NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NULL)
+        OR (event_type = 'rescue_reward'
+            AND point_delta > 0
+            AND rescue_request_id IS NOT NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NULL)
+        OR (event_type = 'violation_penalty'
+            AND point_delta < 0
+            AND performed_by_staff_id IS NOT NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NOT NULL
+            AND source_restore_request_id IS NULL)
+        OR (event_type = 'restoration'
+            AND point_delta > 0
+            AND performed_by_staff_id IS NOT NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NOT NULL)
+        OR (event_type = 'reinstatement_adjustment'
+            AND point_delta <> 0
+            AND performed_by_staff_id IS NOT NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NULL)
     ));
 
 -- A demoted former Supporter remains a Customer while retaining lifecycle state.
@@ -106,38 +145,9 @@ END $$;
 CREATE INDEX IF NOT EXISTS ix_supporter_registration_type_status_submitted
     ON public.supporter_registration(application_type, status, submitted_at DESC);
 
--- Initial promotion receives 100 points only when no performance row exists.
--- Reinstatement prepares the existing row at 50 before changing user_type, so
--- the trigger must never reset an existing balance.
-CREATE OR REPLACE FUNCTION public.initialize_supporter_points() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE inserted_user_id uuid;
-BEGIN
-    IF NEW.user_type <> 'Supporter' THEN RETURN NEW; END IF;
-    IF TG_OP = 'UPDATE' AND OLD.user_type IS NOT DISTINCT FROM NEW.user_type THEN RETURN NEW; END IF;
-
-    INSERT INTO public.supporter_performance
-        (supporter_user_id, current_support_points, lifecycle_data)
-    VALUES
-        (NEW.app_user_id, 100, '{"version":1,"events":[],"summary":{}}'::jsonb)
-    ON CONFLICT (supporter_user_id) DO NOTHING
-    RETURNING supporter_user_id INTO inserted_user_id;
-
-    IF inserted_user_id IS NOT NULL THEN
-        INSERT INTO public.support_point_history
-            (supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key)
-        VALUES
-            (NEW.app_user_id, 100, 100, 'initial_supporter_points',
-             'Initial points on becoming a Supporter',
-             'supporter-initial:' || NEW.app_user_id);
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
+-- Initial points are created by the Backend inside the same transaction that
+-- promotes the account. Database triggers must not duplicate or reset them.
 DROP TRIGGER IF EXISTS trg_initialize_supporter_points ON public.app_user;
-CREATE TRIGGER trg_initialize_supporter_points
-AFTER INSERT OR UPDATE OF user_type ON public.app_user
-FOR EACH ROW EXECUTE FUNCTION public.initialize_supporter_points();
+DROP FUNCTION IF EXISTS public.initialize_supporter_points();
 
 COMMIT;

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Entities;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.DAL.Database;
 
@@ -1836,7 +1837,7 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.RescueRequestId, e.EventType }, "ux_support_history_rescue_event")
                 .IsUnique()
-                .HasFilter("event_type IN ('rescue_reward', 'performance_bonus')");
+                .HasFilter($"event_type = '{SupportPointHistoryEventTypes.RescueReward}'");
 
             entity.Property(e => e.SupportPointHistoryId)
                 .HasDefaultValueSql("uuidv7()")
