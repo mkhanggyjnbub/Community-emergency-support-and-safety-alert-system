@@ -1837,7 +1837,7 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.RescueRequestId, e.EventType }, "ux_support_history_rescue_event")
                 .IsUnique()
-                .HasFilter($"event_type IN ('{SupportPointEventTypes.RescueReward}', '{SupportPointEventTypes.LegacyPerformanceBonus}')");
+                .HasFilter($"event_type = '{SupportPointEventTypes.RescueReward}'");
 
             entity.Property(e => e.SupportPointHistoryId)
                 .HasDefaultValueSql("uuidv7()")

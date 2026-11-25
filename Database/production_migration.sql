@@ -723,7 +723,7 @@ CREATE TABLE supporter_performance (
     completed_rescues integer NOT NULL DEFAULT 0 CHECK (completed_rescues >= 0),
     cancelled_rescues integer NOT NULL DEFAULT 0 CHECK (cancelled_rescues >= 0),
     average_response_seconds numeric(12,2) CHECK (average_response_seconds IS NULL OR average_response_seconds >= 0),
-    current_support_points integer NOT NULL DEFAULT 0,
+    current_support_points integer NOT NULL DEFAULT 0 CHECK (current_support_points BETWEEN 0 AND 100),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
@@ -731,13 +731,56 @@ CREATE TABLE support_point_history (
     support_point_history_id uuid PRIMARY KEY DEFAULT uuidv7(),
     supporter_user_id uuid NOT NULL,
     rescue_request_id uuid,
+    violation_record_id uuid,
+    source_restore_request_id uuid,
     point_delta integer NOT NULL,
     balance_after integer NOT NULL,
-    event_type varchar(30) NOT NULL CHECK (event_type IN ('rescue_reward', 'penalty', 'restoration', 'adjustment')),
+    event_type varchar(30) NOT NULL,
     reason text NOT NULL,
-    approved_by_staff_id uuid,
-    idempotency_key text NOT NULL UNIQUE,
-    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    performed_by_staff_id uuid,
+    idempotency_key varchar(200) NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ck_support_history_event_type CHECK (event_type IN (
+        'account_initialization', 'manual_adjustment', 'rescue_reward',
+        'violation_penalty', 'restoration', 'reinstatement_adjustment'
+    )),
+    CONSTRAINT ck_support_history_source CHECK (
+        (event_type = 'account_initialization'
+            AND point_delta > 0
+            AND performed_by_staff_id IS NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NULL)
+        OR (event_type = 'manual_adjustment'
+            AND point_delta <> 0
+            AND performed_by_staff_id IS NOT NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NULL)
+        OR (event_type = 'rescue_reward'
+            AND point_delta > 0
+            AND rescue_request_id IS NOT NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NULL)
+        OR (event_type = 'violation_penalty'
+            AND point_delta < 0
+            AND performed_by_staff_id IS NOT NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NOT NULL
+            AND source_restore_request_id IS NULL)
+        OR (event_type = 'restoration'
+            AND point_delta > 0
+            AND performed_by_staff_id IS NOT NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NOT NULL)
+        OR (event_type = 'reinstatement_adjustment'
+            AND point_delta <> 0
+            AND performed_by_staff_id IS NOT NULL
+            AND rescue_request_id IS NULL
+            AND violation_record_id IS NULL
+            AND source_restore_request_id IS NULL)
+    )
 );
 
 CREATE TABLE point_restore_request (
@@ -868,12 +911,14 @@ ALTER TABLE credibility_history ADD CONSTRAINT fk_cred_history_rule FOREIGN KEY 
 ALTER TABLE credibility_history ADD CONSTRAINT fk_cred_history_violation FOREIGN KEY (violation_record_id) REFERENCES violation_record(violation_record_id) ON DELETE SET NULL;
 ALTER TABLE supporter_performance ADD CONSTRAINT fk_performance_supporter FOREIGN KEY (supporter_user_id) REFERENCES app_user(app_user_id) ON DELETE CASCADE;
 ALTER TABLE support_point_history ADD CONSTRAINT fk_support_history_supporter FOREIGN KEY (supporter_user_id) REFERENCES app_user(app_user_id) ON DELETE RESTRICT;
-ALTER TABLE support_point_history ADD CONSTRAINT fk_support_history_rescue FOREIGN KEY (rescue_request_id) REFERENCES rescue_request(rescue_request_id) ON DELETE SET NULL;
-ALTER TABLE support_point_history ADD CONSTRAINT fk_support_history_approver FOREIGN KEY (approved_by_staff_id) REFERENCES staff(staff_id) ON DELETE SET NULL;
+ALTER TABLE support_point_history ADD CONSTRAINT fk_support_history_rescue FOREIGN KEY (rescue_request_id) REFERENCES rescue_request(rescue_request_id) ON DELETE RESTRICT;
+ALTER TABLE support_point_history ADD CONSTRAINT fk_support_history_violation FOREIGN KEY (violation_record_id) REFERENCES violation_record(violation_record_id) ON DELETE RESTRICT;
+ALTER TABLE support_point_history ADD CONSTRAINT fk_support_history_performer FOREIGN KEY (performed_by_staff_id) REFERENCES staff(staff_id) ON DELETE RESTRICT;
 ALTER TABLE point_restore_request ADD CONSTRAINT fk_restore_requester FOREIGN KEY (requester_user_id) REFERENCES app_user(app_user_id) ON DELETE RESTRICT;
 ALTER TABLE point_restore_request ADD CONSTRAINT fk_restore_cred_history FOREIGN KEY (credibility_history_id) REFERENCES credibility_history(history_id) ON DELETE RESTRICT;
 ALTER TABLE point_restore_request ADD CONSTRAINT fk_restore_support_history FOREIGN KEY (support_point_history_id) REFERENCES support_point_history(support_point_history_id) ON DELETE RESTRICT;
 ALTER TABLE point_restore_request ADD CONSTRAINT fk_restore_reviewer FOREIGN KEY (reviewed_by_staff_id) REFERENCES staff(staff_id) ON DELETE SET NULL;
+ALTER TABLE support_point_history ADD CONSTRAINT fk_support_history_restore_request FOREIGN KEY (source_restore_request_id) REFERENCES point_restore_request(restore_request_id) ON DELETE RESTRICT;
 ALTER TABLE ai_chat_log ADD CONSTRAINT fk_ai_chat_user FOREIGN KEY (user_id) REFERENCES app_user(app_user_id) ON DELETE CASCADE;
 ALTER TABLE ai_analysis_result ADD CONSTRAINT fk_ai_target_user FOREIGN KEY (target_app_user_id) REFERENCES app_user(app_user_id) ON DELETE SET NULL;
 ALTER TABLE ai_analysis_result ADD CONSTRAINT fk_ai_target_staff FOREIGN KEY (target_staff_id) REFERENCES staff(staff_id) ON DELETE SET NULL;
@@ -953,6 +998,14 @@ CREATE UNIQUE INDEX ux_penalty_one_active_per_behavior
     WHERE is_active = true;
 CREATE INDEX ix_cred_history_user_created ON credibility_history (user_id, created_at DESC);
 CREATE INDEX ix_support_history_user_created ON support_point_history (supporter_user_id, created_at DESC);
+CREATE INDEX ix_support_history_rescue ON support_point_history (rescue_request_id);
+CREATE INDEX ix_support_history_violation ON support_point_history (violation_record_id);
+CREATE INDEX ix_support_history_restore ON support_point_history (source_restore_request_id);
+CREATE UNIQUE INDEX ux_support_history_one_violation ON support_point_history (violation_record_id);
+CREATE UNIQUE INDEX ux_support_history_one_restore ON support_point_history (source_restore_request_id);
+CREATE UNIQUE INDEX ux_support_history_rescue_event
+    ON support_point_history (rescue_request_id, event_type)
+    WHERE event_type = 'rescue_reward';
 CREATE INDEX ix_restore_request_status ON point_restore_request (status, created_at);
 CREATE UNIQUE INDEX ux_restore_request_pending_cred_history
     ON point_restore_request(requester_user_id, credibility_history_id)

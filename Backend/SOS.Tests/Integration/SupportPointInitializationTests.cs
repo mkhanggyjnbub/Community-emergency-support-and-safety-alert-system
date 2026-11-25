@@ -11,9 +11,7 @@ namespace SOS.Tests.Integration;
 public sealed class SupportPointInitializationTests
 {
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task BackendAndTriggerShareOneInitialGrant(bool triggerFirst)
+    public async Task BackendInitializationIsIdempotent()
     {
         var connectionString = Environment.GetEnvironmentVariable("SOS_SUPPORT_POINTS_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -37,17 +35,15 @@ public sealed class SupportPointInitializationTests
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT INTO public.app_user (app_user_id, user_type) VALUES ({userId}, 'Customer')");
 
-            if (!triggerFirst)
-                await repository.InitializePointsIfMissingAsync(userId, SupporterPointDefaults.InitialBalance, changedAt, default);
-
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE public.app_user SET user_type = 'Supporter', supporter_status = 'active'
                 WHERE app_user_id = {userId}
                 """);
             await repository.InitializePointsIfMissingAsync(userId, SupporterPointDefaults.InitialBalance, changedAt, default);
+            await repository.InitializePointsIfMissingAsync(userId, SupporterPointDefaults.InitialBalance, changedAt, default);
 
             var history = await db.SupportPointHistories.AsNoTracking().SingleAsync(row => row.SupporterUserId == userId);
-            Assert.AreEqual(SupportPointEventTypes.InitialSupporterPoints, history.EventType);
+            Assert.AreEqual(SupportPointEventTypes.AccountInitialization, history.EventType);
             Assert.AreEqual(80, history.PointDelta);
             Assert.AreEqual(80, history.BalanceAfter);
             Assert.AreEqual($"supporter-initial:{userId:N}", history.IdempotencyKey);

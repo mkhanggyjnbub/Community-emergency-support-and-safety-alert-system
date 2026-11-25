@@ -26,7 +26,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
             INSERT INTO public.support_point_history
                 (supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key, created_at)
             SELECT supporter_user_id, current_support_points, current_support_points,
-                {SupportPointEventTypes.InitialSupporterPoints}, 'Initial points on becoming a Supporter', {key}, {changedAt}
+                {SupportPointEventTypes.AccountInitialization}, 'Initial points on becoming a Supporter', {key}, {changedAt}
             FROM initialized
             """, cancellationToken);
     }
