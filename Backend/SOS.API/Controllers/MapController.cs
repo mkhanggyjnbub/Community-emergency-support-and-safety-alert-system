@@ -93,7 +93,8 @@ public sealed class MapController : ControllerBase
         }
         catch (KeyNotFoundException)
         {
-            return NotFound();
+            return NotFound(ApiResponse<object>.Fail(
+                "This warning is no longer active or available for verification."));
         }
     }
 

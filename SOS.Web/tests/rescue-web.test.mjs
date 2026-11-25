@@ -289,6 +289,7 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
 
   assert.match(html, /data-rescue-mode-toggle/);
+  assert.match(html, /data-rescue-heading-description/);
   assert.doesNotMatch(html, /Choose whether you are ready/);
   assert.doesNotMatch(html, /Support availability/);
   assert.doesNotMatch(html, /data-rescue-mode-description/);

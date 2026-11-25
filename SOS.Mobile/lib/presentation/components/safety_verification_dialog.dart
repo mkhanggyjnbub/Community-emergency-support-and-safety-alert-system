@@ -19,9 +19,9 @@ class SafetyVerificationDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final remaining = expiresAt?.difference(DateTime.now());
     final remainingLabel = _remainingLabel(remaining);
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    return Material(
+      color: AppPalette.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 430),

@@ -50,6 +50,7 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   static const _safetyVerificationRadiusMeters = 10.0;
+  static const _safetyVerificationDelayAfterAlert = Duration(seconds: 15);
   static const _maritimeSourceId = 'vietnam-maritime-labels';
   static const _eastSeaLayerId = 'east-sea-label';
   static const _archipelagoLayerId = 'vietnam-archipelago-labels';
@@ -234,6 +235,9 @@ class _MapScreenState extends State<MapScreen> {
   final Set<String> _promptedSafetyTargets = {};
   bool _verificationPromptOpen = false;
   DateTime? _lastVerificationPromptAt;
+  Timer? _safetyVerificationTimer;
+  Timer? _delayedSafetyVerificationTimer;
+  DateTime? _safetyVerificationAvailableAt;
   bool _dangerAlertDialogOpen = false;
   bool _credibilityAccessRequested = false;
   bool? _wasMainMapTabActive;
@@ -254,6 +258,10 @@ class _MapScreenState extends State<MapScreen> {
       });
     }
     final provider = context.read<MapProvider>();
+    _safetyVerificationTimer ??= Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _checkNearbySafetyVerification(),
+    );
     if (!_credibilityAccessRequested) {
       _credibilityAccessRequested = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -309,6 +317,8 @@ class _MapScreenState extends State<MapScreen> {
     _dangerousRouteTapListener?.cancel();
     _dangerZoneTapListener?.cancel();
     _searchDebounce?.cancel();
+    _safetyVerificationTimer?.cancel();
+    _delayedSafetyVerificationTimer?.cancel();
     _stopSosPulse();
     unawaited(_directionsPolylineManager?.deleteAll());
     unawaited(_directionsPointManager?.deleteAll());
@@ -376,10 +386,11 @@ class _MapScreenState extends State<MapScreen> {
     final dangerZones = _provider?.dangerZones;
     if (!identical(dangerZones, _renderedDangerZones) && dangerZones != null) {
       _renderedDangerZones = dangerZones;
+      shouldCheckSafetyVerification = true;
       unawaited(_renderDangerZones(dangerZones));
     }
     if (shouldCheckSafetyVerification && currentLocation != null) {
-      unawaited(_promptForNearbySafetyVerification(currentLocation));
+      _checkNearbySafetyVerification();
     }
     final dangerAlert = _provider?.nearbyDangerAlert;
     if (dangerAlert != null && !_dangerAlertDialogOpen) {
@@ -456,12 +467,41 @@ class _MapScreenState extends State<MapScreen> {
     if (provider != null) {
       await provider.acknowledgeNearbyDangerAlert(alert.key);
     }
+    _safetyVerificationAvailableAt = DateTime.now().add(
+      _safetyVerificationDelayAfterAlert,
+    );
+    _delayedSafetyVerificationTimer?.cancel();
+    _delayedSafetyVerificationTimer = Timer(
+      _safetyVerificationDelayAfterAlert,
+      _checkNearbySafetyVerification,
+    );
+  }
+
+  void _checkNearbySafetyVerification() {
+    if (!mounted ||
+        _verificationPromptOpen ||
+        _dangerAlertDialogOpen ||
+        _isSelectingCheckpointLocation ||
+        _isSelectingDangerousRoute ||
+        _isSelectingDirectionsOrigin ||
+        _provider?.directionsOpen == true ||
+        _provider?.nearbyDangerAlert != null) {
+      return;
+    }
+    final tabs = MainTabScope.maybeOf(context);
+    if (tabs != null && tabs.selectedIndex != 2) return;
+    final availableAt = _safetyVerificationAvailableAt;
+    if (availableAt != null && DateTime.now().isBefore(availableAt)) return;
+    final location = _provider?.currentMapLocation;
+    if (location != null) {
+      unawaited(_promptForNearbySafetyVerification(location));
+    }
   }
 
   Future<void> _promptForNearbySafetyVerification(
     DeviceLocation location,
   ) async {
-    if (!mounted || _verificationPromptOpen) return;
+    if (!mounted || _verificationPromptOpen || _dangerAlertDialogOpen) return;
     final userType = context.read<SessionProvider>().currentUser?.userType;
     if (userType != 'Customer' && userType != 'Supporter') return;
     final lastPromptAt = _lastVerificationPromptAt;
@@ -544,8 +584,12 @@ class _MapScreenState extends State<MapScreen> {
     _promptedSafetyTargets.add(targetKey);
     _verificationPromptOpen = true;
     _lastVerificationPromptAt = DateTime.now();
-    final answer = await showDialog<SafetyVerificationAnswer>(
+    final answer = await showModalBottomSheet<SafetyVerificationAnswer>(
       context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.transparent,
       builder: (_) => SafetyVerificationDialog(
         targetName: targetName ?? 'Nearby warning',
         targetType: targetType!,
@@ -561,6 +605,9 @@ class _MapScreenState extends State<MapScreen> {
       location: location,
     );
     if (!mounted) return;
+    if (result == null) {
+      _promptedSafetyTargets.remove(targetKey);
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(

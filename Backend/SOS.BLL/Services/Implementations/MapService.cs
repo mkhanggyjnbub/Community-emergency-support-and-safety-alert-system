@@ -1447,8 +1447,12 @@ public sealed class MapService : IMapService
         var summary = await verificationRepository.GetSummaryAsync(
             targetType, request.TargetId, cancellationToken);
         var decisiveCount = summary.DangerousCount + summary.SafeCount;
-        var shouldArchive = decisiveCount >= MinimumDecisiveSafetyResponses
-            && (double)summary.SafeCount / decisiveCount >= SafeArchiveRatio;
+        var firstTwoResponsesAreSafe = summary.SafeCount == 2
+            && summary.DangerousCount == 0
+            && summary.UnknownCount == 0;
+        var shouldArchive = firstTwoResponsesAreSafe
+            || decisiveCount >= MinimumDecisiveSafetyResponses
+                && (double)summary.SafeCount / decisiveCount >= SafeArchiveRatio;
         var archived = shouldArchive && await verificationRepository.ArchiveTargetAsync(
             targetType, request.TargetId, now, cancellationToken);
         var shouldExtend = !archived
