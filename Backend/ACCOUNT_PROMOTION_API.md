@@ -15,13 +15,14 @@ Current device sessions and authentication challenges are revoked; sign in again
 for fresh role claims. A repeated request on an active existing Supporter returns
 changed=false, preserving its Supporter status and points.
 
-The backend grants 80 Support Points and records the adjustment in the same
+The backend grants 80 Support Points and records `account_initialization` in the same
 transaction as role promotion or application approval when the account has no
 Supporter performance record. Existing balances are preserved.
 
 Before deploying this implementation, apply
-`Database/migrations/20261123_remove_supporter_points_trigger.sql` to remove the
-legacy trigger. Direct SQL role changes bypass the backend initialization.
+`Database/migrations/20261125_align_support_point_history_constraints.sql`.
+The Backend is the sole owner of initial Support Point creation; the migration removes
+the legacy database trigger so a role change cannot create a second history entry.
 This API does not run SQL migrations.
 The service serializes promotion using the same owner lock as authentication
 and account mutations. No demotion, bulk upgrade or frontend is included.

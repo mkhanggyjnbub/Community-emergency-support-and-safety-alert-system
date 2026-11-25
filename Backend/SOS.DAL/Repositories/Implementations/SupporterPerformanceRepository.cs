@@ -3,6 +3,7 @@ using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 
 namespace SOS.DAL.Repositories.Implementations;
 
@@ -11,22 +12,22 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
     public async Task InitializePointsIfMissingAsync(Guid userId, int initialPoints, DateTime changedAt,
         CancellationToken cancellationToken)
     {
-        if (await db.SupporterPerformances.AnyAsync(row => row.SupporterUserId == userId, cancellationToken))
-            return;
-
-        // The caller holds the account lock and commits these rows with the role change.
-        db.SupporterPerformances.Add(new SupporterPerformance
-        {
-            SupporterUserId = userId,
-            CurrentSupportPoints = initialPoints,
-            UpdatedAt = changedAt
-        });
+        // Match the trigger's lock order and persist both rows before EF saves the role change.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM public.app_user WHERE app_user_id = {userId} FOR UPDATE", cancellationToken);
         var key = $"supporter-initial:{userId:N}";
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO support_point_history
-                (support_point_history_id, supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key, created_at)
-            VALUES ({Guid.CreateVersion7()}, {userId}, {initialPoints}, {initialPoints}, {SupportPointHistoryEventTypes.AccountInitialization},
-                'Initial points on becoming a Supporter', {key}, {changedAt})
+            WITH initialized AS (
+                INSERT INTO public.supporter_performance (supporter_user_id, current_support_points, updated_at)
+                VALUES ({userId}, {initialPoints}, {changedAt})
+                ON CONFLICT (supporter_user_id) DO NOTHING
+                RETURNING supporter_user_id, current_support_points
+            )
+            INSERT INTO public.support_point_history
+                (supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key, created_at)
+            SELECT supporter_user_id, current_support_points, current_support_points,
+                {SupportPointEventTypes.AccountInitialization}, 'Initial points on becoming a Supporter', {key}, {changedAt}
+            FROM initialized
             """, cancellationToken);
     }
 
@@ -150,7 +151,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                 SupporterUserId = targetUserId,
                 PointDelta = appliedDelta,
                 BalanceAfter = newBalance,
-                EventType = SupportPointHistoryEventTypes.ManualAdjustment,
+                EventType = SupportPointEventTypes.ManualAdjustment,
                 Reason = reason,
                 PerformedByStaffId = administratorId,
                 IdempotencyKey = idempotencyKey,
@@ -350,7 +351,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                     PerformedByStaffId = reviewerStaffId,
                     PointDelta = change.AppliedDelta,
                     BalanceAfter = performance.CurrentSupportPoints,
-                    EventType = SupportPointHistoryEventTypes.Restoration,
+                    EventType = SupportPointEventTypes.Restoration,
                     Reason = $"Support Points restored: {reviewNote}",
                     IdempotencyKey = $"support-point-restore:{restoreRequestId}",
                     CreatedAt = reviewedAt

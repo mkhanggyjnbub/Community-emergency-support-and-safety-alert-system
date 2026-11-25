@@ -1,13 +1,14 @@
-namespace SOS.DAL.Repositories.Models;
+namespace SOS.Shared.Constants;
 
-public static class SupportPointHistoryEventTypes
+public static class SupportPointEventTypes
 {
     public const string AccountInitialization = "account_initialization";
-    public const string ManualAdjustment = "manual_adjustment";
     public const string RescueReward = "rescue_reward";
     public const string ViolationPenalty = "violation_penalty";
     public const string Restoration = "restoration";
+    public const string ManualAdjustment = "manual_adjustment";
     public const string ReinstatementAdjustment = "reinstatement_adjustment";
+
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {

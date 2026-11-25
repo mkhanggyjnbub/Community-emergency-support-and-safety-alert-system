@@ -1,5 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 
 namespace SOS.Tests.Architecture;
 
@@ -21,7 +21,7 @@ public sealed class SupportPointSchemaContractTests
     {
         CollectionAssert.AreEquivalent(
             ExpectedEventTypes,
-            SupportPointHistoryEventTypes.All.ToArray());
+            SupportPointEventTypes.All.ToArray());
     }
 
     [TestMethod]
