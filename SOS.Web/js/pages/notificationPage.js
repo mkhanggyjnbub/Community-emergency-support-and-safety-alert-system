@@ -601,13 +601,6 @@ export function mountNotificationPage(root, loginUrl, session) {
         if (action.tagName === 'A') action.href = `../profile/credibility_management.html?tab=restore&notification=${encodeURIComponent(notificationId)}`;
         content.append(action);
       }
-      if (detail.restorationHistory) {
-        const status = detail.restorationHistory.restoreRequestStatus;
-        const action = makeElement(status === 'pending' || status === 'approved' ? 'span' : 'a', 'btn-primary',
-          status === 'pending' ? 'Request pending' : status === 'approved' ? 'Points restored' : 'Request restoration');
-        if (action.tagName === 'A') action.href = `../profile/credibility_management.html?tab=restore&notification=${encodeURIComponent(notificationId)}`;
-        content.append(action);
-      }
       if (detail.safetyCircleRequest) {
         const request = detail.safetyCircleRequest;
         const profile = makeElement("section", "notification-detail__profile");

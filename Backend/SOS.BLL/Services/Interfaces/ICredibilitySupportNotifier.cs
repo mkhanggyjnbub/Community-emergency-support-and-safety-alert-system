@@ -10,6 +10,7 @@ public interface ICredibilitySupportNotifier
     Task NotifyCredibilityPointChangedAsync(
         Guid administratorId,
         Guid recipientUserId,
+        Guid historyId,
         int pointDelta,
         int balanceAfter,
         string reason,

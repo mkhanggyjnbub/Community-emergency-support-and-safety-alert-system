@@ -22,6 +22,9 @@ public interface INotificationRepository : IGenericRepository<Notification>
     Task<CredibilityHistory?> GetPenaltyHistoryAsync(Guid violationId, Guid userId, CancellationToken cancellationToken = default)
         => Task.FromResult<CredibilityHistory?>(null);
 
+    Task<CredibilityHistory?> GetCredibilityDeductionAsync(Guid historyId, Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<CredibilityHistory?>(null);
+
     void DeleteRecipient(NotificationRecipient recipient);
 
     Task<IReadOnlyList<Notification>> GetCreatedNotificationsAsync(

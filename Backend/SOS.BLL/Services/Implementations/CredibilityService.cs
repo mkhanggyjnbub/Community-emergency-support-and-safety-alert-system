@@ -202,6 +202,7 @@ public sealed class CredibilityService : ICredibilityService
                 () => _notifier!.NotifyCredibilityPointChangedAsync(
                     currentUserId,
                     updatedUser.AppUserId,
+                    appliedHistory.HistoryId,
                     appliedHistory.PointDelta,
                     appliedHistory.BalanceAfter,
                     appliedHistory.Reason,

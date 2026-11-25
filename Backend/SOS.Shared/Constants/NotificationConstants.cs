@@ -37,6 +37,7 @@ public static class NotificationConstants
     public const string CheckpointTarget = "checkpoint";
     public const string DangerousRouteTarget = "dangerous_route";
     public const string CredibilityTarget = "credibility";
+    public const string CredibilityHistoryTarget = "credibility_history";
     public const string PointRestoreRequestTarget = "point_restore_request";
     public const string ViolationRecordTarget = "violation_record";
     public const string SupportPointHistoryTarget = "support_point_history";

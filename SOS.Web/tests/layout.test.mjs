@@ -211,9 +211,20 @@ test("public layout keeps sign-in and hides protected account actions", async ()
   assert.equal(root.querySelector("[data-notification-link]").hidden, true);
   assert.equal(root.querySelector('[data-personal-qr]').hidden, true);
   assert.equal(root.querySelector("[data-auth-link]").textContent, "Log in");
+  assert.equal(root.querySelector("[data-auth-link]").hidden, false);
   assert.equal(root.querySelector("[data-staff-only]"), null);
   assert.equal(Boolean(root.querySelector("[data-user-only]")), false);
   assert.ok(root.querySelector('[data-nav-path="/pages/map/map.html"]'));
+});
+
+test("auth pages hide the navbar sign-in link", async () => {
+  setup();
+  const root = new Element("body", { class: "auth-surface" });
+  root.append(new Element("header", { "data-component": "navbar" }));
+
+  await mountLayout(root);
+
+  assert.equal(root.querySelector("[data-auth-link]").hidden, true);
 });
 
 test("template failures surface an error", async () => {
