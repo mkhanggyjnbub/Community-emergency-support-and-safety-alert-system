@@ -791,7 +791,73 @@
   display: none;
 }
 
+.map-danger-alert[hidden],
 .safety-verification-dialog[hidden] { display: none; }
+.map-danger-alert {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: rgba(35, 16, 13, 0.64);
+  backdrop-filter: blur(8px);
+}
+.map-danger-alert__card {
+  width: min(100%, 29rem);
+  padding: 1.65rem;
+  border: 1px solid #f2b8b5;
+  border-radius: 1.5rem;
+  background: linear-gradient(145deg, #fff 0%, #fff4ef 100%);
+  box-shadow: 0 28px 80px rgba(65, 19, 12, 0.34);
+  color: #42201b;
+  animation: safety-card-in 180ms ease-out;
+}
+.map-danger-alert__icon {
+  display: grid;
+  width: 3.2rem;
+  height: 3.2rem;
+  place-items: center;
+  border-radius: 1rem;
+  background: #fff0ee;
+  color: #c4322d;
+  font-size: 1.7rem;
+  font-weight: 900;
+}
+.map-danger-alert__eyebrow {
+  margin: 1rem 0 0.3rem;
+  color: #a83032;
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.map-danger-alert__card h2 { margin: 0 0 0.7rem; font-size: 1.55rem; }
+.map-danger-alert__card > strong { display: block; line-height: 1.45; }
+.map-danger-alert__facts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+.map-danger-alert__facts span {
+  padding: 0.42rem 0.7rem;
+  border: 1px solid #f3cbc7;
+  border-radius: 999px;
+  background: #fff;
+  color: #8c2c29;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+.map-danger-alert__card p:not(.map-danger-alert__eyebrow) { color: #6b4943; line-height: 1.55; }
+.map-danger-alert__card button {
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.8rem 1rem;
+  border: 0;
+  border-radius: 0.9rem;
+  background: #b42318;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.map-danger-alert__card button:focus-visible { outline: 3px solid rgba(180, 35, 24, 0.28); outline-offset: 3px; }
 .safety-verification-dialog {
   position: fixed;
   inset: 0;
@@ -893,6 +959,8 @@
 .safety-verification-card__later { display: block; margin: 0.3rem auto 0; border: 0; background: none; color: #606b52; font-weight: 700; cursor: pointer; }
 @keyframes safety-card-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
 @media (max-width: 520px) {
+  .map-danger-alert { align-items: end; padding: 0; }
+  .map-danger-alert__card { border-radius: 1.5rem 1.5rem 0 0; }
   .safety-verification-dialog { align-items: end; padding: 0; }
   .safety-verification-card { border-radius: 1.5rem 1.5rem 0 0; }
 }

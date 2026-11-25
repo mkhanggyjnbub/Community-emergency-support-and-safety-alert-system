@@ -1,6 +1,8 @@
 import { mapService } from "../services/mapService.js?v=20261104.2";
 
 const VERIFICATION_RADIUS_METERS = 10;
+const VERIFICATION_REEVALUATE_INTERVAL_MS = 5_000;
+const MIN_PROMPT_INTERVAL_MS = 5_000;
 
 export function isSafetyVerificationDue(item, now = Date.now()) {
   const eligibleAt = Date.parse(item?.verificationEligibleAt || "");
@@ -74,11 +76,13 @@ export async function mountMapSafetyVerification(root, {
   getCheckpoints,
   getDangerousRoutes,
   getDangerZones,
+  onTargetChanged,
+  canPrompt,
   service = mapService,
   geolocation = navigator.geolocation,
 } = {}) {
   const dialog = root.querySelector("[data-safety-verification-dialog]");
-  if (!dialog || !geolocation) return null;
+  if (!dialog) return null;
   const title = dialog.querySelector("[data-safety-verification-title]");
   const meta = dialog.querySelector("[data-safety-verification-meta]");
   const status = dialog.querySelector("[data-safety-verification-status]");
@@ -90,6 +94,7 @@ export async function mountMapSafetyVerification(root, {
   let busy = false;
   let lastPromptAt = 0;
   let closeTimer = null;
+  let latestPosition = null;
   const lifecycle = new AbortController();
 
   try {
@@ -131,6 +136,11 @@ export async function mountMapSafetyVerification(root, {
         longitude: currentTarget.location.longitude,
       });
       submitted.add(currentTarget.key);
+      if (result.targetArchived || result.targetExtended) {
+        Promise.resolve(onTargetChanged?.(result)).catch((error) => {
+          console.warn("The verified map item could not be refreshed.", error);
+        });
+      }
       status.textContent = result.targetArchived
         ? "Thank you. This warning is now marked as safe."
         : result.targetExtended
@@ -138,19 +148,35 @@ export async function mountMapSafetyVerification(root, {
           : "Thank you. Your update has been recorded.";
       closeTimer = window.setTimeout(close, 1100);
     } catch (error) {
-      status.textContent = error.message || "Unable to send your update. Please try again.";
+      if (error.status === 404 && currentTarget) {
+        const unavailableTarget = currentTarget;
+        status.textContent = "This warning is no longer active. The map is being updated.";
+        Promise.resolve(onTargetChanged?.({
+          targetType: unavailableTarget.type,
+          targetId: unavailableTarget.id,
+          targetUnavailable: true,
+        })).catch((refreshError) => {
+          console.warn("The unavailable map item could not be refreshed.", refreshError);
+        });
+        closeTimer = window.setTimeout(close, 1500);
+      } else {
+        status.textContent = error.message || "Unable to send your update. Please try again.";
+      }
     } finally {
       busy = false;
       answerButtons.forEach((item) => { item.disabled = false; });
     }
   }, { signal: lifecycle.signal }));
 
-  const watchId = geolocation.watchPosition((position) => {
-    if (!dialog.hidden || Date.now() - lastPromptAt < 60_000) return;
+  const checkPosition = (position) => {
     const location = {
-      latitude: Number(position.coords.latitude),
-      longitude: Number(position.coords.longitude),
+      latitude: Number(position?.coords?.latitude),
+      longitude: Number(position?.coords?.longitude),
     };
+    if (![location.latitude, location.longitude].every(Number.isFinite)) return;
+    latestPosition = position;
+    if (canPrompt && !canPrompt()) return;
+    if (!dialog.hidden || Date.now() - lastPromptAt < MIN_PROMPT_INTERVAL_MS) return;
     const target = selectNearestSafetyTarget({
       checkpoints: getCheckpoints?.() || [],
       dangerousRoutes: getDangerousRoutes?.() || [],
@@ -173,17 +199,35 @@ export async function mountMapSafetyVerification(root, {
     status.textContent = "";
     dialog.hidden = false;
     dialog.querySelector("[data-safety-verification-answer]")?.focus();
-  }, () => {}, {
-    enableHighAccuracy: true,
-    maximumAge: 30_000,
-    timeout: 15_000,
-  });
+  };
+
+  const watchId = typeof geolocation?.watchPosition === "function"
+    ? geolocation.watchPosition(checkPosition, () => {}, {
+        enableHighAccuracy: true,
+        maximumAge: 30_000,
+        timeout: 15_000,
+      })
+    : null;
+  const reevaluateTimer = window.setInterval(() => {
+    if (latestPosition) checkPosition(latestPosition);
+  }, VERIFICATION_REEVALUATE_INTERVAL_MS);
 
   return {
+    checkPosition,
+    suspend: () => {
+      if (busy || !currentTarget) return false;
+      prompted.delete(currentTarget.key);
+      dialog.hidden = true;
+      currentTarget = null;
+      return true;
+    },
     dispose: () => {
       lifecycle.abort();
       if (closeTimer !== null) window.clearTimeout(closeTimer);
-      geolocation.clearWatch(watchId);
+      window.clearInterval(reevaluateTimer);
+      if (watchId !== null && typeof geolocation?.clearWatch === "function") {
+        geolocation.clearWatch(watchId);
+      }
     },
   };
 }
@@ -195,7 +239,7 @@ function remainingLabel(value) {
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h remaining` : `${minutes}m remaining`;
 }
 
-function distanceMeters(first, second) {
+export function distanceMeters(first, second) {
   const latitude1 = Number(first.latitude);
   const longitude1 = Number(first.longitude);
   const latitude2 = Number(second.latitude);
@@ -210,7 +254,7 @@ function distanceMeters(first, second) {
   return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function distanceToRouteMeters(location, route) {
+export function distanceToRouteMeters(location, route) {
   const points = Array.isArray(route.pathCoordinates) && route.pathCoordinates.length >= 2
     ? route.pathCoordinates
     : [
@@ -224,7 +268,7 @@ function distanceToRouteMeters(location, route) {
   return nearest;
 }
 
-function distanceToDangerZoneMeters(location, zone) {
+export function distanceToDangerZoneMeters(location, zone) {
   const boundary = Array.isArray(zone?.boundary) ? zone.boundary : [];
   if (boundary.length < 3) return Infinity;
   if (pointInPolygon(location, boundary)) return 0;

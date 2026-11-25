@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/map.css?v=20261124.1">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261125.1">
   <link rel="stylesheet" href="../../css/components/ui.css">
   <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
@@ -269,6 +269,22 @@
           </div>
         </div>
 
+        <div class="map-danger-alert" data-map-danger-alert role="alertdialog" aria-modal="true" aria-labelledby="map-danger-alert-heading" hidden>
+          <section class="map-danger-alert__card">
+            <span class="map-danger-alert__icon" aria-hidden="true">!</span>
+            <p class="map-danger-alert__eyebrow">Immediate safety warning</p>
+            <h2 id="map-danger-alert-heading">Danger nearby</h2>
+            <strong data-map-danger-alert-target></strong>
+            <div class="map-danger-alert__facts">
+              <span data-map-danger-alert-risk></span>
+              <span data-map-danger-alert-distance></span>
+            </div>
+            <p data-map-danger-alert-description hidden></p>
+            <p>Slow down, stay alert, and choose another route if possible.</p>
+            <button type="button" data-map-danger-alert-acknowledge>I understand</button>
+          </section>
+        </div>
+
         <div class="safety-verification-dialog" data-safety-verification-dialog role="dialog" aria-modal="true" aria-labelledby="safety-verification-heading" hidden>
           <section class="safety-verification-card">
             <div class="safety-verification-card__hero">
@@ -296,6 +312,6 @@
     </main>
   </div>
 
-  <script type="module" src="../../js/app.js?v=20261118.2"></script>
+  <script type="module" src="../../js/app.js?v=20261125.6"></script>
 </body>
 </html>
