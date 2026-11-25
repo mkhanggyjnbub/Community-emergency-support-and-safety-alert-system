@@ -3,6 +3,7 @@ using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 
 namespace SOS.DAL.Repositories.Implementations;
 
@@ -137,7 +138,7 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                 .ThenInclude(assignment => assignment.SosRequest)
                     .ThenInclude(sos => sos.RequesterUser)
             .Where(history => history.SupporterUserId == supporterId &&
-                history.EventType == "rescue_reward" &&
+                history.EventType == SupportPointEventTypes.RescueReward &&
                 history.PointDelta > 0 &&
                 history.RescueRequestId != null &&
                 history.CreatedAt >= historyWindowStart)
@@ -149,7 +150,7 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             .ToArray();
         var reciprocalRewards = await DbContext.SupportPointHistories.AsNoTracking()
             .CountAsync(history => history.SupporterUserId == requesterId &&
-                history.EventType == "rescue_reward" &&
+                history.EventType == SupportPointEventTypes.RescueReward &&
                 history.PointDelta > 0 &&
                 history.RescueRequestId != null &&
                 history.CreatedAt >= historyWindowStart &&
@@ -216,7 +217,7 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             {
                 pairRewardExists = await DbContext.SupportPointHistories.AnyAsync(history =>
                     history.SupporterUserId == rescue.SupporterUserId &&
-                    history.EventType == "rescue_reward" &&
+                    history.EventType == SupportPointEventTypes.RescueReward &&
                     history.PointDelta > 0 &&
                     history.CreatedAt >= pairWindowStart &&
                     history.RescueRequestId != null &&
@@ -263,7 +264,7 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                         RescueRequestId = rescue.RescueRequestId,
                         PointDelta = pointChange.AppliedDelta,
                         BalanceAfter = performance.CurrentSupportPoints,
-                        EventType = "rescue_reward",
+                        EventType = SupportPointEventTypes.RescueReward,
                         Reason = pairRewardExists && overridePairLimit
                             ? $"Dispatcher approved rescue completion evidence with a 24-hour pair exception: {overrideReason}"
                             : "Dispatcher approved rescue completion evidence.",

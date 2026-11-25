@@ -191,6 +191,45 @@ public sealed class SupporterRegistrationServiceTests
         performance.Verify(repository => repository.InitializePointsIfMissingAsync(
             user.AppUserId, 80, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [TestMethod]
+    public async Task DispatcherApprovalOfReinstatementSkipsInitialGrant()
+    {
+        user.SupporterStatus = "demoted";
+        user.CredibilityScore = 100;
+        var dispatcherId = Guid.NewGuid();
+        var demotionId = Guid.NewGuid();
+        var demotedAt = DateTime.UtcNow.AddDays(-31);
+        var lifecycleData = SupporterLifecycleJson.Append(null, new SupporterLifecycleEvent(
+            demotionId, "automatic_demotion", "Supporter", "active", "Customer", "demoted",
+            20, 100, null, null, null, "LOW_SUPPORT_POINTS", "Demoted.", null,
+            demotedAt, "demotion:approved-reinstatement"), demotedAt);
+        var registration = new SupporterRegistration
+        {
+            RegistrationId = Guid.NewGuid(),
+            AppUserId = user.AppUserId,
+            ApplicationType = "reinstatement",
+            DemotionEventId = demotionId,
+            Status = "pending"
+        };
+        lifecycle.Setup(repo => repo.GetRegistrationDataAsync(user.AppUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SupporterLifecycleRegistrationData(20, lifecycleData));
+        registrations.Setup(repo => repo.FindAsync(registration.RegistrationId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(registration);
+        staff.Setup(repo => repo.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff, bool>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Staff { StaffId = dispatcherId, Position = "Dispatcher", Status = "active" });
+
+        var service = Service();
+        var response = await service.ReviewAsync(registration.RegistrationId, dispatcherId, true, "Eligible", default);
+
+        Assert.AreEqual("approved", response.Status);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.ReviewAsync(registration.RegistrationId, dispatcherId, true, "Eligible", default));
+        lifecycle.Verify(repo => repo.ReinstateAsync(user, registration, dispatcherId, "Eligible",
+            It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        performance.Verify(repo => repo.InitializePointsIfMissingAsync(
+            It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
     [TestMethod]
     public async Task AdministratorCannotReviewAndRejectionRequiresReason()
     {

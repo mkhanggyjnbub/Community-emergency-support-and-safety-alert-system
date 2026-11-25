@@ -3,6 +3,7 @@ using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 
 namespace SOS.DAL.Repositories.Implementations;
 
@@ -59,7 +60,7 @@ public sealed class SupporterLifecycleRepository(SosDbContext db) : ISupporterLi
                 SupporterUserId = applicant.AppUserId,
                 PointDelta = pointDelta,
                 BalanceAfter = 50,
-                EventType = "reinstatement_adjustment",
+                EventType = SupportPointEventTypes.ReinstatementAdjustment,
                 Reason = reason,
                 PerformedByStaffId = dispatcherStaffId,
                 IdempotencyKey = $"supporter-reinstatement:{registration.RegistrationId:N}",
