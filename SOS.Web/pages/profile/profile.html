@@ -454,7 +454,7 @@
              document.getElementById('modalFgAddress').style.display = 'none';
           } else {
              const isCurrentSupporter = profile.role === 'Supporter';
-             const hasSupporterHistory = profile.supportPoints != null;
+             const canViewSupportPoints = isCurrentSupporter || profile.supportPoints != null;
              document.getElementById('profileRoleBadge').textContent = isCurrentSupporter ? 'Supporter' : 'Customer';
 
              document.getElementById('profileCredibilityScore').textContent = profile.credibilityScore ?? 0;
@@ -462,7 +462,7 @@
 
              const itemSupport = document.getElementById('itemSupportPoints');
              if (itemSupport) {
-               if (hasSupporterHistory) {
+               if (canViewSupportPoints) {
                  document.getElementById('profileSupportPoints').textContent = profile.supportPoints ?? 0;
                  itemSupport.style.display = 'flex';
                } else {

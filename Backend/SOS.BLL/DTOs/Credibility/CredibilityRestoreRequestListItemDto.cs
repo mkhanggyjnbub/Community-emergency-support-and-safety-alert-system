@@ -15,4 +15,5 @@ public sealed record CredibilityRestoreRequestListItemDto(
     int? RestoredPoints,
     string? ReviewNote,
     DateTime CreatedAt,
-    DateTime? ReviewedAt);
+    DateTime? ReviewedAt,
+    Guid? SourceReportId = null);

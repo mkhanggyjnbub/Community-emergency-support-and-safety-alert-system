@@ -36,11 +36,13 @@ public interface ISupporterPerformanceRepository
         string? status,
         int pageNumber,
         int pageSize,
+        string staffRole,
         CancellationToken cancellationToken = default);
-    Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(Guid restoreRequestId, CancellationToken cancellationToken = default);
+    Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(Guid restoreRequestId, string staffRole, CancellationToken cancellationToken = default);
     Task<PointRestoreRequest> ReviewRestoreRequestAsync(
         Guid restoreRequestId,
         Guid reviewerStaffId,
+        string staffRole,
         string decision,
         int? restoredPoints,
         string reviewNote,

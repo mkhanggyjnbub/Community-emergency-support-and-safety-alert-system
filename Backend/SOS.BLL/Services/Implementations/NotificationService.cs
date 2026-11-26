@@ -149,10 +149,16 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         }
 
         var response = recipient.ToDetailResponse(DateTime.UtcNow, safetyCircleRequest, safetyCircleRemoval);
-        if (!isStaff && notification.NotificationType == "report_penalty"
-            && notification.TargetType == "violation_record" && notification.TargetId is Guid violationId)
+        if (!isStaff && notification.TargetId is Guid targetId)
         {
-            var history = await _notificationRepository.GetPenaltyHistoryAsync(violationId, actorId, cancellationToken);
+            var history = (notification.NotificationType, notification.TargetType) switch
+            {
+                ("report_penalty" or NotificationConstants.ViolationPenaltyAppliedType, NotificationConstants.ViolationRecordTarget)
+                    => await _notificationRepository.GetPenaltyHistoryAsync(targetId, actorId, cancellationToken),
+                (NotificationConstants.CredibilityPointChangedType, NotificationConstants.CredibilityHistoryTarget)
+                    => await _notificationRepository.GetCredibilityDeductionAsync(targetId, actorId, cancellationToken),
+                _ => null
+            };
             if (history is not null && history.UserId == actorId && history.PointDelta < 0)
             {
                 var requests = history.PointRestoreRequests.Where(r => r.RequesterUserId == actorId).ToArray();
@@ -572,6 +578,7 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
     public Task NotifyCredibilityPointChangedAsync(
         Guid administratorId,
         Guid recipientUserId,
+        Guid historyId,
         int pointDelta,
         int balanceAfter,
         string reason,
@@ -584,8 +591,8 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             "Credibility score updated",
             $"Your credibility changed by {FormatSignedPoints(pointDelta)}. " +
             $"Your new score is {balanceAfter}/100. Reason: {NormalizeNotificationReason(reason)}",
-            NotificationConstants.CredibilityTarget,
-            recipientUserId,
+            pointDelta < 0 ? NotificationConstants.CredibilityHistoryTarget : NotificationConstants.CredibilityTarget,
+            pointDelta < 0 ? historyId : recipientUserId,
             cancellationToken);
 
     public Task NotifyCredibilityLevelChangedAsync(
@@ -637,15 +644,17 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
     public Task NotifyCredibilityRestoreRequestedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,
-        CancellationToken cancellationToken = default) =>
-        QueueAdministratorDomainNotificationAsync(
+        CancellationToken cancellationToken = default,
+        string staffRole = "Administrator") =>
+        QueueRestoreRequestNotificationAsync(
             requesterUserId,
             NotificationConstants.CredibilityRestoreRequestedType,
             "New credibility restore request",
             "A user submitted a credibility restore request. Review the pending request.",
             NotificationConstants.PointRestoreRequestTarget,
             restoreRequestId,
-            cancellationToken);
+            cancellationToken,
+            staffRole);
 
     public Task NotifyCredibilityRestoreReviewedAsync(
         Guid reviewerStaffId,
@@ -733,15 +742,17 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
     public Task NotifySupportRestoreRequestedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,
-        CancellationToken cancellationToken = default) =>
-        QueueAdministratorDomainNotificationAsync(
+        CancellationToken cancellationToken = default,
+        string staffRole = "Administrator") =>
+        QueueRestoreRequestNotificationAsync(
             requesterUserId,
             NotificationConstants.SupportRestoreRequestedType,
             "New Support Point restore request",
             "A Supporter submitted a Support Point restore request. Review the pending request.",
             NotificationConstants.PointRestoreRequestTarget,
             restoreRequestId,
-            cancellationToken);
+            cancellationToken,
+            staffRole);
 
     public Task NotifySupportRestoreReviewedAsync(
         Guid reviewerStaffId,
@@ -1646,34 +1657,35 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             cancellationToken);
     }
 
-    private async Task QueueAdministratorDomainNotificationAsync(
+    private async Task QueueRestoreRequestNotificationAsync(
         Guid requesterUserId,
         string notificationType,
         string title,
         string content,
         string targetType,
         Guid targetId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string staffRole)
     {
         if (requesterUserId == Guid.Empty || targetId == Guid.Empty)
             throw new ArgumentException("Domain notification context is invalid.");
 
-        var administrators = await _staffRepository.GetStaffsAsync(
-            "Administrator",
+        var reviewers = await _staffRepository.GetStaffsAsync(
+            staffRole,
             "active",
             null,
             cancellationToken);
-        var administratorIds = administrators
+        var reviewerIds = reviewers
             .Where(staff =>
-                string.Equals(staff.Position, "Administrator", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(staff.Position, staffRole, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(staff.Status, "active", StringComparison.OrdinalIgnoreCase))
             .Select(staff => staff.StaffId)
             .Distinct()
             .ToArray();
-        if (administratorIds.Length == 0)
+        if (reviewerIds.Length == 0)
         {
             _logger.LogWarning(
-                "No active Administrator could receive {NotificationType} for target {TargetId}.",
+                "No active reviewer could receive {NotificationType} for target {TargetId}.",
                 notificationType,
                 targetId);
             return;
@@ -1693,16 +1705,16 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             Content = content,
             TargetType = targetType,
             TargetId = targetId,
-            TargetAudiences = ["administrator"],
+            TargetAudiences = [staffRole.ToLowerInvariant()],
             CreatedAt = UtcNow,
             LifecycleStatus = NotificationConstants.SentStatus,
             SentAt = UtcNow,
-            NotificationRecipients = administratorIds.Select(administratorId =>
+            NotificationRecipients = reviewerIds.Select(reviewerId =>
                 new NotificationRecipient
                 {
                     RecipientId = Guid.CreateVersion7(),
                     NotificationId = notificationId,
-                    StaffId = administratorId,
+                    StaffId = reviewerId,
                     DeliveryStatus = NotificationConstants.PendingDeliveryStatus,
                     IsHidden = false
                 }).ToList()
@@ -1711,12 +1723,12 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         await _notificationRepository.SaveChangesAsync(cancellationToken);
 
         var response = notification.ToQueuedResponse();
-        foreach (var administratorId in administratorIds)
+        foreach (var reviewerId in reviewerIds)
         {
             try
             {
                 await _realtimePublisher.PublishToStaffAsync(
-                    administratorId,
+                    reviewerId,
                     response,
                     cancellationToken);
             }
@@ -1728,9 +1740,9 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             {
                 _logger.LogWarning(
                     exception,
-                    "Notification {NotificationId} could not be delivered to Administrator {RecipientId}.",
+                    "Notification {NotificationId} could not be delivered to staff member {RecipientId}.",
                     notificationId,
-                    administratorId);
+                    reviewerId);
             }
         }
     }

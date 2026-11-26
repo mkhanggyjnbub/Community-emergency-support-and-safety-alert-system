@@ -83,7 +83,8 @@ public sealed record SupportPointRestoreRequestDetailDto(
     string? ReviewNote,
     Guid? ReviewedByStaffId,
     DateTime CreatedAt,
-    DateTime? ReviewedAt);
+    DateTime? ReviewedAt,
+    Guid? SourceReportId = null);
 
 public sealed record SupportPointRestoreRequestListResponseDto(
     int TotalItems,

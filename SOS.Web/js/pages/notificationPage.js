@@ -32,15 +32,10 @@ function supportPointUrl(parameters = {}) {
 }
 
 function restoreReviewUrl(detail, restoreType) {
-  if (!detail.senderActorCode) return null;
-  const url = new URL("../../pages/user/user-detail.html", import.meta.url);
-  url.hash = new URLSearchParams({
-    id: detail.senderActorCode,
-    type: "user",
-    section: "restore",
-    restore: restoreType,
-    request: detail.targetId ?? "",
-  }).toString();
+  if (!detail.targetId) return null;
+  const url = new URL("../../pages/credibility/restore-requests.html", import.meta.url);
+  url.searchParams.set("request", detail.targetId);
+  url.searchParams.set("type", restoreType);
   return url.href;
 }
 
@@ -593,13 +588,6 @@ export function mountNotificationPage(root, loginUrl, session) {
         const victim = await createSosProfileTrigger(detail.targetId, notificationId);
         if (!dialog.isConnected) return;
         content.prepend(victim);
-      }
-      if (detail.restorationHistory) {
-        const status = detail.restorationHistory.restoreRequestStatus;
-        const action = makeElement(status === 'pending' || status === 'approved' ? 'span' : 'a', 'btn-primary',
-          status === 'pending' ? 'Request pending' : status === 'approved' ? 'Points restored' : 'Request restoration');
-        if (action.tagName === 'A') action.href = `../profile/credibility_management.html?tab=restore&notification=${encodeURIComponent(notificationId)}`;
-        content.append(action);
       }
       if (detail.restorationHistory) {
         const status = detail.restorationHistory.restoreRequestStatus;

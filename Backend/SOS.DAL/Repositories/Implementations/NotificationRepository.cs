@@ -12,6 +12,10 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         DbContext.CredibilityHistories.AsNoTracking().Include(h => h.PointRestoreRequests)
             .FirstOrDefaultAsync(h => h.UserId == userId && h.ViolationRecordId == violationId && h.PointDelta < 0, cancellationToken);
 
+    public Task<CredibilityHistory?> GetCredibilityDeductionAsync(Guid historyId, Guid userId, CancellationToken cancellationToken = default) =>
+        DbContext.CredibilityHistories.AsNoTracking().Include(h => h.PointRestoreRequests)
+            .FirstOrDefaultAsync(h => h.UserId == userId && h.HistoryId == historyId && h.PointDelta < 0, cancellationToken);
+
     public NotificationRepository(SosDbContext dbContext)
         : base(dbContext)
     {

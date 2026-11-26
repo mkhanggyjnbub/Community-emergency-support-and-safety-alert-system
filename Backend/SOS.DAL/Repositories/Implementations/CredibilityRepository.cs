@@ -96,6 +96,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
         return _dbContext.CredibilityHistories
             .AsNoTracking()
             .Include(history => history.PointRestoreRequests)
+            .Include(history => history.ViolationRecord).ThenInclude(record => record!.SourceReport)
             .FirstOrDefaultAsync(history => history.HistoryId == historyId, cancellationToken);
     }
 
@@ -145,13 +146,13 @@ public sealed class CredibilityRepository : ICredibilityRepository
         string? status,
         int pageNumber,
         int pageSize,
+        string staffRole,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.PointRestoreRequests
-            .AsNoTracking()
+        var query = RestoreRequestQueries.ForStaff(_dbContext, staffRole)
             .Where(request => request.CredibilityHistoryId != null)
             .Include(request => request.RequesterUser)
-            .Include(request => request.CredibilityHistory)
+            .Include(request => request.CredibilityHistory).ThenInclude(history => history!.ViolationRecord)
             .AsQueryable();
 
         if (requesterUserId.HasValue)
@@ -167,6 +168,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
         var totalCount = await query.CountAsync(cancellationToken);
         var items = await query
             .OrderByDescending(request => request.CreatedAt)
+            .ThenByDescending(request => request.RestoreRequestId)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -174,14 +176,44 @@ public sealed class CredibilityRepository : ICredibilityRepository
         return (items, totalCount);
     }
 
+    public async Task<(List<(Guid UserId, string FullName, string Email, string Role, int RequestCount, int CredibilityCount)> Items, int TotalCount)> GetRestoreAccountsAsync(
+        string staffRole, string? status, string? search, int pageNumber, int pageSize, CancellationToken cancellationToken)
+    {
+        var requests = RestoreRequestQueries.ForStaff(_dbContext, staffRole);
+        if (!string.IsNullOrWhiteSpace(status))
+            requests = requests.Where(request => request.Status == status);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.ToLowerInvariant();
+            requests = requests.Where(request => request.RequesterUser.FullName.ToLower().Contains(term) ||
+                request.RequesterUser.Email.ToLower().Contains(term));
+        }
+
+        var accounts = requests.GroupBy(request => new
+        {
+            request.RequesterUserId,
+            request.RequesterUser.FullName,
+            request.RequesterUser.Email,
+            request.RequesterUser.UserType
+        }).Select(group => new { group.Key, Count = group.Count(), CredibilityCount = group.Count(request => request.CredibilityHistoryId != null) });
+        var totalCount = await accounts.CountAsync(cancellationToken);
+        var items = await accounts.OrderByDescending(account => account.Count)
+            .ThenBy(account => account.Key.FullName)
+            .ThenBy(account => account.Key.RequesterUserId)
+            .Skip((pageNumber - 1) * pageSize).Take(pageSize)
+            .ToListAsync(cancellationToken);
+        return (items.Select(account => (account.Key.RequesterUserId, account.Key.FullName,
+            account.Key.Email, account.Key.UserType, account.Count, account.CredibilityCount)).ToList(), totalCount);
+    }
+
     public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
         Guid restoreRequestId,
+        string staffRole,
         CancellationToken cancellationToken = default)
     {
-        return _dbContext.PointRestoreRequests
-            .AsNoTracking()
+        return RestoreRequestQueries.ForStaff(_dbContext, staffRole)
             .Include(request => request.RequesterUser)
-            .Include(request => request.CredibilityHistory)
+            .Include(request => request.CredibilityHistory).ThenInclude(history => history!.ViolationRecord)
             .FirstOrDefaultAsync(
                 request => request.RestoreRequestId == restoreRequestId &&
                            request.CredibilityHistoryId != null,
@@ -191,6 +223,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
     public async Task<PointRestoreRequest> ReviewRestoreRequestAsync(
         Guid restoreRequestId,
         Guid reviewerStaffId,
+        string staffRole,
         string decision,
         int? restoredPoints,
         string reviewNote,
@@ -201,10 +234,10 @@ public sealed class CredibilityRepository : ICredibilityRepository
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            var request = await _dbContext.PointRestoreRequests
-                .AsNoTracking()
+            var visibleRequests = RestoreRequestQueries.ForStaff(_dbContext, staffRole);
+            var request = await visibleRequests
                 .Include(item => item.RequesterUser)
-                .Include(item => item.CredibilityHistory)
+                .Include(item => item.CredibilityHistory).ThenInclude(history => history!.ViolationRecord)
                 .FirstOrDefaultAsync(
                     item => item.RestoreRequestId == restoreRequestId &&
                             item.CredibilityHistoryId != null,
@@ -212,7 +245,8 @@ public sealed class CredibilityRepository : ICredibilityRepository
                 ?? throw new KeyNotFoundException($"Restore request with ID '{restoreRequestId}' was not found.");
 
             var affectedRows = await _dbContext.PointRestoreRequests
-                .Where(item => item.RestoreRequestId == restoreRequestId && item.Status == "pending")
+                .Where(item => item.RestoreRequestId == restoreRequestId && item.Status == "pending" &&
+                    visibleRequests.Select(visible => visible.RestoreRequestId).Contains(item.RestoreRequestId))
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(item => item.Status, decision)

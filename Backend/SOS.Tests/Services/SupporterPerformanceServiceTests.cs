@@ -138,14 +138,14 @@ public sealed class SupporterPerformanceServiceTests
     }
 
     [TestMethod]
-    public async Task GetRestoreRequestById_ForNonAdministrator_IsForbidden()
+    public async Task GetRestoreRequestById_ForSupporter_IsForbidden()
     {
         var repository = new Stub();
         var service = new SupporterPerformanceService(repository, TimeProvider.System);
 
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
             service.GetRestoreRequestByIdAsync(
-                "Dispatcher",
+                "Supporter",
                 repository.RestoreRequest.RestoreRequestId));
     }
 
@@ -262,11 +262,11 @@ public sealed class SupporterPerformanceServiceTests
             CreatedRequest = request;
             return Task.FromResult(request);
         }
-        public Task<(List<PointRestoreRequest> Items, int TotalCount)> GetPagedRestoreRequestsAsync(Guid? requesterUserId, string? status, int pageNumber, int pageSize, CancellationToken cancellationToken = default) =>
+        public Task<(List<PointRestoreRequest> Items, int TotalCount)> GetPagedRestoreRequestsAsync(Guid? requesterUserId, string? status, int pageNumber, int pageSize, string staffRole, CancellationToken cancellationToken = default) =>
             Task.FromResult((new List<PointRestoreRequest> { RestoreRequest }, 1));
-        public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(Guid restoreRequestId, CancellationToken cancellationToken = default) =>
+        public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(Guid restoreRequestId, string staffRole, CancellationToken cancellationToken = default) =>
             Task.FromResult<PointRestoreRequest?>(restoreRequestId == RestoreRequest.RestoreRequestId ? RestoreRequest : null);
-        public Task<PointRestoreRequest> ReviewRestoreRequestAsync(Guid restoreRequestId, Guid reviewerStaffId, string decision, int? restoredPoints, string reviewNote, DateTime reviewedAt, CancellationToken cancellationToken = default)
+        public Task<PointRestoreRequest> ReviewRestoreRequestAsync(Guid restoreRequestId, Guid reviewerStaffId, string staffRole, string decision, int? restoredPoints, string reviewNote, DateTime reviewedAt, CancellationToken cancellationToken = default)
         {
             RestoreRequest.Status = decision;
             RestoreRequest.RestoredPoints = restoredPoints;

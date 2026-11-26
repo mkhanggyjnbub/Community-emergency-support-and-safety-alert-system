@@ -50,7 +50,12 @@ public sealed class CredibilitySupportRealtimePublisher(
         hubContext.Clients
             .Groups(
                 SafetyAlertHub.UserGroup(change.RequesterUserId),
-                SafetyAlertHub.AdministratorsGroup)
+                change.StaffRole switch
+                {
+                    "Dispatcher" => SafetyAlertHub.SupporterDispatchersGroup,
+                    "MapModerator" => SafetyAlertHub.MapManagersGroup,
+                    _ => SafetyAlertHub.AdministratorsGroup
+                })
             .SendAsync(
                 CredibilityRealtimeConstants.RestoreRequestChangedEvent,
                 change,

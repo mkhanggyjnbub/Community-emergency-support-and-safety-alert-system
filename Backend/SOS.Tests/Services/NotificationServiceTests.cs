@@ -474,11 +474,14 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task NotifyCredibilityRestoreRequested_SendsOnlyToActiveAdministrators()
+    [DataRow("Administrator")]
+    [DataRow("Dispatcher")]
+    [DataRow("MapModerator")]
+    public async Task NotifyCredibilityRestoreRequested_SendsOnlyToActiveStaffForTheRequestRole(string staffRole)
     {
         var requesterId = Guid.NewGuid();
         var restoreRequestId = Guid.NewGuid();
-        var activeAdministratorId = Guid.NewGuid();
+        var activeReviewerId = Guid.NewGuid();
         var repository = new NotificationRepositoryStub();
         var publisher = new RealtimePublisherStub();
         var staffRepository = new StaffRepositoryStub
@@ -487,20 +490,20 @@ public sealed class NotificationServiceTests
             [
                 new Staff
                 {
-                    StaffId = activeAdministratorId,
-                    Position = "Administrator",
+                    StaffId = activeReviewerId,
+                    Position = staffRole,
                     Status = "active"
                 },
                 new Staff
                 {
                     StaffId = Guid.NewGuid(),
-                    Position = "Administrator",
+                    Position = staffRole,
                     Status = "inactive"
                 },
                 new Staff
                 {
                     StaffId = Guid.NewGuid(),
-                    Position = "Dispatcher",
+                    Position = staffRole == "Administrator" ? "Dispatcher" : "Administrator",
                     Status = "active"
                 }
             ]
@@ -514,7 +517,7 @@ public sealed class NotificationServiceTests
             NullLogger<NotificationService>.Instance);
 
         await service.NotifyCredibilityRestoreRequestedAsync(
-            requesterId, restoreRequestId);
+            requesterId, restoreRequestId, staffRole: staffRole);
 
         Assert.IsNotNull(repository.Added);
         Assert.AreEqual(NotificationConstants.CredibilityRestoreRequestedType,
@@ -524,11 +527,11 @@ public sealed class NotificationServiceTests
             repository.Added.TargetType);
         Assert.AreEqual(restoreRequestId, repository.Added.TargetId);
         Assert.HasCount(1, repository.Added.NotificationRecipients);
-        Assert.AreEqual(activeAdministratorId,
+        Assert.AreEqual(activeReviewerId,
             repository.Added.NotificationRecipients.Single().StaffId);
         Assert.AreEqual(1, repository.SaveCount);
         CollectionAssert.AreEqual(
-            new[] { activeAdministratorId },
+            new[] { activeReviewerId },
             publisher.PublishedStaffRecipientIds.ToArray());
     }
 
@@ -1173,14 +1176,33 @@ public sealed class NotificationServiceTests
             new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
 
     [TestMethod]
-    public async Task PenaltyDetailResolvesOnlyOwnDeductionAndCurrentRequestStatus()
+    [DataRow(-10, NotificationConstants.CredibilityHistoryTarget)]
+    [DataRow(10, NotificationConstants.CredibilityTarget)]
+    public async Task CredibilityPointChangeLinksDeductionToItsHistory(int delta, string expectedTarget)
+    {
+        var repository = new NotificationRepositoryStub();
+        var owner = Guid.NewGuid();
+        var historyId = Guid.NewGuid();
+
+        await CreateService(repository).NotifyCredibilityPointChangedAsync(
+            Guid.NewGuid(), owner, historyId, delta, 60, "Adjustment");
+
+        Assert.AreEqual(expectedTarget, repository.Added!.TargetType);
+        Assert.AreEqual(delta < 0 ? historyId : owner, repository.Added.TargetId);
+    }
+
+    [TestMethod]
+    [DataRow("report_penalty", NotificationConstants.ViolationRecordTarget)]
+    [DataRow(NotificationConstants.ViolationPenaltyAppliedType, NotificationConstants.ViolationRecordTarget)]
+    [DataRow(NotificationConstants.CredibilityPointChangedType, NotificationConstants.CredibilityHistoryTarget)]
+    public async Task PenaltyDetailResolvesOnlyOwnDeductionAndCurrentRequestStatus(string type, string targetType)
     {
         var owner = Guid.NewGuid();
         var notification = MakeNotification();
-        notification.NotificationType = "report_penalty";
-        notification.TargetType = "violation_record";
-        notification.TargetId = Guid.NewGuid();
         var history = new CredibilityHistory { HistoryId = Guid.NewGuid(), UserId = owner, PointDelta = -10, Reason = "Penalty" };
+        notification.NotificationType = type;
+        notification.TargetType = targetType;
+        notification.TargetId = targetType == NotificationConstants.CredibilityHistoryTarget ? history.HistoryId : Guid.NewGuid();
         history.PointRestoreRequests.Add(new PointRestoreRequest { RequesterUserId = owner, Status = "pending" });
         var repository = new NotificationRepositoryStub {
             Recipient = new NotificationRecipient { NotificationId = notification.NotificationId, AppUserId = owner, Notification = notification },
@@ -1434,6 +1456,9 @@ public sealed class NotificationServiceTests
         public CredibilityHistory? PenaltyHistory { get; set; }
         public Task<CredibilityHistory?> GetPenaltyHistoryAsync(Guid violationId, Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(PenaltyHistory);
+
+        public Task<CredibilityHistory?> GetCredibilityDeductionAsync(Guid historyId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(PenaltyHistory?.HistoryId == historyId ? PenaltyHistory : null);
 
         public Task<(IReadOnlyList<Notification> Items, int TotalCount)> GetPageAsync(
             Expression<Func<Notification, bool>> predicate, Expression<Func<Notification, object>> orderBy,

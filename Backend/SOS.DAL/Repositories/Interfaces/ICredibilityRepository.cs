@@ -38,15 +38,21 @@ public interface ICredibilityRepository
         string? status,
         int pageNumber,
         int pageSize,
+        string staffRole,
         CancellationToken cancellationToken = default);
+
+    Task<(List<(Guid UserId, string FullName, string Email, string Role, int RequestCount, int CredibilityCount)> Items, int TotalCount)> GetRestoreAccountsAsync(
+        string staffRole, string? status, string? search, int pageNumber, int pageSize, CancellationToken cancellationToken);
 
     Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
         Guid restoreRequestId,
+        string staffRole,
         CancellationToken cancellationToken = default);
 
     Task<PointRestoreRequest> ReviewRestoreRequestAsync(
         Guid restoreRequestId,
         Guid reviewerStaffId,
+        string staffRole,
         string decision,
         int? restoredPoints,
         string reviewNote,

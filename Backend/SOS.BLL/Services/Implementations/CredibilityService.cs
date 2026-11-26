@@ -205,6 +205,7 @@ public sealed class CredibilityService : ICredibilityService
                 () => _notifier!.NotifyCredibilityPointChangedAsync(
                     currentUserId,
                     updatedUser.AppUserId,
+                    appliedHistory.HistoryId,
                     appliedHistory.PointDelta,
                     appliedHistory.BalanceAfter,
                     appliedHistory.Reason,
@@ -330,7 +331,8 @@ public sealed class CredibilityService : ICredibilityService
             () => _notifier!.NotifyCredibilityRestoreRequestedAsync(
                 currentUserId,
                 created.RestoreRequestId,
-                cancellationToken),
+                cancellationToken,
+                RestoreRequestReviewPolicy.ResolveSourceRole(history.ViolationRecord?.SourceReport)),
             NotificationConstants.CredibilityRestoreRequestedType,
             created.RestoreRequestId,
             cancellationToken);
@@ -340,7 +342,8 @@ public sealed class CredibilityService : ICredibilityService
             "credibility",
             "created",
             created.Status,
-            cancellationToken);
+            cancellationToken,
+            RestoreRequestReviewPolicy.ResolveSourceRole(history.ViolationRecord?.SourceReport));
 
         return new CredibilityRestoreRequestResponseDto(
             created.RestoreRequestId,
@@ -351,16 +354,36 @@ public sealed class CredibilityService : ICredibilityService
             created.CreatedAt);
     }
 
+    public async Task<CredibilityRestoreAccountsResponseDto> GetRestoreAccountsAsync(string role, string? status, string? search, int pageNumber, int pageSize, CancellationToken cancellationToken)
+    {
+        var staffRole = RestoreRequestReviewPolicy.RequireStaffRole(role);
+        var normalizedStatus = status?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(normalizedStatus) && normalizedStatus is not ("pending" or "approved" or "rejected"))
+            throw new ArgumentException("Status must be pending, approved, or rejected.", nameof(status));
+
+        pageSize = pageSize is >= 1 and <= 100 ? pageSize : 10;
+        pageNumber = Math.Clamp(pageNumber, 1, int.MaxValue / pageSize);
+        var (items, count) = await _credibilityRepository.GetRestoreAccountsAsync(
+            staffRole, normalizedStatus, search?.Trim(), pageNumber, pageSize, cancellationToken);
+        return new(count, pageNumber, (int)Math.Ceiling((double)count / pageSize),
+            items.Select(item => new CredibilityRestoreAccountDto(item.UserId, item.FullName, item.Email, item.Role, item.RequestCount, item.CredibilityCount)).ToList());
+    }
+
+    public async Task<CredibilityRestoreRequestListItemDto> GetRestoreRequestAsync(string role, Guid restoreRequestId, CancellationToken cancellationToken)
+    {
+        var staffRole = RestoreRequestReviewPolicy.RequireStaffRole(role);
+        var request = await _credibilityRepository.GetRestoreRequestByIdAsync(
+            restoreRequestId, staffRole, cancellationToken)
+            ?? throw new KeyNotFoundException("Restore request was not found.");
+        return MapRestoreRequest(request);
+    }
+
     public async Task<CredibilityRestoreRequestListResponseDto> GetRestoreRequestsAsync(
         string currentUserRole,
         CredibilityRestoreRequestListRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        if (!string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new UnauthorizedAccessException("Only administrators can view credibility restore requests.");
-        }
+        var staffRole = RestoreRequestReviewPolicy.RequireStaffRole(currentUserRole);
 
         var normalizedStatus = request.Status?.Trim().ToLowerInvariant();
         if (!string.IsNullOrEmpty(normalizedStatus) &&
@@ -376,6 +399,7 @@ public sealed class CredibilityService : ICredibilityService
             normalizedStatus,
             pageNumber,
             pageSize,
+            staffRole,
             cancellationToken);
 
         var mappedItems = items.Select(MapRestoreRequest).ToList();
@@ -395,11 +419,7 @@ public sealed class CredibilityService : ICredibilityService
         ReviewCredibilityRestoreRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        if (!string.Equals(currentUserRole, "Administrator", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new UnauthorizedAccessException("Only administrators can review credibility restore requests.");
-        }
+        var staffRole = RestoreRequestReviewPolicy.RequireStaffRole(currentUserRole);
 
         if (reviewerStaffId == Guid.Empty || restoreRequestId == Guid.Empty)
         {
@@ -418,9 +438,7 @@ public sealed class CredibilityService : ICredibilityService
             throw new ArgumentException("ReviewNote must be between 5 and 1000 characters.", nameof(request));
         }
 
-        var restoreRequest = await _credibilityRepository.GetRestoreRequestByIdAsync(
-            restoreRequestId,
-            cancellationToken)
+        var restoreRequest = await _credibilityRepository.GetRestoreRequestByIdAsync(restoreRequestId, staffRole, cancellationToken)
             ?? throw new KeyNotFoundException($"Restore request with ID '{restoreRequestId}' was not found.");
 
         if (!string.Equals(restoreRequest.Status, "pending", StringComparison.OrdinalIgnoreCase))
@@ -453,6 +471,7 @@ public sealed class CredibilityService : ICredibilityService
         var reviewed = await _credibilityRepository.ReviewRestoreRequestAsync(
             restoreRequestId,
             reviewerStaffId,
+            staffRole,
             decision,
             restoredPoints,
             reviewNote,
@@ -491,7 +510,8 @@ public sealed class CredibilityService : ICredibilityService
             "credibility",
             "reviewed",
             reviewed.Status,
-            cancellationToken);
+            cancellationToken,
+            staffRole);
         if (string.Equals(reviewed.Status, "approved", StringComparison.OrdinalIgnoreCase))
         {
             await PublishCredibilityChangedAsync(
@@ -630,7 +650,7 @@ public sealed class CredibilityService : ICredibilityService
             item.RestoredPoints,
             item.ReviewNote,
             item.CreatedAt,
-            item.ReviewedAt);
+            item.ReviewedAt, history.ViolationRecord?.SourceReportId);
     }
 
     private static CredibilityHistoryDto MapCredibilityHistory(CredibilityHistory history, Guid requesterUserId)
@@ -717,14 +737,15 @@ public sealed class CredibilityService : ICredibilityService
         string pointType,
         string operation,
         string status,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string staffRole)
     {
         if (_realtimePublisher is null) return Task.CompletedTask;
         return RealtimePublishHelper.TryPublishAsync(
             () => _realtimePublisher.PublishRestoreRequestChangedAsync(
                 new RestoreRequestChangedDto(
                     Guid.NewGuid(), requesterUserId, restoreRequestId, pointType,
-                    operation, status, DateTime.UtcNow),
+                    operation, status, DateTime.UtcNow, staffRole),
                 cancellationToken),
             _logger,
             CredibilityRealtimeConstants.RestoreRequestChangedEvent,

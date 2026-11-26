@@ -22,6 +22,9 @@ public interface ICredibilityAccessService
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<CredibilityAccessStatusDto> GetAccessPreviewAsync(
+        Guid userId, int score, CancellationToken cancellationToken = default);
+
     Task<CredibilityAccessLease> CheckAndReserveUsageAsync(Guid userId, string featureCode, string requestId,
         CancellationToken cancellationToken = default);
     Task CompleteUsageAsync(Guid userId, string featureCode, string requestId,

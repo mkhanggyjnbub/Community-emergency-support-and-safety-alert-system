@@ -10,7 +10,7 @@ namespace SOS.Tests.Controllers;
 public sealed class SupporterPerformanceRestoreEndpointTests
 {
     [TestMethod]
-    public void RestoreManagementEndpoints_UseExpectedRoutesAndAdministratorRole()
+    public void RestoreManagementEndpoints_UseExpectedRoutesAndReviewerRoles()
     {
         AssertEndpoint<HttpGetAttribute>(
             nameof(SupporterPerformanceController.GetRestoreRequests),
@@ -35,6 +35,6 @@ public sealed class SupporterPerformanceRestoreEndpointTests
         var authorize = method.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
             .Cast<AuthorizeAttribute>()
             .Single();
-        Assert.AreEqual("Administrator", authorize.Roles);
+        Assert.AreEqual("Administrator,Dispatcher,MapModerator", authorize.Roles);
     }
 }

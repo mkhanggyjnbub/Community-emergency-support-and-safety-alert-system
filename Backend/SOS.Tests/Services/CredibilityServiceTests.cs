@@ -411,13 +411,40 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    public async Task GetRestoreRequestsAsync_ForNonAdministrator_IsForbidden()
+    [DataRow("MapModerator")]
+    [DataRow("Dispatcher")]
+    public async Task RestoreReview_UsesStaffScopeForListsDetailsAndUpdates(string role)
+    {
+        var user = new AppUser { AppUserId = Guid.NewGuid(), FullName = "Requester", Email = "requester@example.test", UserType = "Customer" };
+        var request = PendingRestoreRequest(user, -5);
+        var sourceReportId = Guid.NewGuid();
+        request.CredibilityHistory!.ViolationRecord = new ViolationRecord { SourceReportId = sourceReportId };
+        var repository = new CredibilityRepositoryStub(null, restoreRequests: [request]) { RestoreRequestStaffRole = role };
+        var service = new CredibilityService(repository);
+
+        var list = await service.GetRestoreRequestsAsync(role, new());
+        Assert.AreEqual(role, repository.LastListStaffRole);
+        Assert.AreEqual(sourceReportId, list.Items.Single().SourceReportId);
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => service.ReviewRestoreRequestAsync(
+            Guid.NewGuid(), "Administrator", request.RestoreRequestId, new("rejected", "Check original report.")));
+        Assert.AreEqual(0, repository.ReviewCallCount);
+
+        var detail = await service.GetRestoreRequestAsync(role, request.RestoreRequestId, default);
+        Assert.AreEqual(sourceReportId, detail.SourceReportId);
+        await service.ReviewRestoreRequestAsync(
+            Guid.NewGuid(), role, request.RestoreRequestId, new("rejected", "Check original report."));
+        Assert.AreEqual(role, repository.LastReviewStaffRole);
+    }
+
+    [TestMethod]
+    public async Task GetRestoreRequestsAsync_ForCustomer_IsForbidden()
     {
         var service = new CredibilityService(new CredibilityRepositoryStub(null));
 
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
             service.GetRestoreRequestsAsync(
-                "Dispatcher",
+                "Customer",
                 new CredibilityRestoreRequestListRequestDto()));
     }
 
@@ -585,7 +612,7 @@ public sealed class CredibilityServiceTests
                 Guid.NewGuid(), "Customer", Guid.NewGuid(),
                 new ReviewCredibilityRestoreRequestDto("approved", "Valid review note.")));
 
-        Assert.AreEqual("Only administrators can review credibility restore requests.", exception.Message);
+        Assert.AreEqual("A staff role is required to manage restore requests.", exception.Message);
         Assert.AreEqual(0, repository.GetRestoreRequestCallCount);
         Assert.AreEqual(0, repository.ReviewCallCount);
     }
@@ -756,6 +783,9 @@ public sealed class CredibilityServiceTests
         public int LastRestorePageSize { get; private set; }
         public int? RestoreTotalCountOverride { get; init; }
         public int GetRestoreRequestCallCount { get; private set; }
+        public string? LastListStaffRole { get; private set; }
+        public string? LastReviewStaffRole { get; private set; }
+        public string? RestoreRequestStaffRole { get; init; }
         public int ReviewCallCount { get; private set; }
         public int LastRewardIntervalDays { get; private set; }
         public int LastBaseRewardPoints { get; private set; }
@@ -785,8 +815,10 @@ public sealed class CredibilityServiceTests
             string? status,
             int pageNumber,
             int pageSize,
+            string staffRole,
             CancellationToken cancellationToken = default)
         {
+            LastListStaffRole = staffRole;
             LastRestorePageNumber = pageNumber;
             LastRestorePageSize = pageSize;
             var filtered = (restoreRequests ?? [])
@@ -796,18 +828,25 @@ public sealed class CredibilityServiceTests
             return Task.FromResult((filtered, RestoreTotalCountOverride ?? filtered.Count));
         }
 
+        public Task<(List<(Guid UserId, string FullName, string Email, string Role, int RequestCount, int CredibilityCount)> Items, int TotalCount)> GetRestoreAccountsAsync(
+            string staffRole, string? status, string? search, int pageNumber, int pageSize, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
             Guid restoreRequestId,
+            string staffRole,
             CancellationToken cancellationToken = default)
         {
             GetRestoreRequestCallCount++;
             return Task.FromResult((restoreRequests ?? []).FirstOrDefault(
-                request => request.RestoreRequestId == restoreRequestId));
+                request => request.RestoreRequestId == restoreRequestId &&
+                    (RestoreRequestStaffRole == null || RestoreRequestStaffRole == staffRole)));
         }
 
         public Task<PointRestoreRequest> ReviewRestoreRequestAsync(
             Guid restoreRequestId,
             Guid reviewerStaffId,
+            string staffRole,
             string decision,
             int? restoredPoints,
             string reviewNote,
@@ -815,6 +854,7 @@ public sealed class CredibilityServiceTests
             DateTime reviewedAt,
             CancellationToken cancellationToken = default)
         {
+            LastReviewStaffRole = staffRole;
             ReviewCallCount++;
             var request = (restoreRequests ?? []).Single(item => item.RestoreRequestId == restoreRequestId);
             LastRestoredPoints = restoredPoints;

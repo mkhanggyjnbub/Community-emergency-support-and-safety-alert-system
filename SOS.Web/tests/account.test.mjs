@@ -281,13 +281,16 @@ test('supporter account detail groups both point histories in one section', asyn
   assert.match(html, />Point History</);
 });
 
-test('administrator can switch between credibility and Support Point restore requests', async () => {
-  const html = await readFile(new URL('../pages/user/user-detail.html', import.meta.url), 'utf8');
-  assert.match(html, /data-account-restore-type="credibility"/);
-  assert.match(html, /data-account-restore-type="support"/);
-  assert.match(html, /id="accountCredibilityRestorePanel"/);
-  assert.match(html, /id="accountSupportRestorePanel"/);
-  assert.match(html, /id="supportRestoreRequestsBody"/);
+test('account detail links to the standalone point restore workspace', async () => {
+  const detail = await readFile(new URL('../pages/user/user-detail.html', import.meta.url), 'utf8');
+  const restore = await readFile(new URL('../pages/credibility/restore-requests.html', import.meta.url), 'utf8');
+  assert.match(detail, /id="accountRestoreRequestsLink"/);
+  assert.doesNotMatch(detail, /id="reviewRestoreModal"/);
+  assert.match(restore, /id="restoreAccountsBody"/);
+  assert.match(restore, /id="restoreRequestsBody"/);
+  assert.match(restore, /<option value="credibility">/);
+  assert.match(restore, /<option value="support">/);
+  assert.match(restore, /id="viewOriginalReport"/);
 });
 
 test('list has no action column and exposes a native detail link for every staff role', () => {

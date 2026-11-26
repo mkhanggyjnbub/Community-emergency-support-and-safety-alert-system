@@ -102,6 +102,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
     public Task<SupportPointHistory?> GetHistoryByIdAsync(Guid historyId, CancellationToken cancellationToken = default) =>
         db.SupportPointHistories.AsNoTracking()
             .Include(history => history.PointRestoreRequests)
+            .Include(history => history.ViolationRecord).ThenInclude(record => record!.SourceReport)
             .FirstOrDefaultAsync(history => history.SupportPointHistoryId == historyId, cancellationToken);
 
     public async Task<SupportPointHistory> UpdatePointsAsync(
@@ -202,13 +203,13 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
         string? status,
         int pageNumber,
         int pageSize,
+        string staffRole,
         CancellationToken cancellationToken = default)
     {
-        var query = db.PointRestoreRequests
-            .AsNoTracking()
+        var query = RestoreRequestQueries.ForStaff(db, staffRole)
             .Where(request => request.SupportPointHistoryId != null)
             .Include(request => request.RequesterUser)
-            .Include(request => request.SupportPointHistory)
+            .Include(request => request.SupportPointHistory).ThenInclude(history => history!.ViolationRecord)
             .AsQueryable();
 
         if (requesterUserId.HasValue)
@@ -219,6 +220,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
         var totalCount = await query.CountAsync(cancellationToken);
         var items = await query
             .OrderByDescending(request => request.CreatedAt)
+            .ThenByDescending(request => request.RestoreRequestId)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -227,11 +229,11 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
 
     public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
         Guid restoreRequestId,
+        string staffRole,
         CancellationToken cancellationToken = default) =>
-        db.PointRestoreRequests
-            .AsNoTracking()
+        RestoreRequestQueries.ForStaff(db, staffRole)
             .Include(request => request.RequesterUser)
-            .Include(request => request.SupportPointHistory)
+            .Include(request => request.SupportPointHistory).ThenInclude(history => history!.ViolationRecord)
             .FirstOrDefaultAsync(
                 request => request.RestoreRequestId == restoreRequestId &&
                            request.SupportPointHistoryId != null,
@@ -240,6 +242,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
     public async Task<PointRestoreRequest> ReviewRestoreRequestAsync(
         Guid restoreRequestId,
         Guid reviewerStaffId,
+        string staffRole,
         string decision,
         int? restoredPoints,
         string reviewNote,
@@ -253,10 +256,16 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                 .FromSqlInterpolated(
                     $"SELECT * FROM point_restore_request WHERE restore_request_id = {restoreRequestId} AND support_point_history_id IS NOT NULL FOR UPDATE")
                 .Include(item => item.RequesterUser)
-                .Include(item => item.SupportPointHistory)
+                .Include(item => item.SupportPointHistory).ThenInclude(history => history!.ViolationRecord)
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? throw new KeyNotFoundException(
                     $"Support Point restore request with ID '{restoreRequestId}' was not found.");
+
+            if (!await RestoreRequestQueries.ForStaff(db, staffRole)
+                .AnyAsync(item => item.RestoreRequestId == restoreRequestId, cancellationToken))
+            {
+                throw new KeyNotFoundException($"Support Point restore request with ID '{restoreRequestId}' was not found.");
+            }
 
             if (!string.Equals(request.Status, "pending", StringComparison.OrdinalIgnoreCase) ||
                 request.ReviewedByStaffId.HasValue ||

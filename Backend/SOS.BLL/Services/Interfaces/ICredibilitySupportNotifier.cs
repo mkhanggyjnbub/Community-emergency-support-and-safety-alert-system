@@ -10,6 +10,7 @@ public interface ICredibilitySupportNotifier
     Task NotifyCredibilityPointChangedAsync(
         Guid administratorId,
         Guid recipientUserId,
+        Guid historyId,
         int pointDelta,
         int balanceAfter,
         string reason,
@@ -26,7 +27,8 @@ public interface ICredibilitySupportNotifier
     Task NotifyCredibilityRestoreRequestedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string staffRole = "Administrator");
 
     Task NotifyCredibilityRestoreReviewedAsync(
         Guid reviewerStaffId,
@@ -61,7 +63,8 @@ public interface ICredibilitySupportNotifier
     Task NotifySupportRestoreRequestedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string staffRole = "Administrator");
 
     Task NotifySupportRestoreReviewedAsync(
         Guid reviewerStaffId,

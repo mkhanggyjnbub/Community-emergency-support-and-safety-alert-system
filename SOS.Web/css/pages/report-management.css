@@ -182,3 +182,15 @@ body.report-modal-open { overflow:hidden; }
 }
 .report-detail-dialog .report-behavior-select { appearance:none; background-image:none; }
 .report-detail-dialog .report-penalty-options { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+.restore-review-dialog { width: min(560px, calc(100vw - 2rem)); }
+.restore-review-dialog > div { display: flex; flex-direction: column; max-height: inherit; }
+.restore-review-dialog .report-detail-content { min-height: 0; }
+.restore-review-dialog .restore-review-summary { display: grid; gap: .75rem; margin: 0 0 1rem; padding: 1rem; border-radius: 12px; background: #f2f6e9; }
+.restore-review-summary div { display: grid; grid-template-columns: minmax(90px, 130px) minmax(0, 1fr); gap: .75rem; }
+.restore-review-summary dt { font-weight: 600; }
+.restore-review-summary dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.restore-review-dialog .form-group { display: grid; gap: .35rem; margin-bottom: 1rem; }
+.restore-review-dialog .form-control { width: 100%; padding: .55rem .7rem; border: 1px solid #cbd8bb; border-radius: 9px; background: white; color: inherit; font: inherit; }
+.restore-review-dialog textarea { resize: vertical; }
+.restore-review-dialog .modal-footer { display: flex; justify-content: flex-end; gap: .5rem; padding: 1rem; border-top: 1px solid #dfe7d4; }
+.restore-review-dialog #viewOriginalReport { margin-bottom: 1rem; }
