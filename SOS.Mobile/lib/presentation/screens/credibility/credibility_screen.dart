@@ -9,6 +9,7 @@ import '../violation_behavior/violation_behavior_screen.dart';
 import 'credibility_history_screen.dart';
 import 'credibility_access_screen.dart';
 import 'credibility_restore_requests_screen.dart';
+import 'penalty_appeal_screen.dart';
 import 'supporter_performance_screen.dart';
 
 class CredibilityScreen extends StatefulWidget {
@@ -284,6 +285,25 @@ class _CredibilityScreenState extends State<CredibilityScreen> {
                   },
                 ),
                 const SizedBox(height: 10),
+                if (widget.targetUserId == null &&
+                    provider.penaltyAppeals != null) ...[
+                  _buildActionCard(
+                    icon: Icons.assignment_outlined,
+                    iconBg: const Color(0xFFFFF3D6),
+                    iconColor: const Color(0xFF956313),
+                    title: 'Penalty Appeals',
+                    subtitle: 'View decisions and submit an appeal',
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PenaltyAppealScreen(
+                          repository: provider.penaltyAppeals!,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 _buildActionCard(
                   icon: Icons.policy_outlined,
                   iconBg: const Color(0xFFFFE7E7),

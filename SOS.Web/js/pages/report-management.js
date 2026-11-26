@@ -112,10 +112,14 @@ export function openReportDetail(id, onSaved = () => {}, { readOnly = false } = 
       }
       if (detail.penalty) {
         const p = detail.penalty;
+        const suspension = p.appealStatus === "accepted" ? " Penalty reversed after appeal."
+          : p.appealStatus === "pending" && p.suspendedFrom ? " Account suspension is on hold pending appeal."
+          : p.suspendedFrom ? ` Account suspension starts ${date(p.suspendedFrom)}${p.permanentSuspension ? " (permanent)" : ` and ends ${date(p.suspendedUntil)}`}.`
+          : p.permanentSuspension ? " Account permanently suspended." : p.suspensionMinutes ? ` Account suspended until ${date(p.suspendedUntil)}.` : "";
         const text = p.skippedReason || (p.alreadyApplied ? 'This incident was already penalized. No additional points were deducted.'
           : `Credibility deducted: ${p.deductedPoints} points.${p.balanceAfter != null ? ' Balance after deduction: ' + p.balanceAfter + '.' : ''}` +
             (p.supportDeductedPoints ? ` Supporter points deducted: ${p.supportDeductedPoints}. Balance: ${p.supportBalanceAfter}.` : '') +
-            (p.permanentSuspension ? ' Account permanently suspended.' : p.suspensionMinutes ? ` Account suspended until ${date(p.suspendedUntil)}.` : ''));
+            suspension);
         sections.staff.append(node('p', text, 'report-penalty-summary'));
       }
       if (readOnly || !detail.allowedNextStatuses.length) {

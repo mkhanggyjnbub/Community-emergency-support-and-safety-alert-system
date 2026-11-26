@@ -103,7 +103,9 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
                 record.AppliedSuspensionMinutes,
                 record.AppliedPermanentSuspension,
                 record.Reason,
-                cancellationToken);
+                cancellationToken,
+                record.AppealDeadline,
+                record.SupporterSuspensionUntil);
             if (user.SupporterStatus is "probation" or "demotion_pending" or "demoted")
             {
                 await _notifier.NotifySupporterLifecycleChangedAsync(
@@ -142,10 +144,10 @@ public sealed class ViolationEnforcementService : IViolationEnforcementService
             user.CredibilityScore,
             record.AppliedSuspensionMinutes,
             record.AppliedPermanentSuspension,
-            user.SuspendedUntil,
+            record.AppliedPermanentSuspension ? null : record.AccountSuspensionFrom?.AddMinutes(record.AppliedSuspensionMinutes) ?? user.SuspendedUntil,
             record.Status,
             record.Reason,
-            record.CreatedAt);
+            record.CreatedAt, record.AppealDeadline, record.AccountSuspensionFrom, record.SupporterSuspensionUntil);
 
     private async Task PublishAppliedChangesAsync(
         SOS.DAL.Entities.ViolationRecord record,

@@ -196,6 +196,7 @@ public sealed class SosDispatchService(
     {
         var supporters = await users.GetUsersAsync("Supporter", "active", null, null, cancellationToken);
         var candidates = supporters.Where(supporter =>
+                !AccountSuspensionState.IsSuspended(supporter, now) &&
                 supporter.IsAvailableForSupport &&
                 supporter.CredibilityScore >= CredibilityLevels.WarningMinimumScore &&
                 string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase) &&
@@ -240,6 +241,7 @@ public sealed class SosDispatchService(
         var requestLocation = request.LastLocation ?? request.Location;
         var candidates = supporters
             .Where(supporter =>
+                !AccountSuspensionState.IsSuspended(supporter, now) &&
                 supporter.IsAvailableForSupport &&
                 supporter.CredibilityScore >= CredibilityLevels.WarningMinimumScore &&
                 string.Equals(

@@ -65,6 +65,7 @@ CREATE TABLE app_user (
     full_name varchar(150) NOT NULL,
     avatar_url varchar(2048),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'suspended', 'deleted')),
+    suspended_from timestamptz,
     suspended_until timestamptz,
     suspension_is_permanent boolean NOT NULL DEFAULT false,
     email_verified_at timestamptz,
@@ -686,6 +687,15 @@ CREATE TABLE violation_record (
     behavior_id uuid NOT NULL,
     penalty_id uuid NOT NULL,
     source_report_id uuid,
+    appeal_deadline timestamptz,
+    account_suspension_from timestamptz,
+    supporter_suspension_until timestamptz,
+    appeal_reason text,
+    appeal_submitted_at timestamptz,
+    appeal_decision varchar(12),
+    appeal_review_note text,
+    appeal_reviewed_at timestamptz,
+    appeal_reviewed_by_staff_id uuid REFERENCES staff(staff_id),
     handled_by_staff_id uuid,
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'valid', 'revoked')),
     applied_credibility_deduction integer NOT NULL CHECK (applied_credibility_deduction >= 0),
@@ -1067,6 +1077,12 @@ CREATE TRIGGER trg_cred_rule_updated_at BEFORE UPDATE ON credibility_rule FOR EA
 CREATE TRIGGER trg_cred_restriction_updated_at BEFORE UPDATE ON credibility_restriction_rule FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER trg_penalty_updated_at BEFORE UPDATE ON penalty FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER trg_performance_updated_at BEFORE UPDATE ON supporter_performance FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE INDEX IF NOT EXISTS ix_violation_appeal_owner
+    ON violation_record(user_id, created_at DESC) WHERE appeal_deadline IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_violation_appeal_submitted_at
+    ON violation_record(appeal_submitted_at DESC) WHERE appeal_submitted_at IS NOT NULL;
+
 
 COMMIT;
 

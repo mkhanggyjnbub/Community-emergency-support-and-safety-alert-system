@@ -100,6 +100,7 @@ class CredibilityHistoryModel {
   final String reason;
   final DateTime createdAt;
   final String? restoreRequestStatus;
+  final String? penaltyAppealId;
   final int? restoredPoints;
   final String? restoreReviewNote;
   final DateTime? restoreReviewedAt;
@@ -111,6 +112,7 @@ class CredibilityHistoryModel {
     required this.reason,
     required this.createdAt,
     this.restoreRequestStatus,
+    this.penaltyAppealId,
     this.restoredPoints,
     this.restoreReviewNote,
     this.restoreReviewedAt,
@@ -127,6 +129,7 @@ class CredibilityHistoryModel {
           : (json['CreatedAt'] != null
                 ? DateTime.parse(json['CreatedAt'])
                 : DateTime.now()),
+      penaltyAppealId: json['penaltyAppealId'] as String?,
       restoreRequestStatus:
           json['restoreRequestStatus'] ?? json['RestoreRequestStatus'],
       restoredPoints:
@@ -315,10 +318,10 @@ class SupporterLifecycleModel {
   factory SupporterLifecycleModel.fromJson(Map<String, dynamic> json) {
     final rawEvents = json['events'] ?? json['Events'];
     return SupporterLifecycleModel(
-      supporterStatus:
-          (json['supporterStatus'] ?? json['SupporterStatus'])?.toString(),
-      statusLabel:
-          (json['statusLabel'] ?? json['StatusLabel'] ?? 'Unknown').toString(),
+      supporterStatus: (json['supporterStatus'] ?? json['SupporterStatus'])
+          ?.toString(),
+      statusLabel: (json['statusLabel'] ?? json['StatusLabel'] ?? 'Unknown')
+          .toString(),
       statusDescription:
           (json['statusDescription'] ?? json['StatusDescription'] ?? '')
               .toString(),
@@ -365,12 +368,10 @@ class SupporterLifecycleEventModel {
 
   factory SupporterLifecycleEventModel.fromJson(Map<String, dynamic> json) =>
       SupporterLifecycleEventModel(
-        eventType:
-            (json['eventType'] ?? json['EventType'] ?? 'status_changed')
-                .toString(),
-        reason:
-            (json['reason'] ?? json['Reason'] ?? 'No reason provided')
-                .toString(),
+        eventType: (json['eventType'] ?? json['EventType'] ?? 'status_changed')
+            .toString(),
+        reason: (json['reason'] ?? json['Reason'] ?? 'No reason provided')
+            .toString(),
         effectiveAt:
             DateTime.tryParse(
               (json['effectiveAt'] ?? json['EffectiveAt'] ?? '').toString(),

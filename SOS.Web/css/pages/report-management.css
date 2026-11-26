@@ -194,3 +194,7 @@ body.report-modal-open { overflow:hidden; }
 .restore-review-dialog textarea { resize: vertical; }
 .restore-review-dialog .modal-footer { display: flex; justify-content: flex-end; gap: .5rem; padding: 1rem; border-top: 1px solid #dfe7d4; }
 .restore-review-dialog #viewOriginalReport { margin-bottom: 1rem; }
+
+#appealTable .user-table { table-layout: auto; }
+#appealTable .user-table th { width: auto; }
+#appealTable .user-table :is(th, td):last-child { white-space: nowrap; }

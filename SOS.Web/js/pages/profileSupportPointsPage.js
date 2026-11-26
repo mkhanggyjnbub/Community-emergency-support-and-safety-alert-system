@@ -21,6 +21,7 @@ function showMessage(body, columns, message) {
 }
 
 function restoreState(item) {
+  if (item.penaltyAppealId) return { status: "appeal", label: "Use Penalty Appeals on mobile", blocksRequest: true };
   const status = String(item.restoreRequestStatus || "").toLowerCase();
   if (status === "pending") return { status, label: "Pending review", blocksRequest: true };
   if (status === "approved") {

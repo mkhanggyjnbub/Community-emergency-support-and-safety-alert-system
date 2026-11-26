@@ -190,7 +190,7 @@ public sealed class ReportService : IReportService
             }
             if (applied.BanEmail is { } ban && _emails is not null)
             {
-                try { await _emails.SendEmailAsync(ban.Email, "Community SOS - Account suspended", AccountSuspensionEmail.Format(ban), cancellationToken); }
+                try { await _emails.SendEmailAsync(ban.Email, ban.Scheduled ? "Community SOS - Account suspension scheduled" : "Community SOS - Account suspended", AccountSuspensionEmail.Format(ban), cancellationToken); }
                 catch (Exception) { _logger?.LogWarning("Account suspension was saved but its email could not be delivered."); }
             }
         }
@@ -208,7 +208,7 @@ public sealed class ReportService : IReportService
     };
     private static ReportPenaltySummary? ToPenalty(ReportPenaltyData? data) => data is null ? null
         : new(data.ViolationRecordId, data.DeductedPoints, data.BalanceAfter, data.AlreadyApplied, data.SkippedReason, data.SupportDeductedPoints, data.SupportBalanceAfter,
-            data.SuspensionMinutes, data.PermanentSuspension, data.SuspendedUntil);
+            data.SuspensionMinutes, data.PermanentSuspension, data.SuspendedUntil, data.SuspendedFrom, data.AppealDeadline, data.AppealStatus);
 
     private static IReadOnlyList<string> NextStatuses(string status) => status switch
     {

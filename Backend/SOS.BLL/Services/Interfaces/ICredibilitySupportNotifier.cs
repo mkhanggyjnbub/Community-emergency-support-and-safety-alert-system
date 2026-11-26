@@ -49,7 +49,8 @@ public interface ICredibilitySupportNotifier
         int suspensionMinutes,
         bool permanentSuspension,
         string reason,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTime? appealDeadline = null, DateTime? supporterSuspendedUntil = null);
 
     Task NotifySupportPointChangedAsync(
         Guid administratorId,

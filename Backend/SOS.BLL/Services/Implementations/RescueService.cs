@@ -828,7 +828,7 @@ public sealed class RescueService(
         var isRecovery = allowProbationRecovery &&
                          string.Equals(supporter.SupporterStatus, "probation", StringComparison.OrdinalIgnoreCase);
         if (!string.Equals(supporter.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase) ||
+            !AccountSuspensionState.IsActive(supporter, timeProvider.GetUtcNow().UtcDateTime) ||
             (!isActive && !isRecovery))
             throw new ForbiddenException("Enable support availability with an active Supporter account first.");
         return supporter;

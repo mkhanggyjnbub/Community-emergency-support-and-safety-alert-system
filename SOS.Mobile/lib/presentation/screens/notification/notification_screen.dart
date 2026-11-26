@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
 import '../../../models/notification_model.dart';
+import '../../../providers/credibility_provider.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../components/sos_user_profile_popup.dart';
@@ -13,6 +14,7 @@ import '../credibility/credibility_task_screen.dart';
 import '../credibility/credibility_access_screen.dart';
 import '../credibility/credibility_history_screen.dart';
 import '../credibility/credibility_restore_requests_screen.dart';
+import '../credibility/penalty_appeal_screen.dart';
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -168,6 +170,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return 'View restore request';
       case 'violation_penalty_applied':
         return 'View point history';
+      case 'penalty_decision_issued':
+      case 'penalty_appeal_received':
+      case 'penalty_appeal_reviewed':
+        return 'View penalty decision';
       default:
         return null;
     }
@@ -177,6 +183,24 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final supportHistory = detail.type == 'support_point_changed';
     final supportRestore = detail.type == 'support_restore_reviewed';
     Navigator.pop(dialog);
+    if (const {
+      'penalty_decision_issued',
+      'penalty_appeal_received',
+      'penalty_appeal_reviewed',
+    }.contains(detail.type)) {
+      final repository = context.read<CredibilityProvider>().penaltyAppeals;
+      if (repository != null) {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => PenaltyAppealScreen(
+              repository: repository,
+              initialId: detail.targetId,
+            ),
+          ),
+        );
+        return;
+      }
+    }
     if (detail.type == 'credibility_access_changed') {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
