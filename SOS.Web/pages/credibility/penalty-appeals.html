@@ -2,62 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Penalty Appeals | Community SOS</title>
-  <link rel="stylesheet" href="../../css/style.css">
-  <link rel="stylesheet" href="../../css/layout/layout.css">
-  <link rel="stylesheet" href="../../css/components/components.css">
-  <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/user-management.css">
-  <link rel="stylesheet" href="../../css/pages/account-management.css">
-  <link rel="stylesheet" href="../../css/pages/report-management.css">
-  <link rel="stylesheet" href="../../css/components/ui.css">
-</head>
-<body class="account-page report-management-page">
-  <div class="app-shell"><main class="page-content"><div class="account-workspace">
-    <header class="account-heading"><h1>Penalty Appeals</h1></header>
-    <p id="appealStatus" role="status"></p>
-    <form id="appealFilters" class="report-filters" hidden>
-      <input name="search" class="search-input" aria-label="Search by account or violation" placeholder="Search by account or violation">
-      <select name="status" class="filter-select" aria-label="Appeal status">
-        <option value="pending">Pending</option><option value="accepted">Accepted</option>
-        <option value="rejected">Rejected</option><option value="">All statuses</option>
-      </select>
-      <select name="scope" class="filter-select" aria-label="Penalty scope">
-        <option value="">All scopes</option><option value="account">Account suspension</option>
-        <option value="supporter">Supporter suspension</option><option value="points">Points</option>
-      </select>
-      <select name="severity" class="filter-select" aria-label="Violation severity">
-        <option value="">All severities</option><option value="low">Low</option>
-        <option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option>
-      </select>
-      <button class="btn-primary" type="submit">Apply filters</button>
-    </form>
-    <div id="appealTable" class="user-table-container" hidden>
-      <table class="user-table"><thead><tr><th>Account</th><th>Violation</th><th>Severity</th><th>Scope</th><th>Status</th>
-        <th>Submitted</th><th>Deadline</th><th>Reviewed</th><th>Actions</th></tr></thead><tbody id="appealRows"></tbody></table>
-    </div>
-    <nav id="appealPages" class="account-pagination" hidden aria-label="Appeal pages">
-      <button id="appealPrevious" type="button">Previous</button>
-      <span id="appealPage"></span><button id="appealNext" type="button">Next</button>
-    </nav>
-  </div></main></div>
-  <dialog id="appealDialog" class="report-detail-dialog" aria-labelledby="appealTitle">
-    <header class="report-detail-header"><h2 id="appealTitle">Penalty appeal</h2>
-      <button class="report-detail-close" id="appealClose" type="button" aria-label="Close">&times;</button></header>
-    <div class="report-detail-content">
-      <dl class="report-detail-facts" id="appealDetails"></dl>
-      <button type="button" class="btn-outline" id="appealOriginalReport" hidden>View original report</button>
-      <form id="appealReview" class="report-review-form" hidden>
-        <label>Decision <select name="decision"><option value="accepted">Accept</option><option value="rejected">Reject</option></select></label>
-        <label>Review note <textarea name="reviewNote" minlength="5" maxlength="1000" required></textarea></label>
-        <p id="appealReviewImpact"></p>
-        <button type="submit" class="btn-primary">Confirm decision</button>
-      </form>
-      <p id="appealFeedback" role="status"></p>
-    </div>
-  </dialog>
-  <script type="module" src="../../js/app.js"></script>
+  <title>Point Restore Requests | Community SOS</title>
   <script type="module" src="../../js/pages/penaltyAppealsPage.js"></script>
+</head>
+<body>
+  <a href="./restore-requests.html">Open Point Restore Requests</a>
 </body>
 </html>

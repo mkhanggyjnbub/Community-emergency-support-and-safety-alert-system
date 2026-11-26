@@ -7,7 +7,7 @@ namespace SOS.DAL.Repositories.Implementations;
 internal static class PenaltyAppealSchedule
 {
     internal static AccountSuspensionWindow? ToWindow(ViolationRecord item) =>
-        item.AccountSuspensionFrom is { } start && (item.AppealSubmittedAt is null || item.AppealDecision == "rejected")
+        item.AccountSuspensionFrom is { } start
             ? new(start, item.AppliedPermanentSuspension ? null : start.AddMinutes(item.AppliedSuspensionMinutes))
             : null;
 

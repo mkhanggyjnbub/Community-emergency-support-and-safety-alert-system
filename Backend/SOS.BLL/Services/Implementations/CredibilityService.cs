@@ -30,19 +30,22 @@ public sealed class CredibilityService : ICredibilityService
     private readonly ILogger<CredibilityService>? _logger;
     private readonly ICredibilitySupportRealtimePublisher? _realtimePublisher;
     private readonly ICredibilityLevelChangeService? _levelChangeService;
+    private readonly PenaltyAppealService? _penaltyAppeals;
 
     public CredibilityService(
         ICredibilityRepository credibilityRepository,
         ICredibilitySupportNotifier? notifier = null,
         ILogger<CredibilityService>? logger = null,
         ICredibilitySupportRealtimePublisher? realtimePublisher = null,
-        ICredibilityLevelChangeService? levelChangeService = null)
+        ICredibilityLevelChangeService? levelChangeService = null,
+        PenaltyAppealService? penaltyAppeals = null)
     {
         _credibilityRepository = credibilityRepository;
         _notifier = notifier;
         _logger = logger;
         _realtimePublisher = realtimePublisher;
         _levelChangeService = levelChangeService;
+        _penaltyAppeals = penaltyAppeals;
     }
 
     public async Task<CredibilityResponseDto> GetCurrentCredibilityAsync(
@@ -451,6 +454,18 @@ public sealed class CredibilityService : ICredibilityService
 
         var history = restoreRequest.CredibilityHistory
             ?? throw new InvalidOperationException("The restore request is missing its credibility history entry.");
+        if (history.IdempotencyKey?.StartsWith(ViolationRecord.AppealAnchorPrefix, StringComparison.Ordinal) == true)
+        {
+            if (request.RestoredPoints.HasValue)
+                throw new ArgumentException("Penalty appeals restore the original deduction automatically.");
+            var appeals = _penaltyAppeals ?? throw new InvalidOperationException("Penalty appeal handling is unavailable.");
+            var violationId = history.ViolationRecordId ?? throw new InvalidOperationException("The appeal has no associated penalty.");
+            await appeals.ReviewAsync(violationId, reviewerStaffId, staffRole,
+                new(decision == "approved" ? "accepted" : "rejected", reviewNote), cancellationToken);
+            var reviewedAppeal = await _credibilityRepository.GetRestoreRequestByIdAsync(restoreRequestId, staffRole, cancellationToken)
+                ?? throw new KeyNotFoundException("The reviewed appeal was not found.");
+            return MapRestoreRequest(reviewedAppeal);
+        }
         if (history.PointDelta >= 0)
         {
             throw new InvalidOperationException("Only a credibility deduction can be restored.");
@@ -653,7 +668,10 @@ public sealed class CredibilityService : ICredibilityService
             item.RestoredPoints,
             item.ReviewNote,
             item.CreatedAt,
-            item.ReviewedAt, history.ViolationRecord?.SourceReportId);
+            item.ReviewedAt, history.ViolationRecord?.SourceReportId,
+            history.IdempotencyKey?.StartsWith(ViolationRecord.AppealAnchorPrefix, StringComparison.Ordinal) == true ? history.ViolationRecordId : null,
+            history.ViolationRecord is { } violation && (violation.AppliedPermanentSuspension || violation.AppliedSuspensionMinutes > 0),
+            history.ViolationRecord?.AppliedSupportPointDeduction ?? 0);
     }
 
     private static CredibilityHistoryDto MapCredibilityHistory(CredibilityHistory history, Guid requesterUserId)

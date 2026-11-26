@@ -495,6 +495,22 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    public async Task ReviewRestoreRequestAsync_ForPenaltyAppeal_RejectsManualRefund()
+    {
+        var restoreRequest = PendingRestoreRequest(Requester(), -12);
+        var history = restoreRequest.CredibilityHistory!;
+        history.IdempotencyKey = ViolationRecord.AppealAnchorPrefix + Guid.NewGuid();
+        var repository = new CredibilityRepositoryStub(history, restoreRequests: [restoreRequest]);
+        var service = new CredibilityService(repository);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.ReviewRestoreRequestAsync(
+            Guid.NewGuid(), "Administrator", restoreRequest.RestoreRequestId,
+            new ReviewCredibilityRestoreRequestDto("approved", "Review completed.", 5)));
+
+        Assert.AreEqual("pending", restoreRequest.Status);
+    }
+
+    [TestMethod]
     public async Task ReviewRestoreRequestAsync_WhenApproved_DefaultsToFullDeduction()
     {
         var requester = Requester();

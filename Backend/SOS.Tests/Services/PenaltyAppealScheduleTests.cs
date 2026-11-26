@@ -32,7 +32,7 @@ public sealed class PenaltyAppealScheduleTests
     }
 
     [TestMethod]
-    public void PendingAndAcceptedAppealsDoNotProduceAccountWindows()
+    public void PendingAppealSchedulesPermanentSuspensionAndAcceptanceClearsIt()
     {
         var record = new ViolationRecord
         {
@@ -42,9 +42,34 @@ public sealed class PenaltyAppealScheduleTests
         Assert.IsNull(PenaltyAppealSchedule.ToWindow(record)!.Until);
         var appeal = new PointRestoreRequest { CreatedAt = IssuedAt, Status = "pending" };
         anchor.PointRestoreRequests.Add(appeal);
-        Assert.IsNull(PenaltyAppealSchedule.ToWindow(record));
+        var window = PenaltyAppealSchedule.ToWindow(record)!;
+        Assert.AreEqual(IssuedAt.AddDays(7), window.From);
+        Assert.IsNull(window.Until);
         appeal.Status = "approved";
         Assert.IsNull(PenaltyAppealSchedule.ToWindow(record));
+    }
+
+    [TestMethod]
+    public void PendingAppealStartsSevenDaysAfterSubmissionAndLateRejectionDoesNotRestartIt()
+    {
+        var record = new ViolationRecord { CreatedAt = IssuedAt, AppliedSuspensionMinutes = 1440 };
+        var submittedAt = IssuedAt.AddDays(5);
+        var appeal = new PointRestoreRequest { CreatedAt = submittedAt, Status = "pending" };
+        EnableAppeal(record).PointRestoreRequests.Add(appeal);
+
+        var window = PenaltyAppealSchedule.ToWindow(record)!;
+        Assert.AreEqual(IssuedAt.AddDays(12), window.From);
+        Assert.AreEqual(window.From.AddDays(1), window.Until);
+        Assert.IsFalse(window.IsEffective(window.From.AddTicks(-1)));
+        Assert.IsTrue(window.IsEffective(window.From));
+        Assert.IsFalse(window.IsEffective(window.Until!.Value));
+
+        appeal.Status = "rejected";
+        appeal.ReviewedAt = window.From.AddHours(3);
+        Assert.AreEqual(window, PenaltyAppealSchedule.ToWindow(record));
+
+        appeal.ReviewedAt = window.Until.Value.AddDays(2);
+        Assert.AreEqual(window, PenaltyAppealSchedule.ToWindow(record));
     }
 
     [TestMethod]

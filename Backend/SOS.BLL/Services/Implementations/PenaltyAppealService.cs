@@ -1,3 +1,6 @@
+using SOS.BLL.DTOs.Realtime;
+using SOS.BLL.Services.Interfaces;
+using SOS.Shared.Constants;
 using Microsoft.Extensions.Logging;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.BLL.DTOs.Violations;
@@ -8,7 +11,8 @@ using SOS.DAL.Repositories.Interfaces;
 namespace SOS.BLL.Services.Implementations;
 
 public sealed class PenaltyAppealService(IPenaltyAppealRepository repository, TimeProvider clock,
-    IEmailSender? emails = null, ILogger<PenaltyAppealService>? logger = null)
+    IEmailSender? emails = null, ILogger<PenaltyAppealService>? logger = null,
+    ICredibilitySupportRealtimePublisher? realtime = null)
 {
     public async Task<PenaltyAppealPage> ListAsync(Guid? userId, string? role, string? status,
         string? scope, string? severity, string? search, int page, int pageSize, CancellationToken ct)
@@ -27,8 +31,12 @@ public sealed class PenaltyAppealService(IPenaltyAppealRepository repository, Ti
         Map(await repository.GetAsync(id, userId, role, ct) ?? throw new KeyNotFoundException("Penalty appeal not found."),
             userId.HasValue);
 
-    public async Task<PenaltyAppealDto> SubmitAsync(Guid id, Guid userId, SubmitPenaltyAppealRequest request, CancellationToken ct) =>
-        Map(await repository.SubmitAsync(id, userId, ValidateText(request.Reason, "Reason", 2000), ct), true);
+    public async Task<PenaltyAppealDto> SubmitAsync(Guid id, Guid userId, SubmitPenaltyAppealRequest request, CancellationToken ct)
+    {
+        var (submitted, reviewerRole) = await repository.SubmitAsync(id, userId, ValidateText(request.Reason, "Reason", 2000), ct);
+        await PublishAsync(submitted, "created", reviewerRole, ct);
+        return Map(submitted, true);
+    }
 
     public async Task<PenaltyAppealDto> ReviewAsync(Guid id, Guid staffId, string role,
         ReviewPenaltyAppealRequest request, CancellationToken ct)
@@ -37,6 +45,7 @@ public sealed class PenaltyAppealService(IPenaltyAppealRepository repository, Ti
             throw new RequestValidationException("Decision must be accepted or rejected.");
         var reviewed = await repository.ReviewAsync(id, staffId, role, request.Decision,
             ValidateText(request.ReviewNote, "Review note", 1000), ct);
+        await PublishAsync(reviewed, "reviewed", role, ct);
         if (request.Decision == "rejected" && reviewed.AccountSuspensionFrom is { } start && emails is not null)
         {
             var until = reviewed.AppliedPermanentSuspension ? (DateTime?)null : start.AddMinutes(reviewed.AppliedSuspensionMinutes);
@@ -52,6 +61,13 @@ public sealed class PenaltyAppealService(IPenaltyAppealRepository repository, Ti
         return Map(reviewed, false);
     }
 
+    private Task PublishAsync(ViolationRecord item, string operation, string role, CancellationToken ct) =>
+        realtime is null ? Task.CompletedTask : RealtimePublishHelper.TryPublishAsync(
+            () => realtime.PublishRestoreRequestChangedAsync(new RestoreRequestChangedDto(
+                Guid.NewGuid(), item.UserId, item.Appeal!.RestoreRequestId, "penalty_appeal",
+                operation, item.Appeal.Status, clock.GetUtcNow().UtcDateTime, role), ct),
+            logger, CredibilityRealtimeConstants.RestoreRequestChangedEvent, item.ViolationRecordId, ct);
+
     private static string ValidateText(string? value, string label, int maximum)
     {
         var text = value?.Trim() ?? "";
@@ -65,7 +81,7 @@ public sealed class PenaltyAppealService(IPenaltyAppealRepository repository, Ti
         var deadline = item.AppealDeadline!.Value;
         var now = clock.GetUtcNow().UtcDateTime;
         var start = item.AccountSuspensionFrom;
-        var hasAccountSuspension = start.HasValue;
+        var hasAccountSuspension = item.AppliedPermanentSuspension || item.AppliedSuspensionMinutes > 0;
         var status = item.AppealDecision ?? (item.AppealSubmittedAt.HasValue ? "pending" : now >= deadline ? "expired" : "available");
         return new(item.ViolationRecordId, owner ? null : item.SourceReportId, item.User.FullName, item.Behavior.BehaviorName,
             item.Behavior.Description, item.Behavior.Severity, item.AppliedCredibilityDeduction,
@@ -73,6 +89,6 @@ public sealed class PenaltyAppealService(IPenaltyAppealRepository repository, Ti
             item.CreatedAt, deadline, owner && status == "available", status, start,
             item.AppliedPermanentSuspension ? null : start?.AddMinutes(item.AppliedSuspensionMinutes),
             item.AppliedPermanentSuspension, item.SupporterSuspensionUntil, item.AppealSubmittedAt.HasValue ? item.AppealReason : null, item.AppealSubmittedAt, item.AppealReviewNote,
-            item.AppealReviewedAt);
+            item.AppealReviewedAt, item.Appeal?.RestoreRequestId);
     }
 }

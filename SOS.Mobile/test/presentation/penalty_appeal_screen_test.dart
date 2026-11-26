@@ -5,33 +5,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('submitting an account penalty appeal shows the pending hold', (
-    tester,
-  ) async {
-    final repository = _Appeals();
-    await tester.pumpWidget(
-      MaterialApp(home: PenaltyAppealScreen(repository: repository)),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Harassment'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'submitting an account penalty appeal shows the scheduled suspension',
+    (tester) async {
+      final repository = _Appeals();
+      await tester.pumpWidget(
+        MaterialApp(home: PenaltyAppealScreen(repository: repository)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Harassment'));
+      await tester.pumpAndSettle();
 
-    final field = find.byType(TextFormField);
-    final submit = find.text('Submit appeal');
-    await tester.ensureVisible(field);
-    await tester.enterText(field, 'Please review the penalty again.');
-    await tester.ensureVisible(submit);
-    await tester.tap(submit);
-    await tester.pumpAndSettle();
+      final field = find.byType(TextFormField);
+      final submit = find.text('Submit appeal');
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'Please review the penalty again.');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
 
-    expect(repository.submittedReason, 'Please review the penalty again.');
-    expect(find.text('Appeal status: pending'), findsOneWidget);
-    expect(
-      find.text('This account suspension is on hold during review.'),
-      findsOneWidget,
-    );
-    expect(submit, findsNothing);
-  });
+      expect(repository.submittedReason, 'Please review the penalty again.');
+      expect(find.text('Appeal status: pending'), findsOneWidget);
+      expect(
+        find.text(
+          'The suspension takes effect on its start date if the appeal is still pending.',
+        ),
+        findsOneWidget,
+      );
+      expect(submit, findsNothing);
+    },
+  );
 }
 
 class _Appeals implements PenaltyAppealRepository {

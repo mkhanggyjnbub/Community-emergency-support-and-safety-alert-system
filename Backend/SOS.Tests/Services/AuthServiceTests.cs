@@ -427,6 +427,55 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [DataRow(false, -1, true)]
+    [DataRow(false, 0, false)]
+    [DataRow(false, 1439, false)]
+    [DataRow(false, 1440, true)]
+    [DataRow(true, -1, true)]
+    [DataRow(true, 0, false)]
+    [DataRow(true, 1439, false)]
+    [DataRow(true, 1440, true)]
+    public async Task UserLogin_EnforcesScheduledSuspensionAtBothBoundaries(
+        bool useGoogle, int minutesFromStart, bool allowed)
+    {
+        var user = EnabledUser();
+        user.GoogleSub = "google-sub";
+        user.SuspendedFrom = Now.UtcDateTime;
+        user.SuspendedUntil = Now.UtcDateTime.AddDays(1);
+        var clock = new TestTimeProvider(Now.AddMinutes(minutesFromStart));
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true),
+            new AccessTokenProviderStub("jwt", clock.GetUtcNow().AddMinutes(15)),
+            timeProvider: clock,
+            devices: devices,
+            google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", true, true)));
+
+        async Task SignInAsync()
+        {
+            var result = useGoogle
+                ? await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" })
+                : await service.LoginAsync(new()
+                {
+                    Username = user.Email,
+                    Password = "correct-password",
+                    LoginType = AuthConstants.UserLoginType
+                });
+            Assert.AreEqual(user.AppUserId, result.UserId);
+        }
+
+        if (allowed)
+            await SignInAsync();
+        else
+            await Assert.ThrowsExactlyAsync<AccountDisabledException>(SignInAsync);
+
+        Assert.HasCount(allowed ? 1 : 0, devices.Devices);
+    }
+
+    [TestMethod]
     public async Task LoginAsync_WithMissingPassword_ThrowsValidationBeforeLookup()
     {
         var service = CreateService(

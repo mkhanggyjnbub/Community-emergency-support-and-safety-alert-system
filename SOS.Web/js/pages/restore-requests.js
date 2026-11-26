@@ -1,3 +1,4 @@
+import { penaltyAppealService } from "../services/penaltyAppealService.js";
 import { credibilityService } from '../services/credibilityService.js';
 import { supporterPerformanceService } from '../services/supporterPerformanceService.js';
 import { reportService } from '../services/reportService.js';
@@ -62,6 +63,15 @@ export async function mountRestoreRequests() {
   const support = type => type === 'support';
   const deduction = (item, type) => support(type) ? item.deductedPoints : Math.min(Math.abs(item.pointDelta), 2147483647);
   const reason = (item, type) => support(type) ? item.deductionReason : item.historyReason;
+  const deductionLabel = (item, type) => {
+    const points = deduction(item, type);
+    if (!item.penaltyAppealId) return `-${points} points`;
+    const effects = [];
+    if (points) effects.push(`-${points} credibility`);
+    if (item.deductedSupportPoints) effects.push(`-${item.deductedSupportPoints} Support Points`);
+    if (item.hasAccountSuspension) effects.push('Account suspension');
+    return effects.join(' · ') || 'Penalty appeal';
+  };
   const requestDetail = (id, type) => support(type)
     ? supporterPerformanceService.getRestoreRequestById(id)
     : credibilityService.getRestoreRequestById(id);
@@ -112,7 +122,7 @@ export async function mountRestoreRequests() {
 
       for (const item of result.items) {
         if (owner) {
-          row(body, [`-${deduction(item, type)}`, reason(item, type), item.requestContent,
+          row(body, [deductionLabel(item, type), reason(item, type), item.requestContent,
             item.status, date(item.createdAt)], item.status === 'pending' ? 'Review' : 'View',
           () => openRequest(item.restoreRequestId, type));
         } else {
@@ -125,24 +135,30 @@ export async function mountRestoreRequests() {
   }
 
   function updateDecision() {
+    const appeal = selected?.item.penaltyAppealId;
     const approved = decision.value === 'approved';
-    get('restoredPointsGroup').hidden = !approved;
-    points.required = approved && selected?.item.status === 'pending';
+    get('reviewAppealImpact').hidden = !appeal || selected.item.status !== 'pending';
+    get('reviewAppealImpact').textContent = approved
+      ? 'Approval restores eligible deductions and reverses this penalty.'
+      : selected?.item.hasAccountSuspension ? 'Rejection starts a scheduled suspension immediately or keeps the existing dates if it already started.' : 'Rejection keeps the original penalty in effect.';
+    get('restoredPointsGroup').hidden = !approved || !!appeal;
+    points.required = approved && !appeal && selected?.item.status === 'pending';
   }
 
   function showReview(item, type) {
     selected = { item, type };
     const pending = item.status === 'pending';
     const maximum = deduction(item, type);
-    get('reviewRestoreTitle').textContent = `${pending ? 'Review' : 'View'} ${support(type) ? 'Support Point' : 'credibility'} restore request`;
-    get('reviewDeduction').textContent = `-${maximum} points`;
+    const requestLabel = item.penaltyAppealId ? 'penalty appeal' : `${support(type) ? 'Support Point' : 'credibility'} restore request`;
+    get('reviewRestoreTitle').textContent = `${pending ? 'Review' : 'View'} ${requestLabel}`;
+    get('reviewDeduction').textContent = deductionLabel(item, type);
     get('reviewOriginalReason').textContent = reason(item, type);
     get('reviewRequestReason').textContent = item.requestContent;
     decision.value = pending ? 'approved' : item.status;
     decision.disabled = !pending;
     points.max = String(maximum);
     points.value = pending ? String(maximum) : (item.restoredPoints ?? '');
-    points.disabled = !pending;
+    points.disabled = !pending || !!item.penaltyAppealId;
     get('reviewPointsHint').textContent = `Originally deducted: ${maximum} points.`;
     note.value = pending ? '' : (item.reviewNote || 'No review note.');
     note.disabled = !pending;
@@ -200,7 +216,7 @@ export async function mountRestoreRequests() {
     const { item, type } = selected;
     const payload = {
       decision: decision.value,
-      restoredPoints: decision.value === 'approved' ? Number(points.value) : null,
+      restoredPoints: decision.value === 'approved' && !item.penaltyAppealId ? Number(points.value) : null,
       reviewNote: note.value.trim(),
     };
     try {
@@ -260,7 +276,19 @@ export async function mountRestoreRequests() {
   get('restoreFilters').hidden = accounts.hidden = get('restorePagination').hidden = false;
   const linkedId = parameters.get('request');
   const linkedUser = parameters.get('user');
-  if (linkedId) {
+  const linkedAppeal = parameters.get('appeal');
+  if (linkedAppeal) {
+    try {
+      const appeal = await penaltyAppealService.detail(linkedAppeal);
+      if (disposed) return;
+      if (!appeal.restoreRequestId) throw new Error('Restore request not found.');
+      await openRequest(appeal.restoreRequestId, 'credibility', true);
+    } catch (error) {
+      if (disposed) return;
+      await load();
+      if (!disposed) message.textContent = error.message;
+    }
+  } else if (linkedId) {
     void openRequest(linkedId, parameters.get('type') === 'support' ? 'support' : 'credibility', true);
   } else if (linkedUser) {
     try {
