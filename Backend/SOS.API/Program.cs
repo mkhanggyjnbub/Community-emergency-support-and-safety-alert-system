@@ -100,7 +100,7 @@ app.UseRateLimiter();
 app.MapControllers();
 
 app.MapHub<SOS.API.Hubs.SafetyAlertHub>(
-    "/hubs/safety-alerts"
+    "/hubs/safety-alerts", options => options.CloseOnAuthenticationExpiration = true
 );
 
 app.Run();

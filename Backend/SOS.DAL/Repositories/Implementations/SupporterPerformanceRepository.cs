@@ -92,6 +92,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
             .Where(history => history.SupporterUserId == userId);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.Include(history => history.PointRestoreRequests)
+            .Include(history => history.ViolationRecord)
             .OrderByDescending(history => history.CreatedAt)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)

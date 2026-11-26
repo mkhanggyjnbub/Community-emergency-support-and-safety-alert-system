@@ -138,6 +138,35 @@ internal static class SupporterLifecyclePersistence
         foreach (var session in sessions) session.RevokedAt = effectiveAt;
     }
 
+    internal static async Task ReverseAppealedPenaltyAsync(SosDbContext db, AppUser user,
+        SupporterPerformance performance, Guid violationId, string reason, string key,
+        DateTime now, Guid staffId, CancellationToken ct)
+    {
+        if (performance.CurrentSupportPoints < 30) return;
+        var events = SupporterLifecycleJson.ReadEvents(performance.LifecycleData);
+        var pending = user.SupporterStatus == "demotion_pending";
+        var source = pending
+            ? events.FirstOrDefault(item => item.EventType == "demotion_pending")?.ViolationRecordId
+            : SupporterLifecycleJson.LatestUnreinstatedDemotion(performance.LifecycleData)?.ViolationRecordId;
+        if (source != violationId) return;
+        if (!pending && (user.UserType != "Customer" || user.SupporterStatus != "demoted")) return;
+
+        var status = performance.CurrentSupportPoints >= 50 ? "active" : "probation";
+        AppendTransition(performance, user, pending ? "pending_demotion_cancelled" : "demotion_reversed",
+            "Supporter", status, "PENALTY_APPEAL_ACCEPTED", reason, key, now,
+            null, violationId, null, staffId);
+        user.UserType = "Supporter";
+        user.SupporterStatus = status;
+        user.IsAvailableForSupport = false;
+        performance.UpdatedAt = now;
+        if (!pending)
+        {
+            var sessions = await db.LoginDevices.Where(item => item.AppUserId == user.AppUserId && item.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var session in sessions) session.RevokedAt = now;
+        }
+    }
+
     internal static async Task FinalizePendingDemotionAsync(
         SosDbContext db,
         AppUser user,

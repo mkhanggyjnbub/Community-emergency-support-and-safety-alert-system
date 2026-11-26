@@ -38,6 +38,7 @@ class SupportPointHistoryModel {
     required this.reason,
     required this.createdAt,
     this.restoreRequestStatus,
+    this.penaltyAppealId,
   });
 
   final String id;
@@ -46,6 +47,7 @@ class SupportPointHistoryModel {
   final String reason;
   final DateTime createdAt;
   final String? restoreRequestStatus;
+  final String? penaltyAppealId;
 
   factory SupportPointHistoryModel.fromJson(Map<String, dynamic> json) =>
       SupportPointHistoryModel(
@@ -56,6 +58,7 @@ class SupportPointHistoryModel {
         createdAt:
             DateTime.tryParse(json['createdAt'] as String? ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
+        penaltyAppealId: json['penaltyAppealId'] as String?,
         restoreRequestStatus: json['restoreRequestStatus'] as String?,
       );
 }

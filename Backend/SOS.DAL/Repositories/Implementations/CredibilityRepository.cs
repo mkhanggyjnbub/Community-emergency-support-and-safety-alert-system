@@ -81,6 +81,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
 
         var items = await query
             .Include(h => h.PointRestoreRequests)
+            .Include(h => h.ViolationRecord)
             .OrderByDescending(h => h.CreatedAt)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)

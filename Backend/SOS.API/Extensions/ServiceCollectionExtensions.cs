@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using System.Security.Claims;
@@ -28,7 +29,7 @@ public static class ServiceCollectionExtensions
             .AddOData(options =>
                 options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
             );
-        services.AddSignalR();
+        services.AddSignalR(options => options.AddFilter<SOS.API.Hubs.SafetyAlertSessionFilter>());
         services.AddSingleton<IAccountRealtimePublisher, AccountRealtimePublisher>();
         services.AddSingleton<IReportRealtimePublisher, ReportRealtimePublisher>();
         services.AddScoped<ReportChangeBuffer>();

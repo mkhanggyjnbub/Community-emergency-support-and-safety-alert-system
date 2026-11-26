@@ -6,6 +6,8 @@ namespace SOS.DAL.Repositories.Implementations;
 
 internal static class PenaltyApplication
 {
+    internal static readonly TimeSpan AppealPeriod = TimeSpan.FromDays(7);
+
     private static readonly HashSet<string> HardDemotionBehaviorCodes = new(StringComparer.OrdinalIgnoreCase)
     {
         "SUPPORTER_MONEY_EXTORTION",
@@ -21,7 +23,14 @@ internal static class PenaltyApplication
         // Share the row lock across report and direct enforcement paths.
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM app_user WHERE app_user_id = {user.AppUserId} FOR UPDATE", cancellationToken);
         await db.Entry(user).ReloadAsync(cancellationToken);
-        ViolationEnforcementRepository.ValidateTargetActor(penalty.Behavior, user);
+        try
+        {
+            ViolationEnforcementRepository.ValidateTargetActor(penalty.Behavior, user);
+        }
+        catch (InvalidOperationException exception) when (sourceReportId.HasValue)
+        {
+            throw new ArgumentException(exception.Message, exception);
+        }
         var userId = user.AppUserId;
         var penaltyId = penalty.PenaltyId;
 
@@ -61,6 +70,8 @@ internal static class PenaltyApplication
             AppliedPermanentSuspension = penalty.IsPermanentSuspension,
             Reason = reason,
             CreatedAt = now,
+            AppealDeadline = now + AppealPeriod,
+            AccountSuspensionFrom = penalty.IsPermanentSuspension || penalty.SuspensionMinutes > 0 ? now + AppealPeriod : null,
             ResolvedAt = now
         };
         await db.ViolationRecords.AddAsync(record, cancellationToken);
@@ -102,10 +113,22 @@ internal static class PenaltyApplication
                 CreatedAt = now
             };
             await db.SupportPointHistories.AddAsync(supportHistory, cancellationToken);
-            await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
-                db, user, supporterPerformance, reason, idempotencyKey, now,
-                supportHistory.SupportPointHistoryId, record.ViolationRecordId,
-                handledByStaffId, cancellationToken);
+            // Timed Supporter suspension uses the existing low-balance rule and leaves active missions intact.
+            if (!HardDemotionBehaviorCodes.Contains(penalty.Behavior.BehaviorCode))
+            {
+                var previousEnd = user.SupporterSuspendedUntil;
+                SupporterPointSuspension.ApplyAfterDeduction(user, supporterPerformance.CurrentSupportPoints, now);
+                if (user.SupporterSuspendedUntil != previousEnd)
+                {
+                    record.SupporterSuspensionUntil = user.SupporterSuspendedUntil;
+                    await NotifyDispatcherOfSuspendedSupporterAsync(db, user, record, now, cancellationToken);
+                }
+            }
+            if (record.SupporterSuspensionUntil is null && !(user.SupporterSuspendedUntil > now))
+                await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
+                    db, user, supporterPerformance, reason, idempotencyKey, now,
+                    supportHistory.SupportPointHistoryId, record.ViolationRecordId,
+                    handledByStaffId, cancellationToken);
         }
 
         if (string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) &&
@@ -124,47 +147,42 @@ internal static class PenaltyApplication
 
         user.UpdatedAt = now;
 
-        ApplySuspension(user, penalty, now);
-
-        if (penalty.IsPermanentSuspension || penalty.SuspensionMinutes > 0)
-        {
-            var activeDevices = await db.LoginDevices
-                .Where(item => item.AppUserId == userId && item.RevokedAt == null)
-                .ToListAsync(cancellationToken);
-            foreach (var device in activeDevices)
-            {
-                device.RevokedAt = now;
-            }
-        }
-
+        if (record.AccountSuspensionFrom is not null)
+            await PenaltyAppealSchedule.RefreshAsync(db, user, now, cancellationToken);
 
         return record;
     }
+    private static async Task NotifyDispatcherOfSuspendedSupporterAsync(SosDbContext db, AppUser user,
+        ViolationRecord violation, DateTime now, CancellationToken ct)
+    {
+        var hasOngoingRescue = await db.RescueRequests.AnyAsync(item => item.SupporterUserId == user.AppUserId &&
+            (item.Status == "accepted" || item.Status == "en_route" || item.Status == "arrived" ||
+             item.Status == "pending_review"), ct);
+        if (!hasOngoingRescue) return;
+
+        var dispatchers = await db.Staff.Where(staff => staff.Position == "Dispatcher" && staff.Status == "active")
+            .Select(staff => staff.StaffId).ToListAsync(ct);
+        if (dispatchers.Count == 0) return;
+        var id = Guid.NewGuid();
+        db.Notifications.Add(new Notification
+        {
+            NotificationId = id, NotificationType = "supporter_suspension_handover",
+            Title = "Active rescue needs dispatcher review",
+            Content = "A Supporter with an ongoing rescue has been suspended from taking new requests. Review the assignment and arrange support if needed.",
+            CreatedAt = now, SentAt = now, LifecycleStatus = "sent",
+            TargetType = "violation_record", TargetId = violation.ViolationRecordId,
+            NotificationRecipients = dispatchers.Select(staffId => new NotificationRecipient
+            {
+                RecipientId = Guid.NewGuid(), StaffId = staffId, DeliveryStatus = "pending"
+            }).ToList()
+        });
+    }
+
     internal static int CalculateAppliedSupportPointDeduction(
         AppUser user, Penalty penalty, int currentSupportPoints)
     {
         if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase)) return 0;
         return ViolationEnforcementRepository.CalculateAppliedDeduction(
             penalty.SupportPointDeduction, currentSupportPoints);
-    }
-
-    internal static void ApplySuspension(AppUser user, Penalty penalty, DateTime now)
-    {
-        if (penalty.IsPermanentSuspension)
-        {
-            user.Status = "suspended";
-            user.SuspensionIsPermanent = true;
-            user.SuspendedUntil = null;
-        }
-        else if (penalty.SuspensionMinutes > 0 && !user.SuspensionIsPermanent)
-        {
-            var newSuspensionEnd = now.AddMinutes(penalty.SuspensionMinutes);
-            user.Status = "suspended";
-            // A temporary penalty must never downgrade an existing permanent suspension.
-            user.SuspendedUntil = user.SuspendedUntil is { } currentEnd && currentEnd > newSuspensionEnd
-                ? currentEnd
-                : newSuspensionEnd;
-        }
-
     }
 }

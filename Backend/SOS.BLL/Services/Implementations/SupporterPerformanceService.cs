@@ -215,6 +215,9 @@ public sealed class SupporterPerformanceService(
             ?? throw new KeyNotFoundException("The support point history entry was not found.");
         if (history.SupporterUserId != supporterId)
             throw new UnauthorizedAccessException("You can only request restoration for your own support point history.");
+        if (history.ViolationRecord?.AppealDeadline is not null)
+            throw new InvalidOperationException("Use Penalty Appeals to dispute this decision.");
+
         if (history.PointDelta >= 0)
             throw new InvalidOperationException("Only a support point deduction can be restored.");
         if (history.PointRestoreRequests.Any(item =>
@@ -488,7 +491,8 @@ public sealed class SupporterPerformanceService(
         history.RescueRequestId,
         history.ViolationRecordId,
         history.SourceRestoreRequestId,
-        history.PerformedByStaffId);
+        history.PerformedByStaffId,
+        history.PointDelta < 0 && history.ViolationRecord?.AppealDeadline is not null ? history.ViolationRecordId : null);
 
     private async Task TryNotifyAsync(
         Func<Task> notification,

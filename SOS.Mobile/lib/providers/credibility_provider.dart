@@ -34,6 +34,10 @@ class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   final CredibilityRepository _repository;
+  PenaltyAppealRepository? get penaltyAppeals =>
+      _repository is PenaltyAppealRepository
+      ? _repository as PenaltyAppealRepository
+      : null;
   final List<RealtimeSubscription> _realtimeSubscriptions = [];
   int _currentRequestId = 0;
   int _historyRequestId = 0;

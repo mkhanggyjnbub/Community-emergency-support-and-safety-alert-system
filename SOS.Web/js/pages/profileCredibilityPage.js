@@ -32,6 +32,7 @@ function showMessage(body, columns, message) {
 }
 
 export function restoreStatus(item) {
+  if (item.penaltyAppealId) return { status: "appeal", label: "Use Penalty Appeals on mobile", blocksRequest: true };
   const status = (item.restoreRequestStatus || "").toLowerCase();
   if (status === "pending") return { status, label: "Pending review", blocksRequest: true };
   if (status === "approved") {

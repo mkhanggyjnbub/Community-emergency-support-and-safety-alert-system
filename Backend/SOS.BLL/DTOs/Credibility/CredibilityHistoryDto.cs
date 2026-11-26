@@ -12,5 +12,6 @@ public sealed record CredibilityHistoryDto(
     int? RestoredPoints = null,
     string? RestoreReviewNote = null,
     DateTime? RestoreRequestedAt = null,
-    DateTime? RestoreReviewedAt = null
+    DateTime? RestoreReviewedAt = null,
+    Guid? PenaltyAppealId = null
 );

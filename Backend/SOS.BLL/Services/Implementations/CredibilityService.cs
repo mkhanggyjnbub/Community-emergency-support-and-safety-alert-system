@@ -290,6 +290,9 @@ public sealed class CredibilityService : ICredibilityService
             throw new UnauthorizedAccessException("You can only request restoration for your own credibility history.");
         }
 
+        if (history.ViolationRecord?.AppealDeadline is not null)
+            throw new InvalidOperationException("Use Penalty Appeals to dispute this decision.");
+
         if (history.PointDelta >= 0)
         {
             throw new ArgumentException("Only a credibility deduction can be restored.", nameof(request));
@@ -674,7 +677,8 @@ public sealed class CredibilityService : ICredibilityService
             RestoredPoints: latestRestoreRequest?.RestoredPoints,
             RestoreReviewNote: latestRestoreRequest?.ReviewNote,
             RestoreRequestedAt: latestRestoreRequest?.CreatedAt,
-            RestoreReviewedAt: latestRestoreRequest?.ReviewedAt);
+            RestoreReviewedAt: latestRestoreRequest?.ReviewedAt,
+            PenaltyAppealId: history.PointDelta < 0 && history.ViolationRecord?.AppealDeadline is not null ? history.ViolationRecordId : null);
     }
 
     private async Task TryNotifyAsync(

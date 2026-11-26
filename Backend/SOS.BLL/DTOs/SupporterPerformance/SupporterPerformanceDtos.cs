@@ -33,7 +33,8 @@ public sealed record SupportPointHistoryItemDto(
     Guid? RescueRequestId,
     Guid? ViolationRecordId,
     Guid? SourceRestoreRequestId,
-    Guid? PerformedByStaffId);
+    Guid? PerformedByStaffId,
+    Guid? PenaltyAppealId = null);
 
 public sealed record SupportPointHistoryListDto(
     Guid UserId,

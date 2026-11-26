@@ -30,6 +30,22 @@ public sealed partial class ReportRepository
                     root.TryGetProperty("suspendedUntil", out var until) && until.ValueKind == JsonValueKind.String && until.TryGetDateTime(out var end) ? end : null);
             }
         }
+        if (penalty?.ViolationRecordId is { } id)
+        {
+            var decision = await _dbContext.ViolationRecords.AsNoTracking()
+                .SingleOrDefaultAsync(record => record.ViolationRecordId == id, cancellationToken);
+            if (decision?.AppealDeadline is not null)
+            {
+                var start = decision.AccountSuspensionFrom;
+                penalty = penalty with
+                {
+                    SuspendedFrom = start,
+                    SuspendedUntil = decision.AppliedPermanentSuspension ? null : start?.AddMinutes(decision.AppliedSuspensionMinutes),
+                    AppealDeadline = decision.AppealDeadline,
+                    AppealStatus = decision.AppealDecision ?? (decision.AppealSubmittedAt.HasValue ? "pending" : null)
+                };
+            }
+        }
         return new(subject.AccountType == "user", behavior, penalty);
     }
 
@@ -129,13 +145,19 @@ public sealed partial class ReportRepository
                 var consequences = new List<string>();
                 if (penalty.CredibilityDeduction > 0) consequences.Add($"{deduction} credibility points deducted; balance: {user.CredibilityScore}");
                 if (penalty.SupportPointDeduction > 0) consequences.Add($"{violation.AppliedSupportPointDeduction} Supporter points deducted; balance: {supportBalance}");
-                var banned = penalty.SuspensionMinutes > 0 || penalty.IsPermanentSuspension;
-                if (banned) consequences.Add(user.SuspensionIsPermanent ? "account permanently suspended" : $"account suspended until {user.SuspendedUntil:O}");
+                var starts = violation.AccountSuspensionFrom;
+                var ends = starts?.AddMinutes(violation.AppliedSuspensionMinutes);
+                if (violation.AppliedPermanentSuspension) ends = null;
+                if (starts.HasValue) consequences.Add($"account suspension scheduled from {starts:O}" +
+                    (ends.HasValue ? $" through {ends:O}" : " (permanent)"));
+                if (violation.SupporterSuspensionUntil is { } supporterEnd)
+                    consequences.Add($"Supporter privileges suspended until {supporterEnd:O}");
+                consequences.Add($"appeal before {violation.AppealDeadline:O}");
                 var sender = reviewerStaffId.HasValue
                     ? await _dbContext.Staff.SingleAsync(s => s.StaffId == reviewerStaffId.Value, cancellationToken) : null;
                 var notice = new Notification {
                     NotificationId = Guid.CreateVersion7(), CreatedByStaffId = reviewerStaffId, CreatedByStaff = sender,
-                    NotificationType = "report_penalty", Title = "Community standards violation",
+                    NotificationType = "penalty_decision_issued", Title = "Community standards violation",
                     Content = $"A reviewed report confirmed a violation: {behavior.BehaviorName}. Consequences: {string.Join("; ", consequences)}. Reason: {reviewNote}",
                     CreatedAt = reviewedAt, SentAt = reviewedAt, TargetType = "violation_record", TargetId = violation.ViolationRecordId,
                     NotificationRecipients = [new NotificationRecipient {
@@ -145,10 +167,11 @@ public sealed partial class ReportRepository
                 _dbContext.Notifications.Add(notice);
                 applied = new(violation.ViolationRecordId, deduction, user.CredibilityScore, false,
                     SupportDeductedPoints: violation.AppliedSupportPointDeduction, SupportBalanceAfter: supportBalance,
-                    SuspensionMinutes: penalty.SuspensionMinutes, PermanentSuspension: user.SuspensionIsPermanent,
-                    SuspendedUntil: user.SuspendedUntil,
-                    BanEmail: banned ? new(user.Email, behavior.BehaviorName, reviewNote, reportId, reviewedAt, user.SuspendedUntil, user.SuspensionIsPermanent) : null,
-                    Notice: notice);
+                    SuspensionMinutes: penalty.SuspensionMinutes, PermanentSuspension: violation.AppliedPermanentSuspension,
+                    SuspendedUntil: ends,
+                    BanEmail: starts.HasValue ? new(user.Email, behavior.BehaviorName, reviewNote, reportId,
+                        starts.Value, ends, violation.AppliedPermanentSuspension, Scheduled: true) : null,
+                    Notice: notice, SuspendedFrom: starts, AppealDeadline: violation.AppealDeadline);
             }
         }
         return applied;

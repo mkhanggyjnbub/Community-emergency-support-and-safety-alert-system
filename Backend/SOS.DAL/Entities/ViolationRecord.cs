@@ -33,6 +33,24 @@ public partial class ViolationRecord
 
     public DateTime? ResolvedAt { get; set; }
 
+    public DateTime? SupporterSuspensionUntil { get; set; }
+
+    public DateTime? AppealDeadline { get; set; }
+
+    public DateTime? AccountSuspensionFrom { get; set; }
+
+    public string? AppealReason { get; set; }
+
+    public DateTime? AppealSubmittedAt { get; set; }
+
+    public string? AppealDecision { get; set; }
+
+    public string? AppealReviewNote { get; set; }
+
+    public DateTime? AppealReviewedAt { get; set; }
+
+    public Guid? AppealReviewedByStaffId { get; set; }
+
     public virtual ViolationBehavior Behavior { get; set; } = null!;
 
     public virtual ICollection<CredibilityHistory> CredibilityHistories { get; set; } = new List<CredibilityHistory>();

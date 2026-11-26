@@ -53,6 +53,11 @@ function notificationAction(detail) {
       return { label: "View restore request", href: supportPointUrl({ tab: "restore" }) };
     case "violation_penalty_applied":
       return { label: "View point history", href: credibilityUrl({ tab: "history" }) };
+    case "penalty_appeal_submitted": {
+      const url = new URL("../../pages/credibility/penalty-appeals.html", import.meta.url);
+      if (detail.targetId) url.searchParams.set("appeal", detail.targetId);
+      return { label: "View appeal", href: url.href };
+    }
     case "credibility_restore_requested": {
       const href = restoreReviewUrl(detail, "credibility");
       return href ? { label: "Review request", href } : null;

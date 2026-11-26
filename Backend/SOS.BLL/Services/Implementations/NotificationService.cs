@@ -692,17 +692,23 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         int suspensionMinutes,
         bool permanentSuspension,
         string reason,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateTime? appealDeadline = null, DateTime? supporterSuspendedUntil = null)
     {
         var consequences = new List<string>();
         if (credibilityDeduction > 0)
             consequences.Add($"{credibilityDeduction} credibility point(s) deducted (new score: {credibilityBalance}/100)");
         if (supportPointDeduction > 0)
             consequences.Add($"{supportPointDeduction} Support Point(s) deducted");
-        if (permanentSuspension)
-            consequences.Add("account permanently suspended");
-        else if (suspensionMinutes > 0)
-            consequences.Add($"account suspended for {FormatDuration(suspensionMinutes)}");
+        if (appealDeadline is { } deadline)
+        {
+            if (permanentSuspension) consequences.Add($"permanent account suspension scheduled from {deadline:O}");
+            else if (suspensionMinutes > 0) consequences.Add($"account suspension scheduled from {deadline:O} through {deadline.AddMinutes(suspensionMinutes):O}");
+            if (supporterSuspendedUntil.HasValue) consequences.Add($"Supporter privileges suspended until {supporterSuspendedUntil:O}");
+            consequences.Add($"open Penalty Appeals before {deadline:O} to appeal");
+        }
+        else if (permanentSuspension) consequences.Add("account permanently suspended");
+        else if (suspensionMinutes > 0) consequences.Add($"account suspended for {FormatDuration(suspensionMinutes)}");
         if (consequences.Count == 0)
             consequences.Add("violation recorded with no additional point deduction");
 
@@ -710,7 +716,7 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             recipientUserId,
             handledByStaffId,
             null,
-            NotificationConstants.ViolationPenaltyAppliedType,
+            appealDeadline.HasValue ? "penalty_decision_issued" : NotificationConstants.ViolationPenaltyAppliedType,
             "A violation penalty was applied",
             $"Consequences: {string.Join("; ", consequences)}. " +
             $"Reason: {NormalizeNotificationReason(reason)}",
@@ -1217,7 +1223,9 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         {
             var supporters = await _userRepository.GetUsersAsync(
                 "Supporter", "active", null, null, cancellationToken);
+            var eligibilityAt = UtcNow;
             foreach (var supporter in supporters.Where(supporter =>
+                         !AccountSuspensionState.IsSuspended(supporter, eligibilityAt) &&
                          string.Equals(supporter.SupporterStatus, "active",
                               StringComparison.OrdinalIgnoreCase) &&
                          supporter.IsAvailableForSupport))
