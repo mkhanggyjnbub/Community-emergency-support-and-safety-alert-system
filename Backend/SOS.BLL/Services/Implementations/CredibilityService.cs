@@ -290,7 +290,7 @@ public sealed class CredibilityService : ICredibilityService
             throw new UnauthorizedAccessException("You can only request restoration for your own credibility history.");
         }
 
-        if (history.ViolationRecord?.AppealDeadline is not null)
+        if (history.IdempotencyKey?.StartsWith(ViolationRecord.AppealAnchorPrefix, StringComparison.Ordinal) == true)
             throw new InvalidOperationException("Use Penalty Appeals to dispute this decision.");
 
         if (history.PointDelta >= 0)
@@ -678,7 +678,7 @@ public sealed class CredibilityService : ICredibilityService
             RestoreReviewNote: latestRestoreRequest?.ReviewNote,
             RestoreRequestedAt: latestRestoreRequest?.CreatedAt,
             RestoreReviewedAt: latestRestoreRequest?.ReviewedAt,
-            PenaltyAppealId: history.PointDelta < 0 && history.ViolationRecord?.AppealDeadline is not null ? history.ViolationRecordId : null);
+            PenaltyAppealId: history.PointDelta < 0 && history.IdempotencyKey?.StartsWith(ViolationRecord.AppealAnchorPrefix, StringComparison.Ordinal) == true ? history.ViolationRecordId : null);
     }
 
     private async Task TryNotifyAsync(

@@ -2024,15 +2024,10 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.Reason).HasColumnName("reason");
             entity.Property(e => e.ResolvedAt).HasColumnName("resolved_at");
             entity.Property(e => e.SourceReportId).HasColumnName("source_report_id");
-            entity.Property(e => e.SupporterSuspensionUntil).HasColumnName("supporter_suspension_until");
-            entity.Property(e => e.AppealDeadline).HasColumnName("appeal_deadline");
-            entity.Property(e => e.AccountSuspensionFrom).HasColumnName("account_suspension_from");
-            entity.Property(e => e.AppealReason).HasColumnName("appeal_reason");
-            entity.Property(e => e.AppealSubmittedAt).HasColumnName("appeal_submitted_at");
-            entity.Property(e => e.AppealDecision).HasColumnName("appeal_decision");
-            entity.Property(e => e.AppealReviewNote).HasColumnName("appeal_review_note");
-            entity.Property(e => e.AppealReviewedAt).HasColumnName("appeal_reviewed_at");
-            entity.Property(e => e.AppealReviewedByStaffId).HasColumnName("appeal_reviewed_by_staff_id");
+            entity.Ignore(e => e.AppealAnchor);
+            entity.Ignore(e => e.Appeal);
+            entity.Ignore(e => e.AppealDeadline);
+            entity.Ignore(e => e.AccountSuspensionFrom);
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
                 .HasDefaultValueSql("'valid'::character varying")

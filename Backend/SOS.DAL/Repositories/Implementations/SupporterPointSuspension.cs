@@ -5,7 +5,7 @@ namespace SOS.DAL.Repositories.Implementations;
 internal static class SupporterPointSuspension
 {
     internal const int MinimumBalance = 30;
-    internal const int DurationDays = 7;
+    internal const int DurationDays = ViolationRecord.SupporterSuspensionDays;
 
     internal static void ApplyAfterDeduction(AppUser user, int balance, DateTime now)
     {

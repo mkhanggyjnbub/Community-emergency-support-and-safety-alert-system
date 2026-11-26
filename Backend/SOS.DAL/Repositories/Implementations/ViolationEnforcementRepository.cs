@@ -46,7 +46,9 @@ public sealed class ViolationEnforcementRepository : IViolationEnforcementReposi
                 $"SELECT pg_advisory_xact_lock(hashtextextended({userId.ToString()}, 0))",
                 cancellationToken);
             if (await _dbContext.CredibilityHistories.AnyAsync(
-                    item => item.IdempotencyKey == idempotencyKey,
+                    item => item.IdempotencyKey == idempotencyKey ||
+                    item.IdempotencyKey == ViolationRecord.AppealAnchorPrefix + idempotencyKey ||
+                    item.IdempotencyKey == ViolationRecord.SupporterAppealAnchorPrefix + idempotencyKey,
                     cancellationToken))
             {
                 throw new InvalidOperationException("This violation has already been applied.");

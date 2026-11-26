@@ -72,7 +72,7 @@ public sealed class PenaltyAppealService(IPenaltyAppealRepository repository, Ti
             item.AppliedSupportPointDeduction, item.AppliedSuspensionMinutes, hasAccountSuspension ? "account" : item.SupporterSuspensionUntil.HasValue ? "supporter" : "points",
             item.CreatedAt, deadline, owner && status == "available", status, start,
             item.AppliedPermanentSuspension ? null : start?.AddMinutes(item.AppliedSuspensionMinutes),
-            item.AppliedPermanentSuspension, item.SupporterSuspensionUntil, item.AppealReason, item.AppealSubmittedAt, item.AppealReviewNote,
+            item.AppliedPermanentSuspension, item.SupporterSuspensionUntil, item.AppealSubmittedAt.HasValue ? item.AppealReason : null, item.AppealSubmittedAt, item.AppealReviewNote,
             item.AppealReviewedAt);
     }
 }
