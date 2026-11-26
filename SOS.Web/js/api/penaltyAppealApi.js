@@ -1,6 +1,12 @@
 import { apiClient } from './apiClient.js';
 
 export const penaltyAppealApi = {
+  mineDetail(id) {
+    return apiClient.get(`/penalty-appeals/mine/${encodeURIComponent(id)}`);
+  },
+  submitMine(id, reason) {
+    return apiClient.post(`/penalty-appeals/mine/${encodeURIComponent(id)}`, { reason });
+  },
   list(filters) {
     return apiClient.get(`/penalty-appeals/staff?${new URLSearchParams(filters)}`);
   },

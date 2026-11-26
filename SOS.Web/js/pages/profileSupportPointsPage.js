@@ -1,3 +1,4 @@
+import { mountPenaltyAppealDialog } from "../components/penaltyAppealDialog.js";
 import { credibilityService } from "../services/credibilityService.js";
 import { penaltyService } from "../services/penaltyService.js";
 import { supporterPerformanceService } from "../services/supporterPerformanceService.js";
@@ -21,7 +22,7 @@ function showMessage(body, columns, message) {
 }
 
 function restoreState(item) {
-  if (item.penaltyAppealId) return { status: "appeal", label: "Use Penalty Appeals on mobile", blocksRequest: true };
+  if (item.penaltyAppealId) return { status: "appeal", label: "View penalty appeal", blocksRequest: false };
   const status = String(item.restoreRequestStatus || "").toLowerCase();
   if (status === "pending") return { status, label: "Pending review", blocksRequest: true };
   if (status === "approved") {
@@ -100,6 +101,7 @@ export async function mountProfileSupportPoints(root = document) {
   const historyPageLabel = root.getElementById("supportHistoryPageLabel");
   const restoreBody = root.getElementById("profileSupportPointRestoreBody");
   const restoreOptionsFeedback = root.getElementById("supportPointRestoreOptionsFeedback");
+  const openPenaltyAppeal = mountPenaltyAppealDialog(root);
   const restoreDialog = root.getElementById("supportPointRestoreDialog");
   const restoreForm = root.getElementById("supportPointRestoreForm");
   const restoreHistoryId = root.getElementById("supportPointHistoryId");
@@ -261,7 +263,10 @@ export async function mountProfileSupportPoints(root = document) {
           ? "Resubmit request"
           : state.status === "none" ? "Request restoration" : state.label;
         if (item.restoreReviewNote) button.title = item.restoreReviewNote;
-        button.addEventListener("click", () => openRestore(item));
+        button.addEventListener("click", () => {
+          if (item.penaltyAppealId) void openPenaltyAppeal?.(item.penaltyAppealId);
+          else openRestore(item);
+        });
         action.append(button);
         restoreBody.append(row);
       }
