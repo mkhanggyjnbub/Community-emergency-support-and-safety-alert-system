@@ -161,10 +161,16 @@ class _DispatcherRequestsPanelState extends State<DispatcherRequestsPanel>
                       ),
                     ),
                     Text(
-                      a.requestType == 'REINFORCEMENT'
+                      a.requestType == 'RECOVERY_MISSION'
+                          ? 'Probation recovery mission · Pending'
+                          : a.requestType == 'REINFORCEMENT'
                           ? 'Reinforcement invitation · Pending'
                           : 'Dispatcher invitation · Pending',
                     ),
+                    if (a.requestType == 'RECOVERY_MISSION')
+                      const Text(
+                        'Complete this Dispatcher-assigned mission to recover Support Points. Ready mode remains locked.',
+                      ),
                     Text('Requested: ${a.assignedAt}'),
                     Wrap(
                       spacing: 10,

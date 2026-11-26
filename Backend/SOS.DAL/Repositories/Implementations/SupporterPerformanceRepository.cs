@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
+using SOS.Shared.Constants;
 
 namespace SOS.DAL.Repositories.Implementations;
 
@@ -10,22 +12,22 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
     public async Task InitializePointsIfMissingAsync(Guid userId, int initialPoints, DateTime changedAt,
         CancellationToken cancellationToken)
     {
-        if (await db.SupporterPerformances.AnyAsync(row => row.SupporterUserId == userId, cancellationToken))
-            return;
-
-        // The caller holds the account lock and commits these rows with the role change.
-        db.SupporterPerformances.Add(new SupporterPerformance
-        {
-            SupporterUserId = userId,
-            CurrentSupportPoints = initialPoints,
-            UpdatedAt = changedAt
-        });
+        // Match the trigger's lock order and persist both rows before EF saves the role change.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM public.app_user WHERE app_user_id = {userId} FOR UPDATE", cancellationToken);
         var key = $"supporter-initial:{userId:N}";
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO support_point_history
-                (support_point_history_id, supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key, created_at)
-            VALUES ({Guid.CreateVersion7()}, {userId}, {initialPoints}, {initialPoints}, 'adjustment',
-                'Initial points on becoming a Supporter', {key}, {changedAt})
+            WITH initialized AS (
+                INSERT INTO public.supporter_performance (supporter_user_id, current_support_points, updated_at)
+                VALUES ({userId}, {initialPoints}, {changedAt})
+                ON CONFLICT (supporter_user_id) DO NOTHING
+                RETURNING supporter_user_id, current_support_points
+            )
+            INSERT INTO public.support_point_history
+                (supporter_user_id, point_delta, balance_after, event_type, reason, idempotency_key, created_at)
+            SELECT supporter_user_id, current_support_points, current_support_points,
+                {SupportPointEventTypes.AccountInitialization}, 'Initial points on becoming a Supporter', {key}, {changedAt}
+            FROM initialized
             """, cancellationToken);
     }
 
@@ -100,6 +102,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
     public Task<SupportPointHistory?> GetHistoryByIdAsync(Guid historyId, CancellationToken cancellationToken = default) =>
         db.SupportPointHistories.AsNoTracking()
             .Include(history => history.PointRestoreRequests)
+            .Include(history => history.ViolationRecord).ThenInclude(record => record!.SourceReport)
             .FirstOrDefaultAsync(history => history.SupportPointHistoryId == historyId, cancellationToken);
 
     public async Task<SupportPointHistory> UpdatePointsAsync(
@@ -134,8 +137,9 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                 UpdatedAt = changedAt
             };
             var oldBalance = user.SupporterPerformance.CurrentSupportPoints;
-            var newBalance = Math.Max(0, oldBalance + pointDelta);
-            var appliedDelta = newBalance - oldBalance;
+            var change = SupportPointPolicy.Apply(oldBalance, pointDelta);
+            var newBalance = change.NewBalance;
+            var appliedDelta = change.AppliedDelta;
             if (appliedDelta == 0)
                 throw new InvalidOperationException("The update does not change the current support point balance.");
 
@@ -148,13 +152,16 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                 SupporterUserId = targetUserId,
                 PointDelta = appliedDelta,
                 BalanceAfter = newBalance,
-                EventType = "manual_adjustment",
+                EventType = SupportPointEventTypes.ManualAdjustment,
                 Reason = reason,
                 PerformedByStaffId = administratorId,
                 IdempotencyKey = idempotencyKey,
                 CreatedAt = changedAt
             };
             await db.SupportPointHistories.AddAsync(history, cancellationToken);
+            await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
+                db, user, user.SupporterPerformance, reason, idempotencyKey, changedAt,
+                history.SupportPointHistoryId, null, administratorId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return history;
@@ -196,13 +203,13 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
         string? status,
         int pageNumber,
         int pageSize,
+        string staffRole,
         CancellationToken cancellationToken = default)
     {
-        var query = db.PointRestoreRequests
-            .AsNoTracking()
+        var query = RestoreRequestQueries.ForStaff(db, staffRole)
             .Where(request => request.SupportPointHistoryId != null)
             .Include(request => request.RequesterUser)
-            .Include(request => request.SupportPointHistory)
+            .Include(request => request.SupportPointHistory).ThenInclude(history => history!.ViolationRecord)
             .AsQueryable();
 
         if (requesterUserId.HasValue)
@@ -213,6 +220,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
         var totalCount = await query.CountAsync(cancellationToken);
         var items = await query
             .OrderByDescending(request => request.CreatedAt)
+            .ThenByDescending(request => request.RestoreRequestId)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -221,11 +229,11 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
 
     public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
         Guid restoreRequestId,
+        string staffRole,
         CancellationToken cancellationToken = default) =>
-        db.PointRestoreRequests
-            .AsNoTracking()
+        RestoreRequestQueries.ForStaff(db, staffRole)
             .Include(request => request.RequesterUser)
-            .Include(request => request.SupportPointHistory)
+            .Include(request => request.SupportPointHistory).ThenInclude(history => history!.ViolationRecord)
             .FirstOrDefaultAsync(
                 request => request.RestoreRequestId == restoreRequestId &&
                            request.SupportPointHistoryId != null,
@@ -234,6 +242,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
     public async Task<PointRestoreRequest> ReviewRestoreRequestAsync(
         Guid restoreRequestId,
         Guid reviewerStaffId,
+        string staffRole,
         string decision,
         int? restoredPoints,
         string reviewNote,
@@ -247,10 +256,16 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                 .FromSqlInterpolated(
                     $"SELECT * FROM point_restore_request WHERE restore_request_id = {restoreRequestId} AND support_point_history_id IS NOT NULL FOR UPDATE")
                 .Include(item => item.RequesterUser)
-                .Include(item => item.SupportPointHistory)
+                .Include(item => item.SupportPointHistory).ThenInclude(history => history!.ViolationRecord)
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? throw new KeyNotFoundException(
                     $"Support Point restore request with ID '{restoreRequestId}' was not found.");
+
+            if (!await RestoreRequestQueries.ForStaff(db, staffRole)
+                .AnyAsync(item => item.RestoreRequestId == restoreRequestId, cancellationToken))
+            {
+                throw new KeyNotFoundException($"Support Point restore request with ID '{restoreRequestId}' was not found.");
+            }
 
             if (!string.Equals(request.Status, "pending", StringComparison.OrdinalIgnoreCase) ||
                 request.ReviewedByStaffId.HasValue ||
@@ -264,10 +279,15 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                     "Decision must be approved or rejected.",
                     nameof(decision));
             }
-            if (!string.Equals(request.RequesterUser.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
+            var requesterIsSupporter = string.Equals(
+                request.RequesterUser.UserType, "Supporter", StringComparison.OrdinalIgnoreCase);
+            var requesterIsDemoted = string.Equals(
+                request.RequesterUser.UserType, "Customer", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(request.RequesterUser.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase);
+            if (!requesterIsSupporter && !requesterIsDemoted)
             {
                 throw new InvalidOperationException(
-                    "Support Point restoration is only available for Supporter accounts.");
+                    "Support Point restoration is only available for Supporters or demoted former Supporters.");
             }
 
             var sourceHistory = request.SupportPointHistory
@@ -322,22 +342,42 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
                     ?? throw new InvalidOperationException(
                         "The requester does not have a Supporter performance record.");
 
-                performance.CurrentSupportPoints = checked(
-                    performance.CurrentSupportPoints + restoredPoints.Value);
+                var change = SupportPointPolicy.Apply(
+                    performance.CurrentSupportPoints,
+                    restoredPoints.Value);
+                if (change.AppliedDelta == 0)
+                {
+                    throw new InvalidOperationException(
+                        "This Supporter already has the maximum Support Point balance.");
+                }
+                performance.CurrentSupportPoints = change.NewBalance;
                 performance.UpdatedAt = reviewedAt;
-                await db.SupportPointHistories.AddAsync(new SupportPointHistory
+                var restorationHistory = new SupportPointHistory
                 {
                     SupportPointHistoryId = Guid.NewGuid(),
                     SupporterUserId = request.RequesterUserId,
                     SourceRestoreRequestId = restoreRequestId,
                     PerformedByStaffId = reviewerStaffId,
-                    PointDelta = restoredPoints.Value,
+                    PointDelta = change.AppliedDelta,
                     BalanceAfter = performance.CurrentSupportPoints,
-                    EventType = "restoration",
+                    EventType = SupportPointEventTypes.Restoration,
                     Reason = $"Support Points restored: {reviewNote}",
                     IdempotencyKey = $"support-point-restore:{restoreRequestId}",
                     CreatedAt = reviewedAt
-                }, cancellationToken);
+                };
+                await db.SupportPointHistories.AddAsync(restorationHistory, cancellationToken);
+                restoredPoints = change.AppliedDelta;
+                var requester = request.RequesterUser;
+                await SupporterLifecyclePersistence.ApplyApprovedRestorationAsync(
+                    db, requester, performance, sourceHistory.SupportPointHistoryId,
+                    restorationHistory.SupportPointHistoryId, restoreRequestId,
+                    $"Support Points restored: {reviewNote}", reviewedAt,
+                    reviewerStaffId, cancellationToken);
+                await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
+                    db, requester, performance, $"Support Points restored: {reviewNote}",
+                    $"support-point-restore:{restoreRequestId}", reviewedAt,
+                    restorationHistory.SupportPointHistoryId, null, reviewerStaffId,
+                    cancellationToken);
             }
             else
             {

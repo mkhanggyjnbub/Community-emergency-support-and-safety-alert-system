@@ -45,6 +45,19 @@ public sealed class CredibilityController : ControllerBase
             "Current credibility access retrieved successfully."));
     }
 
+    [HttpGet("access/preview")]
+    [Authorize(Roles = "Customer,Supporter")]
+    public async Task<IActionResult> GetMyAccessPreview([FromQuery] int? score, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentActor(out var currentUserId, out _))
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
+        if (score is not (>= 0 and <= 100))
+            return BadRequest(ApiResponse<object>.Fail("A score between 0 and 100 is required."));
+
+        var result = await _credibilityAccessService.GetAccessPreviewAsync(currentUserId, score.Value, cancellationToken);
+        return Ok(ApiResponse<CredibilityAccessStatusDto>.Ok(result));
+    }
+
     [HttpGet("access/usage")]
     [Authorize(Roles = "Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityAccessStatusDto>), StatusCodes.Status200OK)]
@@ -346,8 +359,49 @@ public sealed class CredibilityController : ControllerBase
         }
     }
 
+    [HttpGet("restore-requests/accounts")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    public async Task<IActionResult> GetRestoreAccounts(
+        [FromQuery] string? status = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetRestoreReviewer(out _, out var role))
+            return Unauthorized(ApiResponse<object>.Fail("A staff session is required."));
+
+        try
+        {
+            var accounts = await _credibilityService.GetRestoreAccountsAsync(role, status, search, pageNumber, pageSize, cancellationToken);
+            return Ok(ApiResponse<CredibilityRestoreAccountsResponseDto>.Ok(accounts));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [HttpGet("restore-requests/{restoreRequestId:guid}")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    public async Task<IActionResult> GetRestoreRequest(Guid restoreRequestId, CancellationToken cancellationToken)
+    {
+        if (!TryGetRestoreReviewer(out _, out var role))
+            return Unauthorized(ApiResponse<object>.Fail("A staff session is required."));
+
+        try
+        {
+            var request = await _credibilityService.GetRestoreRequestAsync(role, restoreRequestId, cancellationToken);
+            return Ok(ApiResponse<CredibilityRestoreRequestListItemDto>.Ok(request));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
     [HttpGet("restore-requests")]
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityRestoreRequestListResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -359,7 +413,7 @@ public sealed class CredibilityController : ControllerBase
         [FromQuery] int pageSize = 10,
         CancellationToken cancellationToken = default)
     {
-        if (!TryGetCurrentActor(out _, out var currentUserRole))
+        if (!TryGetRestoreReviewer(out _, out var currentUserRole))
         {
             return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
         }
@@ -385,7 +439,7 @@ public sealed class CredibilityController : ControllerBase
     }
 
     [HttpPost("restore-requests/{restoreRequestId:guid}/review")]
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
     [ProducesResponseType(typeof(ApiResponse<CredibilityRestoreRequestListItemDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
@@ -397,9 +451,9 @@ public sealed class CredibilityController : ControllerBase
         [FromBody] ReviewCredibilityRestoreRequestDto request,
         CancellationToken cancellationToken)
     {
-        if (!TryGetCurrentActor(out var reviewerStaffId, out var currentUserRole))
+        if (!TryGetRestoreReviewer(out var reviewerStaffId, out var currentUserRole))
         {
-            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated administrator is required."));
+            return Unauthorized(ApiResponse<object>.Fail("A valid authenticated staff account is required."));
         }
 
         try
@@ -431,6 +485,10 @@ public sealed class CredibilityController : ControllerBase
             return Conflict(ApiResponse<object>.Fail(exception.Message));
         }
     }
+
+    private bool TryGetRestoreReviewer(out Guid actorId, out string role) =>
+        TryGetCurrentActor(out actorId, out role) &&
+        User.FindFirstValue(SOS.Shared.Constants.AuthConstants.LoginTypeClaim) == SOS.Shared.Constants.AuthConstants.StaffLoginType;
 
     private bool TryGetCurrentActor(out Guid actorId, out string actorRole)
     {

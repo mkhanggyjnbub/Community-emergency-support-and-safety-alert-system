@@ -13,6 +13,9 @@ class CredibilityProvider extends ChangeNotifier with WidgetsBindingObserver {
         realtime.onCredibilityChanged((_) => _refreshLoadedData()),
       );
       _realtimeSubscriptions.add(
+        realtime.onSupporterLifecycleChanged((_) => _refreshLoadedData()),
+      );
+      _realtimeSubscriptions.add(
         realtime.onRestoreRequestChanged((arguments) {
           if (_pointType(arguments)?.toLowerCase() == 'credibility') {
             _refreshLoadedData();

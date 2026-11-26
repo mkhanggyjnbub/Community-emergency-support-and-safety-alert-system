@@ -346,6 +346,10 @@ public sealed class AuthService(
     {
         var type = NormalizeLoginType(request.LoginType);
         var email = NormalizeEmail(request.Email);
+        // Check before account lookup so a missing SMTP configuration cannot be
+        // used to distinguish registered from unknown email addresses.
+        if (emails is IEmailSenderReadiness { IsConfigured: false })
+            throw new PasswordResetEmailUnavailableException();
         ReserveResetSend($"RESET_SEND_{type}_{email}");
         var owner = await FindOwnerAsync(email, type, cancellationToken);
         if (owner is null || !CanReset(owner)) return;

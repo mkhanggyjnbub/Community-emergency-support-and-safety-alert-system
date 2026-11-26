@@ -29,6 +29,7 @@ import '../data/repositories/ekyc_repository.dart';
 import '../providers/ekyc_provider.dart';
 import '../data/remote/auth_api.dart';
 import '../data/remote/evidence_api.dart';
+import '../data/remote/evidence_access_api.dart';
 import '../data/remote/credibility_api_service.dart';
 import '../data/remote/comment_api.dart';
 import '../data/remote/map_api.dart';
@@ -45,8 +46,10 @@ import '../data/repositories/connectivity_repository.dart';
 import '../data/repositories/comment_repository.dart';
 import '../data/repositories/credibility_repository.dart';
 import '../data/repositories/local_first_sos_repository.dart';
+import '../data/repositories/sos_countdown_timer_repository.dart';
 import '../data/repositories/sos_shortcut_repository.dart';
 import '../data/repositories/local_first_evidence_repository.dart';
+import '../data/repositories/evidence_access_repository.dart';
 import '../data/repositories/map_repository.dart';
 import '../data/repositories/notification_repository.dart';
 import '../data/repositories/penalty_repository.dart';
@@ -61,6 +64,7 @@ import '../models/notification_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/credibility_provider.dart';
 import '../providers/evidence_provider.dart';
+import '../providers/evidence_access_provider.dart';
 import '../providers/map_provider.dart';
 import '../providers/notification_provider.dart';
 import '../providers/penalty_provider.dart';
@@ -75,6 +79,7 @@ import '../providers/sos_provider.dart';
 import '../providers/safety_circle_provider.dart';
 import '../providers/user_provider.dart';
 import '../providers/violation_behavior_provider.dart';
+import '../presentation/components/evidence_access_otp_dialog.dart';
 import '../presentation/components/managed_notification_popup.dart';
 import '../presentation/components/sos_completion_confirmation_popup.dart';
 import '../presentation/screens/auth/auth_gate.dart';
@@ -107,7 +112,7 @@ class SosApp extends StatefulWidget {
   State<SosApp> createState() => _SosAppState();
 }
 
-class _SosAppState extends State<SosApp> {
+class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
   late final StorageService _storageService;
   late final SecureStorageService _secureStorageService;
   late final LocationService _locationService;
@@ -119,6 +124,7 @@ class _SosAppState extends State<SosApp> {
   late final LocalFirstSosRepository _sosRepository;
   late final LocalFirstEvidenceRepository _evidenceRepository;
   late final EvidenceProvider _evidenceProvider;
+  late final EvidenceAccessProvider _evidenceAccessProvider;
   late final RemoteMapRepository _mapRepository;
   late final MapProvider _mapProvider;
   late final CommentProvider _commentProvider;
@@ -234,7 +240,7 @@ class _SosAppState extends State<SosApp> {
           );
         }
         if (notification.type == 'sos_completion_confirmation' &&
-            currentRole == 'Customer') {
+            isSupportedSosRequesterRole(currentRole)) {
           _showSosCompletionConfirmation(notification);
         }
         if (notification.type == 'sos_support_continued' &&
@@ -251,13 +257,15 @@ class _SosAppState extends State<SosApp> {
               'sos_completion_confirmed',
               'sos_completion_auto_closed',
             }.contains(notification.type) &&
-            currentRole == 'Customer' &&
+            isSupportedSosRequesterRole(currentRole) &&
             notification.targetId != null) {
           unawaited(
             _sosProvider.receiveCompletionClosed(notification.targetId!),
           );
         }
-        if (shouldShowManagedNotificationPopup(notification)) {
+        if (notification.type == 'evidence_access_requested') {
+          _showEvidenceAccessRequestPopup(notification);
+        } else if (shouldShowManagedNotificationPopup(notification)) {
           _showManagedNotificationPopup(notification);
         }
       },
@@ -293,6 +301,9 @@ class _SosAppState extends State<SosApp> {
             ? _connectivityProvider.statusChanges
             : null,
       ),
+    );
+    _evidenceAccessProvider = EvidenceAccessProvider(
+      RemoteEvidenceAccessRepository(EvidenceAccessApi(_apiClient)),
     );
     _mapRepository = RemoteMapRepository(MapApi(_apiClient));
     _mapRealtime = SignalRService(
@@ -342,8 +353,10 @@ class _SosAppState extends State<SosApp> {
           ? LocalSosShortcutRepository(SosShortcutDao(LocalDatabase.shared))
           : null,
       _apiClient.setBackgroundPaused,
+      const LocalSosCountdownTimerRepository(),
     );
     _sessionProvider.addListener(_syncLiveSharingSession);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   void _syncLiveSharingSession() {
@@ -384,8 +397,10 @@ class _SosAppState extends State<SosApp> {
       _rescueProvider.clearSession();
       _safetyCircleProvider.clearSession();
       _evidenceProvider.bindSession(boundUserId);
+      _evidenceAccessProvider.clear();
     }
 
+    _syncSupporterPresence();
     if (remoteUserId == _liveSharingUserId) return;
     _liveSharingUserId = remoteUserId;
     if (remoteUserId == null) {
@@ -415,6 +430,32 @@ class _SosAppState extends State<SosApp> {
     }
   }
 
+  void _syncSupporterPresence() {
+    final isOnlineSupporter =
+        _sessionProvider.canUseRemoteServices &&
+        _sessionProvider.currentUser?.userType == 'Supporter' &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (isOnlineSupporter) {
+      unawaited(
+        _notificationRealtime.startSupporterPresence().catchError((_) {}),
+      );
+    } else {
+      unawaited(_notificationRealtime.stopSupporterPresence());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncSupporterPresence();
+      if (_sessionProvider.canUseRemoteServices) {
+        unawaited(_notificationProvider.load());
+      }
+    } else {
+      unawaited(_notificationRealtime.stopSupporterPresence());
+    }
+  }
+
   void _showManagedNotificationPopup(NotificationModel notification) {
     if (!_shownManagedNotificationIds.add(notification.id)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -432,6 +473,76 @@ class _SosAppState extends State<SosApp> {
           },
         ),
       );
+    });
+  }
+
+  void _showEvidenceAccessRequestPopup(NotificationModel notification) {
+    if (!_shownManagedNotificationIds.add(notification.id)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final context = _navigatorKey.currentContext;
+      if (!mounted || context == null) return;
+      final loaded = await _evidenceAccessProvider.load();
+      if (!mounted || !context.mounted || !loaded) return;
+      final matching = _evidenceAccessProvider.requests.where(
+        (request) =>
+            request.id == notification.targetId && request.status == 'pending',
+      );
+      if (matching.isEmpty) return;
+      final request = matching.first;
+      final decision = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) => AlertDialog(
+          icon: const Icon(Icons.admin_panel_settings_outlined, size: 48),
+          title: const Text('Review Evidence Access'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Administrator: ${request.adminName}'),
+              const SizedBox(height: 8),
+              Text('Reason: ${request.reason}'),
+              const SizedBox(height: 8),
+              Text('Scope: ${request.evidenceIds.length} Evidence item(s)'),
+              Text('Permissions: ${request.permissions.join(' + ')}'),
+              const Text('Access duration after OTP approval: 15 minutes.'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Reject'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Approve'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || !context.mounted || decision == null) return;
+      if (!decision) {
+        if (await _evidenceAccessProvider.rejectReview(request.id)) {
+          await _notificationProvider.open(notification.id);
+        }
+        return;
+      }
+      final issuedOtp = await _evidenceAccessProvider.issueReviewOtp(
+        request.id,
+      );
+      if (issuedOtp == null || !context.mounted) {
+        return;
+      }
+      final otp = await showEvidenceAccessOtpDialog(
+        context,
+        reason: request.reason,
+        issuedOtp: issuedOtp,
+      );
+      if (otp != null && context.mounted) {
+        if (await _evidenceAccessProvider.approveReview(request.id, otp)) {
+          await _notificationProvider.open(notification.id);
+        }
+      }
     });
   }
 
@@ -484,6 +595,8 @@ class _SosAppState extends State<SosApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_notificationRealtime.stopSupporterPresence());
     _sessionProvider.removeListener(_syncLiveSharingSession);
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
@@ -492,6 +605,7 @@ class _SosAppState extends State<SosApp> {
     unawaited(_deviceNotificationService.stop());
     unawaited(_sosAlertSound.dispose());
     _evidenceProvider.dispose();
+    _evidenceAccessProvider.dispose();
     _commentProvider.dispose();
     _mapProvider.dispose();
     _liveSharing.dispose();
@@ -561,6 +675,7 @@ class _SosAppState extends State<SosApp> {
           ),
         ),
         ChangeNotifierProvider.value(value: _evidenceProvider),
+        ChangeNotifierProvider.value(value: _evidenceAccessProvider),
         ChangeNotifierProvider.value(value: _mapProvider),
         ChangeNotifierProvider.value(value: _commentProvider),
         ChangeNotifierProvider.value(value: _sosProvider),

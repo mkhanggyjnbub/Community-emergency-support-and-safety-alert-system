@@ -25,7 +25,7 @@ public sealed class SosRequestController : ControllerBase
     }
 
     [HttpPost("{sosRequestId:guid}/completion-confirmation/confirm")]
-    [Authorize(Roles = "Customer")]
+    [Authorize(Roles = "Customer,Supporter")]
     [ProducesResponseType<SosCompletionDecisionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -42,7 +42,7 @@ public sealed class SosRequestController : ControllerBase
     }
 
     [HttpPost("{sosRequestId:guid}/completion-confirmation/continue")]
-    [Authorize(Roles = "Customer")]
+    [Authorize(Roles = "Customer,Supporter")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]

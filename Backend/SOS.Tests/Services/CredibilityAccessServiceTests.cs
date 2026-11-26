@@ -160,6 +160,28 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
+    public async Task GetAccessPreviewAsync_UsesSelectedScoreWithoutReadingUsageOrChangingCurrentAccess()
+    {
+        var user = ActiveUser(85);
+        var rules = new Mock<ICredibilityAccessRuleRepository>(MockBehavior.Strict);
+        rules.Setup(repo => repo.GetEffectiveAsync(It.IsAny<string>(), 20, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CredibilityRestrictionRule?)null);
+        var service = new CredibilityAccessService(RepositoryFor(user).Object, new CredibilityAccessPolicy(), rules.Object);
+
+        var result = await service.GetAccessPreviewAsync(user.AppUserId, 20);
+
+        Assert.AreEqual(20, result.Score);
+        Assert.AreEqual(nameof(CredibilityLevel.Restricted), result.Level);
+        var comments = result.Features.Single(item => item.FeatureCode == CredibilityFeatureCodes.CommentCreate);
+        Assert.AreEqual(5, comments.MaxUsage);
+        Assert.IsNull(comments.RemainingUsage);
+        Assert.IsNull(comments.ResetAt);
+        Assert.AreEqual(85, user.CredibilityScore);
+        rules.Verify(repo => repo.GetEffectiveAsync(CredibilityFeatureCodes.CommentCreate, 20,
+            It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
     public async Task GetAccessStatusAsync_ForSupporter_ReturnsSupporterFeaturesWithoutRegistration()
     {
         var user = ActiveUser(49, "Supporter");

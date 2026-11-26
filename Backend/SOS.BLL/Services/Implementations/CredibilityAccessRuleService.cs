@@ -37,7 +37,8 @@ public sealed class CredibilityAccessRuleService(
             throw new KeyNotFoundException("Credibility access rule was not found.");
         return (await rules.GetHistoryAsync(ruleId, cancellationToken)).Select(item =>
             new CredibilityAccessRuleHistoryDto(item.HistoryId, item.PreviousVersion, item.NewVersion,
-                item.OldValues, item.NewValues, item.UpdatedByStaffId, item.CreatedAt, item.NotificationId)).ToArray();
+                item.OldValues, item.NewValues, item.UpdatedByStaffId, item.UpdatedByStaff.FullName,
+                item.CreatedAt, item.NotificationId)).ToArray();
     }
 
     public async Task<UpdateCredibilityAccessRuleResponse> UpdateAsync(Guid ruleId, Guid staffId,
@@ -54,6 +55,10 @@ public sealed class CredibilityAccessRuleService(
         var effectiveFrom = request.EffectiveFrom.Kind == DateTimeKind.Unspecified
             ? DateTime.SpecifyKind(request.EffectiveFrom, DateTimeKind.Utc)
             : request.EffectiveFrom.ToUniversalTime();
+        // datetime-local edits at whole-second precision. Preserve the stored value when only
+        // database sub-second precision differs so an unrelated edit does not create a fake time change.
+        if (Math.Abs((current.EffectiveFrom.ToUniversalTime() - effectiveFrom).TotalMilliseconds) < 1000)
+            effectiveFrom = current.EffectiveFrom.ToUniversalTime();
         if (request.Version != current.Version)
             throw new ConflictException("The rule was changed by another administrator. Reload and try again.");
         if (SamePolicy(current, accessType, request.MaxUsage, request.WindowMinutes,

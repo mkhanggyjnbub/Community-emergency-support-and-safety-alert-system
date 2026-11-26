@@ -53,7 +53,7 @@ export function confirmReportStatus(current, next, penaltyNotice) {
     document.body.append(popup); popup.showModal(); cancel.focus();
   });
 }
-export function openReportDetail(id, onSaved = () => {}) {
+export function openReportDetail(id, onSaved = () => {}, { readOnly = false } = {}) {
   const dialog = node('dialog', null, 'report-detail-dialog'); dialog.setAttribute('aria-label', 'Report detail');
   const header = node('header', null, 'report-detail-header'); header.append(node('h2', 'Report detail'));
   const close = button('×', requestClose, 'report-detail-close'); close.setAttribute('aria-label', 'Close report detail'); header.append(close);
@@ -75,7 +75,7 @@ export function openReportDetail(id, onSaved = () => {}) {
   });
   dialog.addEventListener('close', () => {
     generation++; cleanup(); dialog.remove();
-    if (!document.querySelector('.report-detail-dialog[open]')) document.body.classList.remove('report-modal-open');
+    if (!document.querySelector('.report-detail-dialog[open]:not(.restore-review-dialog)')) document.body.classList.remove('report-modal-open');
     if (previousFocus?.isConnected) previousFocus.focus();
   }, { once: true });
   async function load() {
@@ -118,7 +118,7 @@ export function openReportDetail(id, onSaved = () => {}) {
             (p.permanentSuspension ? ' Account permanently suspended.' : p.suspensionMinutes ? ` Account suspended until ${date(p.suspendedUntil)}.` : ''));
         sections.staff.append(node('p', text, 'report-penalty-summary'));
       }
-      if (!detail.allowedNextStatuses.length) {
+      if (readOnly || !detail.allowedNextStatuses.length) {
         const staffNote = node('section', null, 'report-detail-card report-staff-note');
         staffNote.append(node('h3', 'Staff note'));
         if (aiNote) staffNote.append(aiNote);
@@ -127,7 +127,7 @@ export function openReportDetail(id, onSaved = () => {}) {
       }
       const error = node('p', null, 'report-detail-message'); error.setAttribute('role', 'status');
       const refresh = button('Refresh details', () => { if (!dirty || window.confirm('Discard unsaved staff note and refresh?')) void load(); }); refresh.hidden = true; sections.staff.append(error, refresh);
-      if (detail.allowedNextStatuses.length) {
+      if (!readOnly && detail.allowedNextStatuses.length) {
         const form = node('form', null, 'report-review-form'); form.append(node('h3', 'Staff note'));
         if (aiNote) form.append(aiNote);
         const noteLabel = node('label', 'Review note'); const note = node('textarea'); note.maxLength = 1000; note.rows = 3; note.placeholder = 'Enter review note…'; note.value = r.status === 'invalid' ? '' : r.reviewNote || ''; noteLabel.append(note);
@@ -283,7 +283,7 @@ export function openReportDetail(id, onSaved = () => {}) {
         form.addEventListener('change', () => { dirty = true; });
         form.addEventListener('submit', event => event.preventDefault());
         form.append(noteLabel, hint, actions); sections.staff.append(form);
-      } else sections.staff.append(node('p', ['valid', 'invalid'].includes(r.status) ? 'This report has been concluded.' : 'Your role cannot process this report type.', 'account-hint'));
+      } else if (!readOnly) sections.staff.append(node('p', ['valid', 'invalid'].includes(r.status) ? 'This report has been concluded.' : 'Your role cannot process this report type.', 'account-hint'));
       const history = node('ol', null, 'report-history report-history-timeline');
       const entries = [...detail.history].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
       const phases = [

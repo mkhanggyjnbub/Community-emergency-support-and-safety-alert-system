@@ -32,15 +32,10 @@ function supportPointUrl(parameters = {}) {
 }
 
 function restoreReviewUrl(detail, restoreType) {
-  if (!detail.senderActorCode) return null;
-  const url = new URL("../../pages/user/user-detail.html", import.meta.url);
-  url.hash = new URLSearchParams({
-    id: detail.senderActorCode,
-    type: "user",
-    section: "restore",
-    restore: restoreType,
-    request: detail.targetId ?? "",
-  }).toString();
+  if (!detail.targetId) return null;
+  const url = new URL("../../pages/credibility/restore-requests.html", import.meta.url);
+  url.searchParams.set("request", detail.targetId);
+  url.searchParams.set("type", restoreType);
   return url.href;
 }
 

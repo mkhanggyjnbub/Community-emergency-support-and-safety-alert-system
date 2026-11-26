@@ -10,4 +10,8 @@ public interface IAuthTokenRepository : IGenericRepository<AuthToken>
         CancellationToken cancellationToken = default);
     Task InvalidateAsync(Guid ownerId, bool isStaff, string purpose, DateTime now,
         CancellationToken cancellationToken = default);
+    Task<AuthToken?> FindLatestByContextAsync(Guid ownerId, string purpose, Guid contextId,
+        CancellationToken cancellationToken = default);
+    Task InvalidateByContextAsync(Guid ownerId, string purpose, Guid contextId, DateTime now,
+        CancellationToken cancellationToken = default);
 }

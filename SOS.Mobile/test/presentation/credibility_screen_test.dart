@@ -80,9 +80,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Le Thi Supporter'), findsOneWidget);
-    expect(find.text('Support points'), findsOneWidget);
-    expect(find.text('Cumulative points · No maximum'), findsOneWidget);
-    expect(find.text('45'), findsOneWidget);
+    expect(find.text('Support Points'), findsOneWidget);
+    expect(find.text('Cumulative points · Maximum 100'), findsOneWidget);
+    expect(find.text('45 / 100'), findsOneWidget);
     expect(find.text('Assigned'), findsNothing);
     expect(find.text('Completed'), findsNothing);
     expect(find.text('Average response'), findsNothing);
@@ -97,8 +97,9 @@ void main() {
 
 class _FakeCredibilityRepo implements CredibilityRepository {
   @override
-  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) =>
-      throw UnimplementedError();
+  Future<CredibilityAccessStatusModel> getAccessStatus({
+    String? targetUserId,
+  }) => throw UnimplementedError();
 
   _FakeCredibilityRepo({required this.data});
   final CredibilityModel data;

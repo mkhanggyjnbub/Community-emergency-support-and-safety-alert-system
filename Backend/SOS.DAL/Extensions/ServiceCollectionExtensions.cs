@@ -40,6 +40,8 @@ public static class ServiceCollectionExtensions
             .Validate(options => !string.IsNullOrWhiteSpace(options.CloudName), "Cloudinary:CloudName is required.")
             .Validate(options => !string.IsNullOrWhiteSpace(options.ApiKey), "Cloudinary:ApiKey is required.")
             .Validate(options => !string.IsNullOrWhiteSpace(options.ApiSecret), "Cloudinary:ApiSecret is required.")
+            .Validate(options => options.UploadTimeoutSeconds is >= 5 and <= 60,
+                "Cloudinary:UploadTimeoutSeconds must be between 5 and 60.")
             .ValidateOnStart();
         services.AddSingleton<IEvidenceFileStorage, CloudinaryEvidenceStorage>();
         services.AddSingleton<IDangerZoneImageStorage, CloudinaryDangerZoneImageStorage>();
@@ -197,9 +199,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICredibilityRepository, CredibilityRepository>();
         services.AddScoped<ICredibilityAccessRuleRepository, CredibilityAccessRuleRepository>();
         services.AddScoped<ISupporterPerformanceRepository, SupporterPerformanceRepository>();
+        services.AddScoped<ISupporterPresenceRepository, SupporterPresenceRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEkycRepository, EkycRepository>();
         services.AddScoped<ISupporterRegistrationRepository, SupporterRegistrationRepository>();
+        services.AddScoped<ISupporterLifecycleRepository, SupporterLifecycleRepository>();
         services.Configure<EkycOptions>(configuration.GetSection("Ekyc"));
         services.Configure<VnptEkycOptions>(configuration.GetSection("Vnpt"));
         services.AddHttpClient<VnptEkycProvider>(client => client.Timeout = TimeSpan.FromSeconds(20))
@@ -215,6 +219,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IMapStatisticsRepository, MapStatisticsRepository>();
         services.AddScoped<ICommentRepository, CommentRepository>();
         services.AddScoped<IEvidenceRepository, EvidenceRepository>();
+        services.AddScoped<IEvidenceAccessRepository, EvidenceAccessRepository>();
         services.AddScoped<ICheckpointRepository, CheckpointRepository>();
         services.AddScoped<IDangerousRouteRepository, DangerousRouteRepository>();
         services.AddScoped<IDangerZoneRepository, DangerZoneRepository>();

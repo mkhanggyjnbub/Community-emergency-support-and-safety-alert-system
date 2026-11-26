@@ -25,12 +25,14 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
             cancellationToken);
 
     // Apply authorization before counting and paging, including subject aggregates.
-    private IQueryable<Report> VisibleReports() => _access?.StaffRole switch
+    private IQueryable<Report> VisibleReports() => ForStaffRole(_dbContext.Reports, _access?.StaffRole);
+
+    internal static IQueryable<Report> ForStaffRole(IQueryable<Report> reports, string? role) => role switch
     {
-        "Administrator" => _dbContext.Reports.Where(r => r.CommentId != null || r.ReportedAppUserId != null || r.ReportedStaffId != null),
-        "MapModerator" => _dbContext.Reports.Where(r => r.CommentId == null && r.SosRequestId == null && (r.CheckpointId != null || r.RouteId != null || r.ZoneId != null)),
-        "Dispatcher" => _dbContext.Reports.Where(r => r.SosRequestId != null && r.CommentId == null),
-        _ => _dbContext.Reports
+        "Administrator" => reports.Where(r => r.CommentId != null || r.ReportedAppUserId != null || r.ReportedStaffId != null),
+        "MapModerator" => reports.Where(r => r.CommentId == null && r.SosRequestId == null && (r.CheckpointId != null || r.RouteId != null || r.ZoneId != null)),
+        "Dispatcher" => reports.Where(r => r.SosRequestId != null && r.CommentId == null),
+        _ => reports
     };
     public Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken) =>
         VisibleReports().AsNoTracking()

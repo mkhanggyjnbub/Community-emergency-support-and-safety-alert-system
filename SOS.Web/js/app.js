@@ -3,7 +3,8 @@ import { sessionIdentity } from "./services/sessionCache.js";
 import { recoverSessionVerification } from "./components/sessionRecovery.js";
 import { mountLayout } from "./components/layout.js";
 import { authService, loginPage, roleDestination } from "./services/authService.js";
-import { createSignalRClient } from "./realtime/signalrClient.js?v=20261114.1";
+import { createSignalRClient } from "./realtime/signalrClient.js?v=20261123.1";
+import { createSupporterPresenceHeartbeat } from "./realtime/supporterPresenceHeartbeat.js?v=20261123.1";
 import { API_CONFIG } from "../config/apiConfig.js";
 import { liveLocationSharingService } from "./services/liveLocationSharingService.js";
 import { notificationService } from "./services/notificationService.js";
@@ -19,6 +20,7 @@ const routes = Object.freeze({
   dashboard: new URL("pages/dashboard/dashboard.html", webRoot).href,
   sos: new URL("pages/sos/sos-monitoring.html", webRoot).href,
   rescue: new URL("pages/rescue/rescue-management.html", webRoot).href,
+  additionalRescueRequests: new URL("pages/rescue/additional-rescue-requests.html", webRoot).href,
   map: new URL("pages/map/map.html", webRoot).href,
   mapModeration: new URL("pages/map/checkpoint-moderation.html", webRoot).href,
   dangerousRouteModeration: new URL("pages/map/dangerous-route-moderation.html", webRoot).href,
@@ -27,6 +29,7 @@ const routes = Object.freeze({
   profile: new URL("pages/profile/profile.html", webRoot).href,
   safetyCircle: new URL("pages/safety-circle/safety-circle.html", webRoot).href,
   evidence: new URL("pages/evidence/evidence.html", webRoot).href,
+  evidenceAccess: new URL("pages/evidence/evidence-access.html", webRoot).href,
   violationBehaviors: new URL("pages/admin/violation-behaviors.html", webRoot).href,
   reports: new URL("pages/report/report-management.html", webRoot).href,
   penalties: new URL("pages/admin/penalties.html", webRoot).href,
@@ -42,6 +45,12 @@ let activeSession = null;
 let managedNotificationSyncTimer = null;
 let managedNotificationSyncPromise = null;
 let supportAvailabilityController = null;
+const supporterPresenceHeartbeat = createSupporterPresenceHeartbeat({
+  send: () => realtimeClient?.supporterHeartbeat(),
+  onError: (error) => {
+    console.warn("Could not refresh Supporter online presence.", error);
+  },
+});
 const shownManagedNotificationIds = new Set();
 const playedNotificationSoundIds = new Set();
 const sosAlertAudioUrl = new URL("assets/audio/sos_alert.mp3", webRoot).href;
@@ -87,6 +96,15 @@ function publishRealtimeState(connected) {
   document.dispatchEvent(new Event(connected
     ? "sos:realtime-connected"
     : "sos:realtime-disconnected"));
+}
+
+function startSupporterPresenceHeartbeat() {
+  if (activeSession?.role !== "Supporter" || activeSession?.loginType !== "USER" || !realtimeStarted) return;
+  void supporterPresenceHeartbeat.start();
+}
+
+function stopSupporterPresenceHeartbeat() {
+  supporterPresenceHeartbeat.stop();
 }
 
 function managedPopupStorageKey() {
@@ -258,6 +276,9 @@ async function startNotificationRealtime() {
       realtimeClient.onSupportPointsChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:support-points-changed", { detail: change }));
       });
+      realtimeClient.onSupporterLifecycleChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:supporter-lifecycle-changed", { detail: change }));
+      });
       realtimeClient.onSupporterPerformanceChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:supporter-performance-changed", { detail: change }));
       });
@@ -272,6 +293,7 @@ async function startNotificationRealtime() {
       });
       realtimeClient.onReconnected(() => {
         publishRealtimeState(true);
+        startSupporterPresenceHeartbeat();
         document.dispatchEvent(new Event("sos:account-sync"));
     document.dispatchEvent(new Event("sos:report-sync"));
     document.dispatchEvent(new Event("sos:supporter-registration-sync"));
@@ -283,8 +305,12 @@ async function startNotificationRealtime() {
         document.dispatchEvent(new Event("sos:credibility-support-sync"));
         document.dispatchEvent(new Event("sos:credibility-catalog-sync"));
       });
-      realtimeClient.onReconnecting(() => publishRealtimeState(false));
+      realtimeClient.onReconnecting(() => {
+        stopSupporterPresenceHeartbeat();
+        publishRealtimeState(false);
+      });
       realtimeClient.onClosed(() => {
+        stopSupporterPresenceHeartbeat();
         realtimeStarted = false;
         publishRealtimeState(false);
         retryNotificationRealtime();
@@ -292,6 +318,7 @@ async function startNotificationRealtime() {
     }
     await realtimeClient.start();
     realtimeStarted = true;
+    startSupporterPresenceHeartbeat();
     document.dispatchEvent(new Event("sos:account-sync"));
     document.dispatchEvent(new Event("sos:report-sync"));
     document.dispatchEvent(new Event("sos:supporter-registration-sync"));
@@ -306,6 +333,7 @@ async function startNotificationRealtime() {
     document.dispatchEvent(new Event("sos:credibility-support-sync"));
     document.dispatchEvent(new Event("sos:credibility-catalog-sync"));
   })().catch(() => {
+    stopSupporterPresenceHeartbeat();
     publishRealtimeState(false);
     // REST remains authoritative while realtime is unavailable.
     retryNotificationRealtime();
@@ -342,18 +370,22 @@ async function bootstrap() {
   const accountPage = /\/pages\/user\/user-(management|detail|create)(?:\.html)?$/.test(window.location.pathname);
   const supporterCoordinationPage = window.location.pathname.includes('/pages/supporters/');
   const supporterRegistrationPage = window.location.pathname.includes('/pages/supporter-registration/');
+  const additionalRescueRequestsPage = document.querySelector('[data-feature="additional-rescue-requests"]');
   const reportPage = window.location.pathname.includes("/pages/report/");
   const systemLogPage = window.location.pathname.includes('/pages/system-log/');
   const dashboardPage = document.querySelector("[data-role-dashboard]");
   const statisticsPage = window.location.pathname.includes('/pages/statistics/');
+  const evidenceAccessPage = document.querySelector('[data-feature="evidence-access"]');
   const mapPage = document.querySelector('[data-feature="map"]');
   const reportMapPage = Boolean(mapPage) && /(?:[?#&])reportId=/.test(window.location.href);
   const publicMapPage = Boolean(mapPage) && !reportMapPage
     && /\/pages\/map\/map(?:\.html)?$/.test(window.location.pathname);
   if (shell) {
-    const staffPage = Boolean(dashboardPage) || systemLogPage || supporterCoordinationPage || supporterRegistrationPage || accountPage || reportPage || statisticsPage || reportMapPage || [
+    const staffPage = Boolean(dashboardPage) || evidenceAccessPage || systemLogPage || supporterCoordinationPage ||
+      supporterRegistrationPage || additionalRescueRequestsPage || accountPage || reportPage || statisticsPage || reportMapPage || [
       routes.dashboard,
       routes.sos,
+      routes.additionalRescueRequests,
       routes.mapModeration,
       routes.dangerousRouteModeration,
       routes.violationBehaviors,
@@ -385,7 +417,8 @@ async function bootstrap() {
       if (reportPage && (session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
       }
-      if (((systemLogPage || statisticsPage) && session.loginType !== 'STAFF') ||
+      if (((evidenceAccessPage || systemLogPage || statisticsPage) && session.loginType !== 'STAFF') ||
+          (evidenceAccessPage && session.role !== 'Administrator') ||
           (systemLogPage && session.role !== 'Administrator') ||
           (statisticsPage && !['Administrator', 'MapModerator'].includes(session.role))) {
         window.location.replace(roleDestination(session) ?? loginPage('STAFF')); return;
@@ -484,6 +517,7 @@ async function bootstrap() {
     document.addEventListener("sos:notification-sync", () => void syncManagedNotifications());
     document.addEventListener("sos:logout", () => {
       realtimeStopped = true;
+      stopSupporterPresenceHeartbeat();
       if (realtimeRetryTimer !== null) window.clearTimeout(realtimeRetryTimer);
       if (managedNotificationSyncTimer !== null) window.clearInterval(managedNotificationSyncTimer);
       realtimeRetryTimer = null;
@@ -509,7 +543,7 @@ async function bootstrap() {
     mountSafetyCircle(safetyCirclePage, session);
   }
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261118.2");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261124.1");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -534,6 +568,14 @@ async function bootstrap() {
   const rescuePage = document.querySelector('[data-feature="rescue-management"]');
   const rescueDetailPage = document.querySelector('[data-feature="rescue-detail"]');
   const sosMonitoringPage = document.querySelector('[data-feature="sos-monitoring"]');
+  if (additionalRescueRequestsPage) {
+    if (session?.role !== "Dispatcher" || session?.loginType !== "STAFF") {
+      window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
+      return;
+    }
+    const { mountAdditionalRescueRequestsPage } = await import("./pages/additionalRescueRequestsPage.js");
+    mountAdditionalRescueRequestsPage(additionalRescueRequestsPage);
+  }
   if (evidencePage) {
     if (!["Customer", "Supporter"].includes(session?.role)) {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
@@ -541,6 +583,10 @@ async function bootstrap() {
     }
     const { mountEvidencePage } = await import("./pages/evidencePage.js");
     mountEvidencePage(evidencePage, session);
+  }
+  if (evidenceAccessPage) {
+    const { mountEvidenceAccessPage } = await import("./pages/evidenceAccessPage.js");
+    mountEvidenceAccessPage(evidenceAccessPage);
   }
   if (rescuePage) {
     const isSupporter = session?.role === "Supporter" && session?.loginType === "USER";

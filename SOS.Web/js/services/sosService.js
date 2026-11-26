@@ -11,6 +11,16 @@ export const sosService = {
     if (!Array.isArray(result)) throw new Error("The SOS request list is unavailable.");
     return result;
   },
+  async listAdditionalRescueRequests(options) {
+    const result = await sosApi.getAdditionalRescueRequests(options);
+    if (!Array.isArray(result) || result.some((item) =>
+      !item?.additionalRescueRequestId || !item?.sosRequestId ||
+      !item?.requestingSupporterName || typeof item.requestedSupporterCount !== "number" ||
+      typeof item.acceptedSupporterCount !== "number")) {
+      throw new Error("The additional rescue request list is unavailable.");
+    }
+    return result;
+  },
   async getTracking(id, options) {
     if (!id) throw new Error("An SOS request is required.");
     const result = await sosApi.getTracking(id, options);
@@ -25,7 +35,7 @@ export const sosService = {
     const result = await sosApi.getSupporterCandidates(id, options);
     if (!Array.isArray(result) || result.some((item) =>
       !item?.supporterUserId || !item?.fullName || typeof item.isReadyToHelp !== "boolean" ||
-      typeof item.canInvite !== "boolean")) {
+      typeof item.isOnline !== "boolean" || typeof item.canInvite !== "boolean")) {
       throw new Error("The Supporter list response is invalid.");
     }
     return result;

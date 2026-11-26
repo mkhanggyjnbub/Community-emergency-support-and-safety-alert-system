@@ -42,5 +42,6 @@ public sealed record CredibilityAccessRuleHistoryDto(
     string OldValues,
     string NewValues,
     Guid UpdatedByStaffId,
+    string UpdatedByStaffName,
     DateTime CreatedAt,
     Guid NotificationId);

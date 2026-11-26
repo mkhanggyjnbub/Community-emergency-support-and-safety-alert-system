@@ -31,6 +31,10 @@ public interface ICredibilityService
         CreateCredibilityRestoreRequestDto request,
         CancellationToken cancellationToken = default);
 
+    Task<CredibilityRestoreAccountsResponseDto> GetRestoreAccountsAsync(string role, string? status, string? search, int pageNumber, int pageSize, CancellationToken cancellationToken);
+
+    Task<CredibilityRestoreRequestListItemDto> GetRestoreRequestAsync(string role, Guid restoreRequestId, CancellationToken cancellationToken);
+
     Task<CredibilityRestoreRequestListResponseDto> GetRestoreRequestsAsync(
         string currentUserRole,
         CredibilityRestoreRequestListRequestDto request,

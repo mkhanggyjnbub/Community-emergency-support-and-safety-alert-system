@@ -130,6 +130,21 @@ class _RestrictedCredibilityRepo extends _CredibilityRepo {
   );
 }
 
+class _BlockedReinstatementRepo extends _Repo {
+  @override
+  Future<SupporterRegistrationState> state() async {
+    reads++;
+    return SupporterRegistrationState(
+      verified: false,
+      canApply: false,
+      role: 'Customer',
+      applicationType: 'reinstatement',
+      cooldownUntil: DateTime.now().toUtc().add(const Duration(days: 30)),
+      eligibilityMessage: 'Supporter reinstatement is still in cooldown.',
+    );
+  }
+}
+
 void main() {
   testWidgets(
     'registration changes and reconnect refresh state and dispose removes subscriptions',
@@ -202,6 +217,36 @@ void main() {
       expect(find.text('Feature unavailable'), findsOneWidget);
       expect(
         find.textContaining('requires at least 50 credibility points'),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      registration.dispose();
+      session.dispose();
+    },
+  );
+  testWidgets(
+    'demoted account in cooldown is blocked before identity verification',
+    (tester) async {
+      final session = _Session(), repo = _BlockedReinstatementRepo();
+      final registration = SupporterRegistrationProvider(repo, session);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: registration),
+            ChangeNotifierProvider(
+              create: (_) => CredibilityProvider(_CredibilityRepo()),
+            ),
+          ],
+          child: const MaterialApp(home: SupporterRegistrationScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Supporter reinstatement is locked'), findsOneWidget);
+      expect(find.text('Verify identity'), findsNothing);
+      expect(
+        find.textContaining('You can request reinstatement after'),
         findsOneWidget,
       );
 

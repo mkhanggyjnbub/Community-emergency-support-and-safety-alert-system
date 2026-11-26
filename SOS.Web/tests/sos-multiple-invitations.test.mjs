@@ -11,7 +11,7 @@ test('Dispatcher sends more invitations than places in one selection', async () 
   const services = {
     listMonitoringRequests: vi.fn(async () => [item]),
     getTracking: vi.fn(async () => ({ ...item, supporters: [] })),
-    listSupporterCandidates: vi.fn(async () => [1, 2, 3, 4, 5].map(id => ({ supporterUserId: String(id), fullName: `Supporter ${id}`, canInvite: true, isReadyToHelp: true }))),
+    listSupporterCandidates: vi.fn(async () => [1, 2, 3, 4, 5].map(id => ({ supporterUserId: String(id), fullName: `Supporter ${id}`, canInvite: true, isReadyToHelp: true, isOnline: true }))),
     inviteSupporter: vi.fn(async (sosRequestId, supporterUserId) => ({ sosRequestId, supporterUserId })),
   };
   const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)); };

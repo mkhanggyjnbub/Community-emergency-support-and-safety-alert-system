@@ -14,6 +14,58 @@ namespace SOS.Tests.Services;
 public sealed class DispatcherRescueServiceTests
 {
     [TestMethod]
+    public async Task GetAdditionalRequestsAsync_ReturnsNewestRequestsWithDispatcherContext()
+    {
+        var sosId = Guid.CreateVersion7();
+        var supporterId = Guid.CreateVersion7();
+        var sosRequests = new Mock<ISosRequestRepository>();
+        sosRequests.Setup(repository => repository.GetAdditionalRescueRequestsAsync(
+                100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new AdditionalRescueRequest
+                {
+                    AdditionalRescueRequestId = Guid.CreateVersion7(),
+                    SosRequestId = sosId,
+                    RequestingRescueRequestId = Guid.CreateVersion7(),
+                    RequestingSupporterUserId = supporterId,
+                    RequestingSupporterUser = new AppUser
+                    {
+                        AppUserId = supporterId,
+                        FullName = "Ready Supporter"
+                    },
+                    SosRequest = new SosRequest
+                    {
+                        SosRequestId = sosId,
+                        DangerLevel = "high",
+                        Status = "pending",
+                        Location = new Point(106.7, 10.77) { SRID = 4326 }
+                    },
+                    Reason = "Need help carrying the Customer",
+                    RequestedSupporterCount = 2,
+                    AcceptedSupporterCount = 1,
+                    Status = "active",
+                    CreatedAt = DateTime.UtcNow.AddMinutes(-2),
+                    ExpiresAt = DateTime.UtcNow.AddMinutes(8)
+                }
+            });
+        var service = new DispatcherRescueService(
+            sosRequests.Object,
+            Mock.Of<IUserRepository>(),
+            Mock.Of<IRescueRepository>(),
+            Mock.Of<ISupporterCoordinationService>(),
+            TimeProvider.System);
+
+        var result = await service.GetAdditionalRequestsAsync();
+
+        Assert.HasCount(1, result);
+        Assert.AreEqual(sosId, result[0].SosRequestId);
+        Assert.AreEqual("Ready Supporter", result[0].RequestingSupporterName);
+        Assert.AreEqual("high", result[0].DangerLevel);
+        Assert.AreEqual(1, result[0].AcceptedSupporterCount);
+    }
+
+    [TestMethod]
     public async Task InvitationUsesPendingAssignmentAndRetryReturnsSameAssignment()
     {
         var sosId = Guid.NewGuid(); var owner = Guid.NewGuid(); var dispatcher = Guid.NewGuid();
@@ -76,6 +128,40 @@ public sealed class DispatcherRescueServiceTests
         Assert.IsFalse(result.Single().CanInvite);
         Assert.AreEqual("Already declined or cancelled this SOS", result.Single().UnavailableReason);
         rescues.Verify(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest, bool>>>(), It.IsAny<Expression<Func<RescueRequest, object>>>(), It.IsAny<int>(), It.Is<int>(size => size > 100), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ProbationSupporterIsExposedOnlyAsDispatcherRecoveryCandidate()
+    {
+        var sosId = Guid.NewGuid();
+        var probation = Supporter(106.001);
+        probation.SupporterStatus = "probation";
+        probation.IsAvailableForSupport = false;
+        var users = new Mock<IUserRepository>();
+        var sos = new Mock<ISosRequestRepository>();
+        var rescues = new Mock<IRescueRepository>();
+        users.Setup(r => r.GetUsersAsync("Supporter", null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([probation]);
+        sos.Setup(r => r.GetByRequestIdAsync(sosId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            new SosRequest { SosRequestId = sosId, RequesterUserId = Guid.NewGuid(), Status = "active", Location = new Point(106, 10) });
+        rescues.Setup(r => r.GetActiveBySosAsync(sosId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        rescues.Setup(r => r.GetBusySupporterIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        rescues.Setup(r => r.GetPageAsync(It.IsAny<Expression<Func<RescueRequest, bool>>>(),
+                It.IsAny<Expression<Func<RescueRequest, object>>>(), 1, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Array.Empty<RescueRequest>(), 0));
+        var coordination = new Mock<ISupporterCoordinationService>();
+        coordination.Setup(c => c.AssignmentsAsync(sosId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await new DispatcherRescueService(
+            sos.Object, users.Object, rescues.Object, coordination.Object, TimeProvider.System)
+            .GetSupportersAsync(sosId);
+
+        Assert.IsTrue(result.Single().CanInvite);
+        Assert.IsTrue(result.Single().IsRecoveryCandidate);
+        Assert.IsFalse(result.Single().IsReadyToHelp);
     }
 
     private static AppUser Supporter(double longitude) => new() {

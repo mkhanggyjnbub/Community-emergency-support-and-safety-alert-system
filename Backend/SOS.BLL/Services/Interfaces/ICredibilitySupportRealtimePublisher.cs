@@ -12,6 +12,10 @@ public interface ICredibilitySupportRealtimePublisher
         AccountMetricChangedDto change,
         CancellationToken cancellationToken = default);
 
+    Task PublishSupporterLifecycleChangedAsync(
+        AccountMetricChangedDto change,
+        CancellationToken cancellationToken = default);
+
     Task PublishSupporterPerformanceChangedAsync(
         AccountMetricChangedDto change,
         CancellationToken cancellationToken = default);

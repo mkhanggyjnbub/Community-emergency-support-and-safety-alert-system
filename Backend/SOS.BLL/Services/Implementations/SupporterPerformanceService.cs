@@ -1,9 +1,12 @@
+using SOS.BLL.Policies.Credibility;
 using Microsoft.Extensions.Logging;
 using SOS.BLL.DTOs.SupporterPerformance;
 using SOS.BLL.DTOs.Realtime;
+using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
@@ -24,12 +27,15 @@ public sealed class SupporterPerformanceService(
         var target = ResolveTarget(actorId, actorRole, targetUserId, allowMapModerator: false);
         var user = await repository.GetUserAsync(target, cancellationToken)
             ?? throw new KeyNotFoundException($"User with ID '{target}' was not found.");
-        if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Support points are only available for Supporter accounts.");
+        if (!HasSupporterHistory(user))
+            throw new InvalidOperationException("Support points are only available for Supporters or demoted former Supporters.");
         return new SupportPointResponseDto(
             user.AppUserId,
             user.FullName,
-            user.SupporterPerformance?.CurrentSupportPoints ?? 0);
+            user.SupporterPerformance?.CurrentSupportPoints ?? 0,
+            user.UserType,
+            user.SupporterStatus,
+            user.ToLifecycleSummary(timeProvider.GetUtcNow().UtcDateTime));
     }
 
     public async Task<SupporterPerformanceResponseDto> GetPerformanceAsync(
@@ -45,15 +51,16 @@ public sealed class SupporterPerformanceService(
             cancellationToken);
         var user = await repository.GetUserAsync(target, cancellationToken)
             ?? throw new KeyNotFoundException($"User with ID '{target}' was not found.");
-        if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Performance is only available for Supporter accounts.");
+        if (!HasSupporterHistory(user))
+            throw new InvalidOperationException("Performance is only available for Supporters or demoted former Supporters.");
         var metrics = await repository.GetTaskMetricsAsync(target, cancellationToken);
         // Active assignments have no final outcome yet, so they must not lower the success rate.
         var completedDecisions = metrics.Completed + metrics.Cancelled + metrics.Declined;
         var successRate = completedDecisions == 0
             ? 0
             : Math.Round((decimal)metrics.Completed * 100 / completedDecisions, 2);
-        var mayViewSupportPoints = IsRole(actorRole, "Supporter") ||
+        var mayViewSupportPoints = target == actorId && HasSupporterHistory(user) ||
+                                   IsRole(actorRole, "Supporter") ||
                                    IsRole(actorRole, "Dispatcher") ||
                                    IsRole(actorRole, "Administrator");
         return new SupporterPerformanceResponseDto(
@@ -66,7 +73,9 @@ public sealed class SupporterPerformanceService(
             metrics.Cancelled,
             metrics.Declined,
             successRate,
-            metrics.AverageResponseSeconds);
+            metrics.AverageResponseSeconds,
+            user.SupporterStatus,
+            user.ToLifecycleSummary(timeProvider.GetUtcNow().UtcDateTime));
     }
 
     private async Task<Guid> ResolvePerformanceTargetAsync(
@@ -98,8 +107,8 @@ public sealed class SupporterPerformanceService(
         var target = ResolveTarget(actorId, actorRole, targetUserId, allowMapModerator: false);
         var user = await repository.GetUserAsync(target, cancellationToken)
             ?? throw new KeyNotFoundException($"User with ID '{target}' was not found.");
-        if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Support point history is only available for Supporter accounts.");
+        if (!HasSupporterHistory(user))
+            throw new InvalidOperationException("Support point history is only available for Supporters or demoted former Supporters.");
         pageNumber = Math.Max(1, pageNumber);
         pageSize = pageSize is >= 1 and <= 100 ? pageSize : 10;
         var (items, total) = await repository.GetHistoryAsync(target, pageNumber, pageSize, cancellationToken);
@@ -148,6 +157,32 @@ public sealed class SupporterPerformanceService(
             NotificationConstants.SupportPointChangedType,
             history.SupportPointHistoryId,
             cancellationToken);
+        var updatedUser = await repository.GetUserAsync(request.TargetUserId, cancellationToken);
+        var lifecycleEvent = updatedUser?.SupporterPerformance is null
+            ? null
+            : SupporterLifecycleJson.ReadEvents(updatedUser.SupporterPerformance.LifecycleData)
+                .FirstOrDefault(item => item.SupportPointHistoryId == history.SupportPointHistoryId);
+        if (updatedUser is not null && lifecycleEvent is not null)
+        {
+            var lifecycle = updatedUser.ToLifecycleSummary(timeProvider.GetUtcNow().UtcDateTime);
+            await TryNotifyAsync(
+                () => notifier!.NotifySupporterLifecycleChangedAsync(
+                    updatedUser.AppUserId,
+                    lifecycleEvent.EventType,
+                    updatedUser.SupporterStatus,
+                    history.BalanceAfter,
+                    lifecycleEvent.Reason,
+                    lifecycle?.CooldownUntil,
+                    cancellationToken),
+                "supporter_lifecycle_changed",
+                lifecycleEvent.EventId,
+                cancellationToken);
+            await PublishSupporterLifecycleChangedAsync(
+                updatedUser.AppUserId,
+                lifecycleEvent.EventType,
+                lifecycleEvent.EventId,
+                cancellationToken);
+        }
         await PublishSupportPointsChangedAsync(
             request.TargetUserId,
             "manual_adjustment",
@@ -162,8 +197,17 @@ public sealed class SupporterPerformanceService(
         CreateSupportPointRestoreRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        if (!IsRole(actorRole, "Supporter"))
-            throw new UnauthorizedAccessException("Only Supporters can request restoration of support points.");
+        if (!IsRole(actorRole, "Supporter") && !IsRole(actorRole, "Customer"))
+            throw new UnauthorizedAccessException("Only Supporters or demoted former Supporters can request restoration of support points.");
+        if (IsRole(actorRole, "Customer"))
+        {
+            var requester = await repository.GetUserAsync(supporterId, cancellationToken)
+                ?? throw new KeyNotFoundException("Account not found.");
+            if (!string.Equals(requester.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase) ||
+                requester.SupporterPerformance is null)
+                throw new UnauthorizedAccessException(
+                    "Only demoted former Supporters can request Support Point restoration as a Customer.");
+        }
         var content = request.RequestContent?.Trim() ?? string.Empty;
         if (content.Length is < 10 or > 2000)
             throw new ArgumentException("Request content must contain between 10 and 2000 characters.");
@@ -191,7 +235,8 @@ public sealed class SupporterPerformanceService(
             () => notifier!.NotifySupportRestoreRequestedAsync(
                 supporterId,
                 created.RestoreRequestId,
-                cancellationToken),
+                cancellationToken,
+                RestoreRequestReviewPolicy.ResolveSourceRole(history.ViolationRecord?.SourceReport)),
             NotificationConstants.SupportRestoreRequestedType,
             created.RestoreRequestId,
             cancellationToken);
@@ -200,7 +245,8 @@ public sealed class SupporterPerformanceService(
             created.RestoreRequestId,
             "created",
             created.Status,
-            cancellationToken);
+            cancellationToken,
+            RestoreRequestReviewPolicy.ResolveSourceRole(history.ViolationRecord?.SourceReport));
         return new SupportPointRestoreRequestResponseDto(
             created.RestoreRequestId,
             created.RequesterUserId,
@@ -215,7 +261,7 @@ public sealed class SupporterPerformanceService(
         SupportPointRestoreRequestListRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        EnsureAdministrator(actorRole, "view Support Point restore requests");
+        var staffRole = RestoreRequestReviewPolicy.RequireStaffRole(actorRole);
         var normalizedStatus = NormalizeRestoreStatus(request.Status);
         var pageNumber = Math.Max(1, request.PageNumber);
         var pageSize = request.PageSize is >= 1 and <= 100 ? request.PageSize : 10;
@@ -224,6 +270,7 @@ public sealed class SupporterPerformanceService(
             normalizedStatus,
             pageNumber,
             pageSize,
+            staffRole,
             cancellationToken);
 
         return new SupportPointRestoreRequestListResponseDto(
@@ -239,11 +286,11 @@ public sealed class SupporterPerformanceService(
         Guid restoreRequestId,
         CancellationToken cancellationToken = default)
     {
-        EnsureAdministrator(actorRole, "view Support Point restore requests");
+        var staffRole = RestoreRequestReviewPolicy.RequireStaffRole(actorRole);
         if (restoreRequestId == Guid.Empty)
             throw new ArgumentException("Restore request ID is required.", nameof(restoreRequestId));
 
-        var request = await repository.GetRestoreRequestByIdAsync(restoreRequestId, cancellationToken)
+        var request = await repository.GetRestoreRequestByIdAsync(restoreRequestId, staffRole, cancellationToken)
             ?? throw new KeyNotFoundException(
                 $"Support Point restore request with ID '{restoreRequestId}' was not found.");
         return MapRestoreRequest(request);
@@ -256,7 +303,7 @@ public sealed class SupporterPerformanceService(
         ReviewSupportPointRestoreRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        EnsureAdministrator(actorRole, "review Support Point restore requests");
+        var staffRole = RestoreRequestReviewPolicy.RequireStaffRole(actorRole);
         if (reviewerStaffId == Guid.Empty || restoreRequestId == Guid.Empty)
             throw new ArgumentException("Reviewer and restore request IDs are required.", nameof(request));
 
@@ -268,11 +315,13 @@ public sealed class SupporterPerformanceService(
         if (reviewNote.Length is < 5 or > 1000)
             throw new ArgumentException("ReviewNote must be between 5 and 1000 characters.", nameof(request));
 
-        var existing = await repository.GetRestoreRequestByIdAsync(restoreRequestId, cancellationToken)
+        var existing = await repository.GetRestoreRequestByIdAsync(restoreRequestId, staffRole, cancellationToken)
             ?? throw new KeyNotFoundException(
                 $"Support Point restore request with ID '{restoreRequestId}' was not found.");
         if (!string.Equals(existing.Status, "pending", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("This restore request has already been reviewed.");
+        var previousUserType = existing.RequesterUser.UserType;
+        var previousSupporterStatus = existing.RequesterUser.SupporterStatus;
 
         var history = existing.SupportPointHistory
             ?? throw new InvalidOperationException(
@@ -304,6 +353,7 @@ public sealed class SupporterPerformanceService(
         var reviewed = await repository.ReviewRestoreRequestAsync(
             restoreRequestId,
             reviewerStaffId,
+            staffRole,
             decision,
             restoredPoints,
             reviewNote,
@@ -326,7 +376,8 @@ public sealed class SupporterPerformanceService(
             reviewed.RestoreRequestId,
             "reviewed",
             reviewed.Status,
-            cancellationToken);
+            cancellationToken,
+            staffRole);
         if (string.Equals(reviewed.Status, "approved", StringComparison.OrdinalIgnoreCase))
         {
             await PublishSupportPointsChangedAsync(
@@ -334,6 +385,33 @@ public sealed class SupporterPerformanceService(
                 "restoration",
                 reviewed.RestoreRequestId,
                 cancellationToken);
+            var updatedUser = await repository.GetUserAsync(
+                reviewed.RequesterUserId, cancellationToken);
+            if (updatedUser?.SupporterPerformance is not null &&
+                (!string.Equals(previousUserType, updatedUser.UserType, StringComparison.OrdinalIgnoreCase) ||
+                 !string.Equals(previousSupporterStatus, updatedUser.SupporterStatus,
+                     StringComparison.OrdinalIgnoreCase)))
+            {
+                var lifecycle = updatedUser.ToLifecycleSummary(
+                    timeProvider.GetUtcNow().UtcDateTime);
+                await TryNotifyAsync(
+                    () => notifier!.NotifySupporterLifecycleChangedAsync(
+                        updatedUser.AppUserId,
+                        "support_point_restoration_status_changed",
+                        updatedUser.SupporterStatus,
+                        updatedUser.SupporterPerformance.CurrentSupportPoints,
+                        "An approved Support Point restoration changed your Supporter status.",
+                        lifecycle?.CooldownUntil,
+                        cancellationToken),
+                    "supporter_lifecycle_changed",
+                    updatedUser.AppUserId,
+                    cancellationToken);
+                await PublishSupporterLifecycleChangedAsync(
+                    updatedUser.AppUserId,
+                    "support_point_restoration_status_changed",
+                    reviewed.RestoreRequestId,
+                    cancellationToken);
+            }
         }
         return MapRestoreRequest(reviewed);
     }
@@ -350,6 +428,12 @@ public sealed class SupporterPerformanceService(
 
     private static bool IsRole(string actual, string expected) =>
         string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasSupporterHistory(AppUser user) =>
+        string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(user.UserType, "Customer", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(user.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase) &&
+        user.SupporterPerformance is not null;
 
     private static void EnsureAdministrator(string actorRole, string action)
     {
@@ -390,7 +474,7 @@ public sealed class SupporterPerformanceService(
             request.ReviewNote,
             request.ReviewedByStaffId,
             request.CreatedAt,
-            request.ReviewedAt);
+            request.ReviewedAt, history.ViolationRecord?.SourceReportId);
     }
 
     private static SupportPointHistoryItemDto MapHistory(SupportPointHistory history) => new(
@@ -450,12 +534,32 @@ public sealed class SupporterPerformanceService(
             cancellationToken);
     }
 
+    private Task PublishSupporterLifecycleChangedAsync(
+        Guid userId,
+        string changeType,
+        Guid? resourceId,
+        CancellationToken cancellationToken)
+    {
+        if (realtimePublisher is null) return Task.CompletedTask;
+        return RealtimePublishHelper.TryPublishAsync(
+            () => realtimePublisher.PublishSupporterLifecycleChangedAsync(
+                new AccountMetricChangedDto(
+                    Guid.NewGuid(), userId, changeType, resourceId,
+                    timeProvider.GetUtcNow().UtcDateTime),
+                cancellationToken),
+            logger,
+            CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
+            resourceId ?? userId,
+            cancellationToken);
+    }
+
     private Task PublishRestoreRequestChangedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,
         string operation,
         string status,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string staffRole)
     {
         if (realtimePublisher is null) return Task.CompletedTask;
         return RealtimePublishHelper.TryPublishAsync(
@@ -463,7 +567,7 @@ public sealed class SupporterPerformanceService(
                 new RestoreRequestChangedDto(
                     Guid.NewGuid(), requesterUserId, restoreRequestId,
                     "support_points", operation, status,
-                    timeProvider.GetUtcNow().UtcDateTime),
+                    timeProvider.GetUtcNow().UtcDateTime, staffRole),
                 cancellationToken),
             logger,
             CredibilityRealtimeConstants.RestoreRequestChangedEvent,

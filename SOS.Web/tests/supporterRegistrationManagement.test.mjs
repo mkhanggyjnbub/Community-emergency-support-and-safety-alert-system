@@ -17,8 +17,13 @@ test('Administrator and MapModerator cannot load applications',async()=>{
   expect(service.list).not.toHaveBeenCalled();
  }
 });
-test('Dispatcher must supply rejection reason and reviewed application becomes read-only',async()=>{
+test('Dispatcher must supply review reason and reviewed application becomes read-only',async()=>{
  await mountRegistrationManagement();document.querySelector('#registrationRows .registration-row').click();await settle();document.getElementById('registrationReject').click();await settle();expect(service.reject).not.toHaveBeenCalled();
  document.getElementById('registrationRejectionReason').value='Please provide more information';service.reject.mockResolvedValue({status:'rejected'});service.detail.mockResolvedValue({...item,application:{...item.application,status:'rejected'}});document.getElementById('registrationReject').click();document.querySelector('.system-dialog__button--primary').click();await settle();
  expect(service.reject).toHaveBeenCalledWith('application','Please provide more information');expect(document.getElementById('registrationReview').hidden).toBe(true);
+});
+test('Dispatcher approval sends the required review reason',async()=>{
+ await mountRegistrationManagement();document.querySelector('#registrationRows .registration-row').click();await settle();document.getElementById('registrationApprove').click();await settle();expect(service.approve).not.toHaveBeenCalled();
+ document.getElementById('registrationRejectionReason').value='Eligibility and identity verified';service.approve.mockResolvedValue({status:'approved'});service.detail.mockResolvedValue({...item,application:{...item.application,status:'approved'}});document.getElementById('registrationApprove').click();document.querySelector('.system-dialog__button--primary').click();await settle();
+ expect(service.approve).toHaveBeenCalledWith('application','Eligibility and identity verified');
 });

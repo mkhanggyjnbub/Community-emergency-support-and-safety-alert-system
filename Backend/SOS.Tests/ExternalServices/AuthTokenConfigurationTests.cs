@@ -21,4 +21,18 @@ public sealed class AuthTokenConfigurationTests
         Assert.IsTrue(device.FindProperty(nameof(LoginDevice.RevokedAt))!.IsConcurrencyToken);
         Assert.IsTrue(entity.FindProperty(nameof(AuthToken.UsedAt))!.IsConcurrencyToken);
     }
+
+    [TestMethod]
+    public void EvidenceAccessAuditModel_TracksRequestAndGrantDependencies()
+    {
+        using var context = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
+            .UseNpgsql("Host=localhost;Database=model_validation", options => options.UseNetTopologySuite()).Options);
+        var audit = context.Model.FindEntityType(typeof(EvidenceAccessAuditLog))!;
+        var foreignKeys = audit.GetForeignKeys().ToArray();
+
+        Assert.IsTrue(foreignKeys.Any(key => key.PrincipalEntityType.ClrType == typeof(EvidenceAccessRequest)
+            && key.Properties.Single().Name == nameof(EvidenceAccessAuditLog.EvidenceAccessRequestId)));
+        Assert.IsTrue(foreignKeys.Any(key => key.PrincipalEntityType.ClrType == typeof(EvidenceAccessGrant)
+            && key.Properties.Single().Name == nameof(EvidenceAccessAuditLog.EvidenceAccessGrantId)));
+    }
 }

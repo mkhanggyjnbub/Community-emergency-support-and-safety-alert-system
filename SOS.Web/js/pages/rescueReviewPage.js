@@ -42,7 +42,7 @@ function createDecisionDialog() {
   const dialog = element("dialog", "rescue-review-dialog");
   const form = element("form", "rescue-review-dialog__form");
   form.method = "dialog";
-  const title = element("h2", "", "Review rescue completion");
+  const title = element("h2", "", "Review rescue reward");
   const image = element("img", "rescue-review-dialog__image");
   image.alt = "Supporter completion evidence";
   const context = element("p", "rescue-review-dialog__context");
@@ -79,9 +79,9 @@ function createDecisionDialog() {
   const actions = element("div", "rescue-review-dialog__actions");
   const cancel = element("button", "rescue-review-cancel", "Cancel");
   cancel.type = "button";
-  const reject = element("button", "rescue-review-reject", "Reject");
+  const reject = element("button", "rescue-review-reject", "Reject reward");
   reject.type = "button";
-  const approve = element("button", "rescue-review-approve", "Approve & award points");
+  const approve = element("button", "rescue-review-approve", "Approve & award 5 points");
   approve.type = "button";
   actions.append(cancel, reject, approve);
   form.append(title, image, context, policy, overrideArea, label, feedback, actions);
@@ -102,7 +102,7 @@ function policyFact(label, value) {
 function renderRewardPolicy(modal, policy) {
   modal.policySummary.replaceChildren(
     policyFact("Reward", `${policy.rewardPoints} points`),
-    policyFact("Awarded today", `${policy.pointsAwardedToday} / ${policy.dailyPointCap}`),
+    policyFact("Awarded today", `${policy.pointsAwardedToday} points`),
     policyFact("Pair rewards / 24h", String(policy.samePairRewardsLast24Hours)),
     policyFact("Pair rewards / 30d", String(policy.samePairRewardsLast30Days)),
   );
@@ -131,17 +131,17 @@ function renderRewardPolicy(modal, policy) {
   modal.override.checked = false;
   modal.overrideReason.value = "";
   modal.overrideReason.disabled = true;
-  modal.approve.disabled = Boolean(policy.dailyCapWouldBeExceeded);
+  modal.approve.disabled = false;
   if (policy.dailyCapWouldBeExceeded) {
-    modal.feedback.textContent = `Approval is blocked: this award would exceed ${policy.dailyPointCap} points today.`;
+    modal.feedback.textContent = `This Supporter has passed the ${policy.dailyPointCap}-point daily review threshold. Approval is still allowed after verification.`;
   }
 }
 
 export async function mountRescueReviewPage(root, { rescues = rescueService } = {}) {
   root.querySelectorAll("[data-supporter-rescue]").forEach((node) => { node.hidden = true; });
   const heading = root.querySelector("[data-rescue-heading]");
-  heading.querySelector("h1").textContent = "Rescue completion review";
-  heading.querySelector("p").textContent = "Verify supporter evidence before completing a rescue and awarding points.";
+  heading.querySelector("h1").textContent = "Rescue reward review";
+  heading.querySelector("p").textContent = "The rescue is already complete. Verify supporter evidence before awarding 5 points.";
   const panel = root.querySelector("[data-rescue-review-panel]");
   const list = root.querySelector("[data-rescue-review-list]");
   const summary = root.querySelector("[data-rescue-review-summary]");
@@ -251,7 +251,7 @@ export async function mountRescueReviewPage(root, { rescues = rescueService } = 
     if (!selected || decisionBusy) return;
     const note = modal.note.value.trim();
     if (!approved && !note) {
-      modal.feedback.textContent = "Enter a reason before rejecting this completion.";
+      modal.feedback.textContent = "Enter a reason before rejecting this reward.";
       modal.note.focus();
       return;
     }
@@ -269,7 +269,7 @@ export async function mountRescueReviewPage(root, { rescues = rescueService } = 
     }
     decisionBusy = true;
     modal.approve.disabled = modal.reject.disabled = true;
-    modal.feedback.textContent = approved ? "Approving completion..." : "Rejecting completion...";
+    modal.feedback.textContent = approved ? "Approving reward..." : "Rejecting reward...";
     try {
       await rescues.reviewCompletion(selected.rescueRequestId, approved, note, {
         overridePairLimit,
@@ -283,7 +283,7 @@ export async function mountRescueReviewPage(root, { rescues = rescueService } = 
     } finally {
       decisionBusy = false;
       modal.reject.disabled = false;
-      modal.approve.disabled = Boolean(selected?.rewardPolicy?.dailyCapWouldBeExceeded);
+      modal.approve.disabled = false;
     }
   }
 

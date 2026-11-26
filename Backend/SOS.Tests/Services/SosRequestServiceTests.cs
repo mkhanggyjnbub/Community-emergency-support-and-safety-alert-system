@@ -299,6 +299,8 @@ public sealed class SosRequestServiceTests
         var own = CreateActiveRequest();
         own.RequesterUserId = actorId;
         own.RequesterUser.AppUserId = actorId;
+        own.RequesterUser.PhoneNumber = "0909123456";
+        own.RequesterUser.AvatarUrl = "https://example.test/requester.jpg";
         own.RescueRequests.Add(new RescueRequest
         {
             RescueRequestId = Guid.NewGuid(),
@@ -328,6 +330,8 @@ public sealed class SosRequestServiceTests
 
         Assert.HasCount(1, result);
         Assert.AreEqual(own.SosRequestId, result[0].SosRequestId);
+        Assert.AreEqual("0909123456", result[0].RequesterPhoneNumber);
+        Assert.AreEqual("https://example.test/requester.jpg", result[0].RequesterAvatarUrl);
         Assert.AreEqual(2, result[0].AcceptedSupporterCount);
         Assert.AreEqual("on_the_way", result[0].ProgressStage);
     }
@@ -840,6 +844,11 @@ public sealed class SosRequestServiceTests
             return Task.FromResult<SosRequest?>(
                 Entity.SosRequestId == sosRequestId ? Entity : null);
         }
+
+        public Task<IReadOnlyList<AdditionalRescueRequest>> GetAdditionalRescueRequestsAsync(
+            int limit,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AdditionalRescueRequest>>([]);
 
         public Task<IReadOnlyList<SosRequest>> GetActiveAsync(
             CancellationToken cancellationToken = default)

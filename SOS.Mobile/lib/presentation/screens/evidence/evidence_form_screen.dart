@@ -43,6 +43,8 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
   bool _saving = false;
 
   bool get _editing => widget.initial != null;
+  bool get _sosAttachmentsLocked =>
+      widget.initial?.sourceType.toUpperCase() == 'SOS';
   List<EvidenceAttachmentModel> get _activeExisting =>
       widget.initial?.attachments
           .where(
@@ -95,6 +97,7 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
   Future<void> _takePhoto() => _pickImage(fromCamera: true);
 
   Future<void> _pickImage({required bool fromCamera}) async {
+    if (_sosAttachmentsLocked) return;
     final media = context.read<EvidenceMediaProvider>();
     final remaining = _remainingPhotoSlots(media);
     if (remaining <= 0) {
@@ -113,7 +116,7 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
   }
 
   Future<void> _toggleRecording() async {
-    if (_saving) return;
+    if (_saving || _sosAttachmentsLocked) return;
     final media = context.read<EvidenceMediaProvider>();
     try {
       if (media.isRecording) {
@@ -289,50 +292,54 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _AttachmentAction(
-                            icon: Icons.add_photo_alternate_outlined,
-                            label: 'Add photo',
-                            onPressed:
-                                _saving ||
-                                    media.isRecording ||
-                                    _remainingPhotoSlots(media) <= 0
-                                ? null
-                                : _pickFromGallery,
+                    if (_sosAttachmentsLocked)
+                      const _LockedSosAttachmentsNotice()
+                    else ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _AttachmentAction(
+                              icon: Icons.add_photo_alternate_outlined,
+                              label: 'Add photo',
+                              onPressed:
+                                  _saving ||
+                                      media.isRecording ||
+                                      _remainingPhotoSlots(media) <= 0
+                                  ? null
+                                  : _pickFromGallery,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _AttachmentAction(
-                            icon: Icons.camera_alt_outlined,
-                            label: 'Take photo',
-                            filled: true,
-                            onPressed:
-                                _saving ||
-                                    media.isRecording ||
-                                    _remainingPhotoSlots(media) <= 0
-                                ? null
-                                : _takePhoto,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _AttachmentAction(
+                              icon: Icons.camera_alt_outlined,
+                              label: 'Take photo',
+                              filled: true,
+                              onPressed:
+                                  _saving ||
+                                      media.isRecording ||
+                                      _remainingPhotoSlots(media) <= 0
+                                  ? null
+                                  : _takePhoto,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: _AttachmentAction(
-                        icon: media.isRecording
-                            ? Icons.stop_circle_outlined
-                            : Icons.mic_none_rounded,
-                        label: media.isRecording
-                            ? 'Stop ${_formatDuration(media.recordingDuration)}'
-                            : 'Record audio',
-                        filled: true,
-                        onPressed: _saving ? null : _toggleRecording,
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: _AttachmentAction(
+                          icon: media.isRecording
+                              ? Icons.stop_circle_outlined
+                              : Icons.mic_none_rounded,
+                          label: media.isRecording
+                              ? 'Stop ${_formatDuration(media.recordingDuration)}'
+                              : 'Record audio',
+                          filled: true,
+                          onPressed: _saving ? null : _toggleRecording,
+                        ),
+                      ),
+                    ],
                     if (count == 0) ...[
                       const SizedBox(height: 14),
                       const _EmptyAttachments(),
@@ -351,11 +358,13 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
                         title: 'Photo ${attachment.sortOrder + 1}',
                         subtitle:
                             'IMAGE · ${_formatBytes(attachment.fileSizeBytes)}',
-                        onRemove: () => setState(
-                          () => _removedAttachmentIds.add(
-                            attachment.evidenceAttachmentId,
-                          ),
-                        ),
+                        onRemove: _sosAttachmentsLocked
+                            ? null
+                            : () => setState(
+                                () => _removedAttachmentIds.add(
+                                  attachment.evidenceAttachmentId,
+                                ),
+                              ),
                       ),
                     ],
                     for (
@@ -394,11 +403,13 @@ class _EvidenceFormScreenState extends State<_EvidenceFormView> {
                         isPlaying: media.isPlaying,
                         isLoading: media.isLoadingAudio,
                         onPlay: () => _playAudio(remote: existingAudio),
-                        onRemove: () => setState(
-                          () => _removedAttachmentIds.add(
-                            existingAudio.evidenceAttachmentId,
-                          ),
-                        ),
+                        onRemove: _sosAttachmentsLocked
+                            ? null
+                            : () => setState(
+                                () => _removedAttachmentIds.add(
+                                  existingAudio.evidenceAttachmentId,
+                                ),
+                              ),
                       ),
                     ],
                   ],
@@ -516,12 +527,12 @@ class _AttachmentCard extends StatelessWidget {
     required this.leading,
     required this.title,
     required this.subtitle,
-    required this.onRemove,
+    this.onRemove,
   });
   final Widget leading;
   final String title;
   final String subtitle;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -555,11 +566,12 @@ class _AttachmentCard extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          tooltip: 'Remove attachment',
-          onPressed: onRemove,
-          icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B)),
-        ),
+        if (onRemove != null)
+          IconButton(
+            tooltip: 'Remove attachment',
+            onPressed: onRemove,
+            icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B)),
+          ),
       ],
     ),
   );
@@ -604,14 +616,14 @@ class _AudioCard extends StatelessWidget {
     required this.isPlaying,
     required this.isLoading,
     required this.onPlay,
-    required this.onRemove,
+    this.onRemove,
   });
   final String title;
   final String subtitle;
   final bool isPlaying;
   final bool isLoading;
   final VoidCallback onPlay;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -643,10 +655,12 @@ class _AudioCard extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          onPressed: onRemove,
-          icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B)),
-        ),
+        if (onRemove != null)
+          IconButton(
+            tooltip: 'Remove attachment',
+            onPressed: onRemove,
+            icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B)),
+          ),
       ],
     ),
   );
@@ -710,6 +724,35 @@ class _EmptyAttachments extends StatelessWidget {
           'Choose a photo, take a new one, or record audio.',
           textAlign: TextAlign.center,
           style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+        ),
+      ],
+    ),
+  );
+}
+
+class _LockedSosAttachmentsNotice extends StatelessWidget {
+  const _LockedSosAttachmentsNotice();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('sos-evidence-attachments-locked'),
+    width: double.infinity,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFFD8E8E2)),
+    ),
+    child: const Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.lock_outline_rounded, color: AppPalette.primaryDark),
+        SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'Photos and audio captured during SOS are locked. You can only edit the name and description.',
+            style: TextStyle(color: Color(0xFF47645B), height: 1.35),
+          ),
         ),
       ],
     ),

@@ -9,4 +9,9 @@ public sealed class SupporterRegistration
     public DateTime? ReviewedAt { get; set; }
     public Guid? ReviewedByStaffId { get; set; }
     public string? RejectionReason { get; set; }
+    public string ApplicationType { get; set; } = "initial";
+    public Guid? DemotionEventId { get; set; }
+    public int? SupportPointsAtSubmission { get; set; }
+    public int? CredibilityScoreAtSubmission { get; set; }
+    public string? ReviewNote { get; set; }
 }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
+import '../../../models/supporter_registration.dart';
 import '../../../providers/supporter_registration_provider.dart';
 import '../../../providers/credibility_provider.dart';
 import '../../components/credibility_access_guard.dart';
@@ -41,6 +42,9 @@ class _SupporterRegistrationScreenState
     final credibility = context.watch<CredibilityProvider>();
     final registrationAccess = credibility.accessFor('SUPPORTER_REGISTER');
     final registrationAllowed = registrationAccess?.isAllowed == true;
+    final reinstatementBlocked =
+        state?.applicationType == 'reinstatement' &&
+        state?.cooldownUntil?.isAfter(DateTime.now().toUtc()) == true;
     return Scaffold(
       backgroundColor: AppPalette.ground,
       appBar: AppBar(
@@ -67,7 +71,45 @@ class _SupporterRegistrationScreenState
               ),
             ),
           if (state != null) ...[
-            if (!state.verified) ...[
+            if (reinstatementBlocked)
+              Card(
+                color: const Color(0xFFFFF7ED),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.lock_clock_outlined,
+                        color: Color(0xFFB45309),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Supporter reinstatement is locked',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF92400E),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(_reinstatementBlockMessage(state)),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Identity verification and application actions will be available after all reinstatement requirements are met.',
+                              style: TextStyle(color: Color(0xFF64748B)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (!state.verified && !reinstatementBlocked) ...[
               const Text('Verify your identity through eKYC before applying.'),
               FilledButton.icon(
                 onPressed: p.busy
@@ -121,6 +163,16 @@ class _SupporterRegistrationScreenState
               ),
             if (state.role == 'Supporter')
               const Text('Your account is already a Supporter.'),
+            if (!state.canApply &&
+                !reinstatementBlocked &&
+                state.eligibilityMessage != null)
+              Card(
+                color: const Color(0xFFFFF7ED),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(state.eligibilityMessage!),
+                ),
+              ),
             if (state.canApply) ...[
               if (!registrationAllowed)
                 Card(
@@ -171,9 +223,10 @@ class _SupporterRegistrationScreenState
                 enabled: !p.busy && registrationAllowed,
                 maxLength: 1000,
                 maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Why would you like to become a Supporter? (optional)',
+                decoration: InputDecoration(
+                  labelText: state.applicationType == 'reinstatement'
+                      ? 'Why should your Supporter access be restored? (optional)'
+                      : 'Why would you like to become a Supporter? (optional)',
                   alignLabelWithHint: true,
                   border: OutlineInputBorder(),
                 ),
@@ -187,15 +240,21 @@ class _SupporterRegistrationScreenState
                         if (submitted && context.mounted) {
                           reason.clear();
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
+                            SnackBar(
                               content: Text(
-                                'Supporter application submitted. Please wait for review.',
+                                state.applicationType == 'reinstatement'
+                                    ? 'Supporter reinstatement request submitted. Please wait for review.'
+                                    : 'Supporter application submitted. Please wait for review.',
                               ),
                             ),
                           );
                         }
                       },
-                child: const Text('Submit application'),
+                child: Text(
+                  state.applicationType == 'reinstatement'
+                      ? 'Request reinstatement'
+                      : 'Submit application',
+                ),
               ),
             ],
           ],
@@ -206,5 +265,18 @@ class _SupporterRegistrationScreenState
         ],
       ),
     );
+  }
+
+  String _reinstatementBlockMessage(SupporterRegistrationState state) {
+    final cooldownUntil = state.cooldownUntil;
+    if (cooldownUntil == null) {
+      return state.eligibilityMessage ??
+          'This account is not currently eligible to request Supporter reinstatement.';
+    }
+    final local = cooldownUntil.toLocal();
+    String twoDigits(int value) => value.toString().padLeft(2, '0');
+    return 'You can request reinstatement after '
+        '${twoDigits(local.day)}/${twoDigits(local.month)}/${local.year} '
+        '${twoDigits(local.hour)}:${twoDigits(local.minute)}.';
   }
 }

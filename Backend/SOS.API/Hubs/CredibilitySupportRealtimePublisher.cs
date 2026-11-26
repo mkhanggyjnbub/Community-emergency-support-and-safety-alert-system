@@ -26,6 +26,15 @@ public sealed class CredibilitySupportRealtimePublisher(
             change,
             cancellationToken);
 
+    public Task PublishSupporterLifecycleChangedAsync(
+        AccountMetricChangedDto change,
+        CancellationToken cancellationToken = default) =>
+        SendToMetricAudienceAsync(
+            change.SubjectUserId,
+            CredibilityRealtimeConstants.SupporterLifecycleChangedEvent,
+            change,
+            cancellationToken);
+
     public Task PublishSupporterPerformanceChangedAsync(
         AccountMetricChangedDto change,
         CancellationToken cancellationToken = default) =>
@@ -41,7 +50,12 @@ public sealed class CredibilitySupportRealtimePublisher(
         hubContext.Clients
             .Groups(
                 SafetyAlertHub.UserGroup(change.RequesterUserId),
-                SafetyAlertHub.AdministratorsGroup)
+                change.StaffRole switch
+                {
+                    "Dispatcher" => SafetyAlertHub.SupporterDispatchersGroup,
+                    "MapModerator" => SafetyAlertHub.MapManagersGroup,
+                    _ => SafetyAlertHub.AdministratorsGroup
+                })
             .SendAsync(
                 CredibilityRealtimeConstants.RestoreRequestChangedEvent,
                 change,

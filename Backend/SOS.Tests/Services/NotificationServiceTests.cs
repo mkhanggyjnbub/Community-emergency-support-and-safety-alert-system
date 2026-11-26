@@ -474,11 +474,14 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task NotifyCredibilityRestoreRequested_SendsOnlyToActiveAdministrators()
+    [DataRow("Administrator")]
+    [DataRow("Dispatcher")]
+    [DataRow("MapModerator")]
+    public async Task NotifyCredibilityRestoreRequested_SendsOnlyToActiveStaffForTheRequestRole(string staffRole)
     {
         var requesterId = Guid.NewGuid();
         var restoreRequestId = Guid.NewGuid();
-        var activeAdministratorId = Guid.NewGuid();
+        var activeReviewerId = Guid.NewGuid();
         var repository = new NotificationRepositoryStub();
         var publisher = new RealtimePublisherStub();
         var staffRepository = new StaffRepositoryStub
@@ -487,20 +490,20 @@ public sealed class NotificationServiceTests
             [
                 new Staff
                 {
-                    StaffId = activeAdministratorId,
-                    Position = "Administrator",
+                    StaffId = activeReviewerId,
+                    Position = staffRole,
                     Status = "active"
                 },
                 new Staff
                 {
                     StaffId = Guid.NewGuid(),
-                    Position = "Administrator",
+                    Position = staffRole,
                     Status = "inactive"
                 },
                 new Staff
                 {
                     StaffId = Guid.NewGuid(),
-                    Position = "Dispatcher",
+                    Position = staffRole == "Administrator" ? "Dispatcher" : "Administrator",
                     Status = "active"
                 }
             ]
@@ -514,7 +517,7 @@ public sealed class NotificationServiceTests
             NullLogger<NotificationService>.Instance);
 
         await service.NotifyCredibilityRestoreRequestedAsync(
-            requesterId, restoreRequestId);
+            requesterId, restoreRequestId, staffRole: staffRole);
 
         Assert.IsNotNull(repository.Added);
         Assert.AreEqual(NotificationConstants.CredibilityRestoreRequestedType,
@@ -524,11 +527,11 @@ public sealed class NotificationServiceTests
             repository.Added.TargetType);
         Assert.AreEqual(restoreRequestId, repository.Added.TargetId);
         Assert.HasCount(1, repository.Added.NotificationRecipients);
-        Assert.AreEqual(activeAdministratorId,
+        Assert.AreEqual(activeReviewerId,
             repository.Added.NotificationRecipients.Single().StaffId);
         Assert.AreEqual(1, repository.SaveCount);
         CollectionAssert.AreEqual(
-            new[] { activeAdministratorId },
+            new[] { activeReviewerId },
             publisher.PublishedStaffRecipientIds.ToArray());
     }
 

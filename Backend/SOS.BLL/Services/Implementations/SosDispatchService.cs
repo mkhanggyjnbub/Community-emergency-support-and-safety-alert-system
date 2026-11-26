@@ -16,6 +16,7 @@ public sealed class SosDispatchService(
     IStaffRepository staff,
     ISafetyCircleRepository safetyCircles,
     IRescueRepository rescues,
+    ISupporterPresenceService supporterPresence,
     INotificationRealtimePublisher realtime,
     TimeProvider timeProvider,
     ILogger<SosDispatchService> logger,
@@ -211,6 +212,11 @@ public sealed class SosDispatchService(
             candidates.Select(candidate => candidate.AppUserId).ToArray(),
             cancellationToken);
         candidates.RemoveAll(candidate => busySupporterIds.Contains(candidate.AppUserId));
+        var presenceStatuses = await supporterPresence.GetStatusesAsync(
+            candidates.Select(candidate => candidate.AppUserId).ToArray(),
+            cancellationToken);
+        candidates.RemoveAll(candidate =>
+            !presenceStatuses.TryGetValue(candidate.AppUserId, out var presence) || !presence.IsOnline);
 
         var radius = ResolveRadiusKm(
             now - request.TriggeredAt,
@@ -249,6 +255,11 @@ public sealed class SosDispatchService(
             candidates.ToArray(),
             cancellationToken);
         candidates.ExceptWith(busySupporterIds);
+        var presenceStatuses = await supporterPresence.GetStatusesAsync(
+            candidates.ToArray(),
+            cancellationToken);
+        candidates.RemoveWhere(id =>
+            !presenceStatuses.TryGetValue(id, out var presence) || !presence.IsOnline);
         return candidates;
     }
 
