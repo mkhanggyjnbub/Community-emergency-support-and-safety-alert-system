@@ -92,7 +92,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
             .Where(history => history.SupporterUserId == userId);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.Include(history => history.PointRestoreRequests)
-            .Include(history => history.ViolationRecord)
+            .Include(history => history.ViolationRecord).ThenInclude(record => record!.CredibilityHistories)
             .OrderByDescending(history => history.CreatedAt)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
@@ -104,6 +104,7 @@ public sealed class SupporterPerformanceRepository(SosDbContext db) : ISupporter
         db.SupportPointHistories.AsNoTracking()
             .Include(history => history.PointRestoreRequests)
             .Include(history => history.ViolationRecord).ThenInclude(record => record!.SourceReport)
+            .Include(history => history.ViolationRecord).ThenInclude(record => record!.CredibilityHistories)
             .FirstOrDefaultAsync(history => history.SupportPointHistoryId == historyId, cancellationToken);
 
     public async Task<SupportPointHistory> UpdatePointsAsync(

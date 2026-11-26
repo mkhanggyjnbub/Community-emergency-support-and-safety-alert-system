@@ -9,7 +9,8 @@ internal static class RestoreRequestQueries
     public static IQueryable<PointRestoreRequest> ForStaff(SosDbContext db, string role)
     {
         var query = db.PointRestoreRequests.AsNoTracking().Where(request =>
-            (request.CredibilityHistoryId != null && request.CredibilityHistory!.UserId == request.RequesterUserId) ||
+            (request.CredibilityHistoryId != null && request.CredibilityHistory!.UserId == request.RequesterUserId &&
+                !request.CredibilityHistory.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix)) ||
             (request.SupportPointHistoryId != null && request.SupportPointHistory!.SupporterUserId == request.RequesterUserId));
         var reportIds = ReportRepository.ForStaffRole(db.Reports, role).Select(report => (Guid?)report.ReportId);
 
