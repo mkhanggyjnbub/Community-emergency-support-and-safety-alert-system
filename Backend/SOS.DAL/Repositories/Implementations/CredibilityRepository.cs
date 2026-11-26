@@ -235,7 +235,8 @@ public sealed class CredibilityRepository : ICredibilityRepository
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            var visibleRequests = RestoreRequestQueries.ForStaff(_dbContext, staffRole);
+            var visibleRequests = RestoreRequestQueries.ForStaff(_dbContext, staffRole)
+                .Where(item => !item.CredibilityHistory!.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix));
             var request = await visibleRequests
                 .Include(item => item.RequesterUser)
                 .Include(item => item.CredibilityHistory).ThenInclude(history => history!.ViolationRecord)

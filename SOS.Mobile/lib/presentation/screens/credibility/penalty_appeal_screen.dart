@@ -209,7 +209,9 @@ class _PenaltyAppealDetailState extends State<_PenaltyAppealDetail> {
               if (item.data['permanent'] != true)
                 Text('Suspension end: ${_date(item, 'suspendedUntil')}'),
               if (item.status == 'pending')
-                const Text('This account suspension is on hold during review.'),
+                const Text(
+                  'The suspension takes effect on its start date if the appeal is still pending.',
+                ),
             ],
             if (item.date('supporterSuspendedUntil') != null &&
                 item.status != 'accepted')

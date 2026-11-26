@@ -108,3 +108,20 @@ test('rejecting a Support Point restore request omits restored points', async ()
     reviewNote: 'The original deduction is valid.',
   });
 });
+
+test('penalty appeal detail and submission use the current user endpoints', async () => {
+  const { penaltyAppealService } = await import('../js/services/penaltyAppealService.js');
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push([new URL(url).pathname, options.method, options.body]);
+    return json({ status: options.method === 'POST' ? 'pending' : 'available' });
+  };
+
+  assert.equal((await penaltyAppealService.mineDetail('decision-1')).status, 'available');
+  assert.equal((await penaltyAppealService.submitMine('decision-1', 'Please review this.')).status, 'pending');
+  assert.deepEqual(requests.map(([path, method]) => [path, method]), [
+    ['/api/penalty-appeals/mine/decision-1', 'GET'],
+    ['/api/penalty-appeals/mine/decision-1', 'POST'],
+  ]);
+  assert.deepEqual(JSON.parse(requests[1][2]), { reason: 'Please review this.' });
+});

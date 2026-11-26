@@ -42,14 +42,27 @@ public partial class ViolationRecord
 
     public PointRestoreRequest? Appeal => AppealAnchor?.PointRestoreRequests.SingleOrDefault();
 
-    public DateTime? AppealDeadline => AppealAnchor is null ? null : (ResolvedAt ?? CreatedAt).AddDays(7);
+    public const int AppealWindowDays = 7;
+    public DateTime? AppealDeadline => AppealAnchor is null ? null : (ResolvedAt ?? CreatedAt).AddDays(AppealWindowDays);
     public DateTime? SupporterSuspensionUntil => AppealAnchor is { } anchor &&
         anchor.IdempotencyKey.StartsWith(SupporterAppealAnchorPrefix, StringComparison.Ordinal)
         ? anchor.CreatedAt.AddDays(SupporterSuspensionDays) : null;
 
-    public DateTime? AccountSuspensionFrom => AppliedPermanentSuspension || AppliedSuspensionMinutes > 0
-        ? AppealDecision == "rejected" ? AppealReviewedAt : AppealDeadline
-        : null;
+    public DateTime? AccountSuspensionFrom
+    {
+        get
+        {
+            if ((!AppliedPermanentSuspension && AppliedSuspensionMinutes <= 0) || AppealDecision == "accepted")
+                return null;
+            if (AppealSubmittedAt is not { } submittedAt)
+                return AppealDeadline;
+
+            var scheduledStart = submittedAt.AddDays(AppealWindowDays);
+            return AppealDecision == "rejected" && AppealReviewedAt is { } reviewedAt && reviewedAt < scheduledStart
+                ? reviewedAt
+                : scheduledStart;
+        }
+    }
 
     public string? AppealReason => Appeal?.RequestContent;
     public DateTime? AppealSubmittedAt => Appeal?.CreatedAt;
