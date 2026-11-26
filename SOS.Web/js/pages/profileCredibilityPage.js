@@ -1,3 +1,4 @@
+import { mountPenaltyAppealDialog } from "../components/penaltyAppealDialog.js";
 import { notificationService } from '../services/notificationService.js';
 import { credibilityService } from "../services/credibilityService.js";
 import { penaltyService } from "../services/penaltyService.js";
@@ -32,7 +33,7 @@ function showMessage(body, columns, message) {
 }
 
 export function restoreStatus(item) {
-  if (item.penaltyAppealId) return { status: "appeal", label: "Use Penalty Appeals on mobile", blocksRequest: true };
+  if (item.penaltyAppealId) return { status: "appeal", label: "View penalty appeal", blocksRequest: false };
   const status = (item.restoreRequestStatus || "").toLowerCase();
   if (status === "pending") return { status, label: "Pending review", blocksRequest: true };
   if (status === "approved") {
@@ -132,6 +133,7 @@ export async function mountProfileCredibility(root = document) {
   const previous = root.getElementById("credibilityHistoryPrevious");
   const next = root.getElementById("credibilityHistoryNext");
   const pageLabel = root.getElementById("credibilityHistoryPageLabel");
+  const openPenaltyAppeal = mountPenaltyAppealDialog(root);
   const restoreDialog = root.getElementById("credibilityRestoreDialog");
   const restoreForm = root.getElementById("credibilityRestoreForm");
   const restoreHistoryId = root.getElementById("restoreHistoryId");
@@ -651,7 +653,10 @@ export async function mountProfileCredibility(root = document) {
             ? "Request restoration"
             : state.label;
         if (item.restoreReviewNote) button.title = item.restoreReviewNote;
-        button.addEventListener("click", () => openRestore(item));
+        button.addEventListener("click", () => {
+          if (item.penaltyAppealId) void openPenaltyAppeal?.(item.penaltyAppealId);
+          else openRestore(item);
+        });
         action.append(button);
         restoreOptionsBody.append(row);
       }

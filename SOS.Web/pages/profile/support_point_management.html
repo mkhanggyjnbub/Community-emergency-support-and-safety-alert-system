@@ -117,9 +117,24 @@
     </form>
   </dialog>
 
+  <dialog class="profile-restore-dialog" id="profilePenaltyAppealDialog" aria-labelledby="profilePenaltyAppealTitle">
+    <div class="profile-modal__header profile-modal__header--static">
+      <div><h2 class="profile-modal__title" id="profilePenaltyAppealTitle">Penalty appeal</h2><p class="profile-modal__description" data-appeal-summary></p></div>
+    </div>
+    <div class="profile-modal__body">
+      <form hidden>
+        <label class="profile-restore-dialog__label" for="profilePenaltyAppealReason">Reason</label>
+        <textarea id="profilePenaltyAppealReason" name="reason" rows="5" minlength="5" maxlength="2000" required></textarea>
+        <button type="submit" class="btn-primary">Submit appeal</button>
+      </form>
+      <p class="profile-credibility__feedback" data-appeal-feedback role="status"></p>
+    </div>
+    <div class="profile-modal__footer"><button type="button" class="btn-outline" data-appeal-close>Close</button></div>
+  </dialog>
+
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
-    import { mountProfileSupportPoints } from "../../js/pages/profileSupportPointsPage.js?v=1";
+    import { mountProfileSupportPoints } from "../../js/pages/profileSupportPointsPage.js?v=2";
     await mountProfileSupportPoints(document);
   </script>
 </body>
