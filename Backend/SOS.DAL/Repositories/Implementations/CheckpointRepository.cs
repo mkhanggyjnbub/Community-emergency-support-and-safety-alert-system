@@ -351,7 +351,11 @@ public sealed class CheckpointRepository : ICheckpointRepository
             checkpoint.CreatedAt,
             checkpoint.UpdatedAt,
             checkpoint.Visibility,
-            checkpoint.ExpiresAt);
+            checkpoint.ExpiresAt)
+        {
+            CreatorAvatarUrl = checkpoint.CreatedByAppUser?.AvatarUrl ?? checkpoint.CreatedByStaff?.AvatarUrl,
+            CreatorRole = checkpoint.CreatedByAppUser?.UserType ?? checkpoint.CreatedByStaff?.Position
+        };
     }
 
     private static CheckpointChangeRequestData ToChangeRequestData(Report request)

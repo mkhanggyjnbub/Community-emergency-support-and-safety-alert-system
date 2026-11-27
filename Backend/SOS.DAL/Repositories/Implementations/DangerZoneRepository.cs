@@ -144,5 +144,9 @@ public sealed class DangerZoneRepository : IDangerZoneRepository
         zone.CreatedByStaff?.FullName,
         zone.CreatedAt,
         zone.UpdatedAt,
-        zone.ExpiresAt);
+        zone.ExpiresAt)
+    {
+        CreatorAvatarUrl = zone.CreatedByStaff?.AvatarUrl,
+        CreatorRole = zone.CreatedByStaff?.Position
+    };
 }

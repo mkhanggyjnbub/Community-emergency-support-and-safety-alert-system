@@ -50,7 +50,11 @@ public sealed record CheckpointResponse(
     DateTime UpdatedAt,
     string Visibility = "public",
     DateTime? ExpiresAt = null,
-    DateTime? VerificationEligibleAt = null);
+    DateTime? VerificationEligibleAt = null)
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record CreateCheckpointChangeRequest(
     string RequestType,

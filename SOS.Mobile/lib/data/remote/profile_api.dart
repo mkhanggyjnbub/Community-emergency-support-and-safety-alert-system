@@ -12,6 +12,11 @@ class ProfileApi {
     '${ApiConstants.profile}/sos/${Uri.encodeComponent(sosId)}${notificationId == null ? '' : '?notificationId=${Uri.encodeComponent(notificationId)}'}',
   );
 
+  Future<Object?> getMapCreator(String type, String id) => _client.get(
+    '${ApiConstants.profile}/map-creator/${Uri.encodeComponent(type)}/${Uri.encodeComponent(id)}',
+    background: true,
+  );
+
   Future<Object?> getProfile() =>
       _client.get(ApiConstants.profile, background: true);
   Future<Object?> getAddressOptions() =>

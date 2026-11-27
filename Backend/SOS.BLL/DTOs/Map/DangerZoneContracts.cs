@@ -14,7 +14,11 @@ public sealed record DangerZoneResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     DateTime? ExpiresAt = null,
-    DateTime? VerificationEligibleAt = null);
+    DateTime? VerificationEligibleAt = null)
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record CreateDangerZoneRequest(
     string ZoneName,

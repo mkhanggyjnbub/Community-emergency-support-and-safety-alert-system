@@ -13,7 +13,11 @@ public sealed record DangerZoneData(
     string? CreatedBy,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    DateTime? ExpiresAt = null);
+    DateTime? ExpiresAt = null)
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record SaveDangerZoneData(
     Guid ZoneId,

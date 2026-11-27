@@ -91,6 +91,7 @@ public sealed partial class ReportRepository
                 suspensionMinutes = applied.SuspensionMinutes, permanentSuspension = applied.PermanentSuspension, suspendedUntil = applied.SuspendedUntil,
                 balanceAfter = applied.BalanceAfter, alreadyApplied = applied.AlreadyApplied, skippedReason = applied.SkippedReason })
         });
+        await HideReportedContentAsync(target.Type, target.Id, reviewedAt, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(ReportStatusWriteOutcome.Updated, report, applied);

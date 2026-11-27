@@ -13,6 +13,9 @@ export const profileService = {
     if (!Array.isArray(result) || !result.length) throw new Error("Address options are unavailable.");
     return result;
   },
+  async getMapCreator(type, id) {
+    return requireProfile(await profileApi.getMapCreator(type, id));
+  },
   async getSosUser(sosId, notificationId) {
     return requireProfile(await profileApi.getSosUser(sosId, notificationId));
   },

@@ -39,7 +39,7 @@ function imagePreview(url, label, parentDialog) {
 }
 
 // Each read-only block owns its retry state; a failed profile must not hide the review form.
-export function renderReportDetailContent(host, detail, { id, dialog, signal, live, onCleanup }) {
+export function renderReportDetailContent(host, detail, { id, dialog, signal, live, onCleanup, sosMapUrl }) {
   const r = detail.report;
   const grid = el('div', null, 'report-detail-grid');
   function card(title, column) { const section = el('section', null, 'report-detail-card'); section.append(el('h3', title)); column.append(section); return section; }
@@ -108,6 +108,22 @@ export function renderReportDetailContent(host, detail, { id, dialog, signal, li
   }, (body, target) => {
     body.append(facts([['Target type', target.type], ['Name', target.name], ['Status', target.status], ['Risk level', target.riskLevel], ['Created', date(target.createdAt)], ['Updated', date(target.updatedAt)]]));
     body.append(el('h4', 'Target content'), el('p', target.isAvailable ? target.content || 'No text content for this target.' : 'This target is no longer available.', 'report-detail-text'));
+    const sosId = target.type === 'sos' && target.isAvailable ? target.id
+      : target.type === 'app_user' && target.parentType === 'sos' ? target.parentId : null;
+    if (sosId) {
+      const url = new URL('../../pages/sos/sos-monitoring.html', import.meta.url);
+      url.searchParams.set('id', sosId);
+      url.hash = url.searchParams.toString();
+      const link = el('a', 'View SOS request detail', 'btn-outline');
+      link.href = url.href;
+      body.append(link);
+    }
+    const mapUrl = sosMapUrl?.(target);
+    if (mapUrl) {
+      const link = el('a', 'View SOS location on map', 'btn-outline');
+      link.href = mapUrl;
+      body.append(link);
+    }
     targetEvidenceBody.replaceChildren();
     const imageLoader = target.type === 'checkpoint' ? () => mapService.loadCheckpointImage(target.id)
       : target.type === 'dangerous_route' ? () => mapService.loadDangerousRouteImage(target.id)
