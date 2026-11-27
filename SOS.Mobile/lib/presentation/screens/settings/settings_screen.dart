@@ -438,6 +438,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 10),
                   ProfileActionTile(
+                    key: const ValueKey('iot-devices-tile'),
+                    icon: Icons.bluetooth_outlined,
+                    title: 'IoT devices',
+                    subtitle: 'Connect and manage your ESP32 Bluetooth device.',
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.iotDevices),
+                  ),
+                  const SizedBox(height: 10),
+                  ProfileActionTile(
                     icon: Icons.sms_outlined,
                     title: 'Emergency contacts',
                     subtitle: contactSubtitle,

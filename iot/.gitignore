@@ -1,0 +1,4 @@
+firmware/.pio/
+firmware/.vscode/
+firmware/src/config.local.h
+firmware/platformio.local.ini

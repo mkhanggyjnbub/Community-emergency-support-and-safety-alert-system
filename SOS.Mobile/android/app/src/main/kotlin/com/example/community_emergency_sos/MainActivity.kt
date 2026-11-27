@@ -33,9 +33,12 @@ class MainActivity : FlutterActivity() {
     private var permissionResult: MethodChannel.Result? = null
     private var requestedSms = false
     private var requestedCall = false
+    private var iotBleBridge: IotBleBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        iotBleBridge?.dispose()
+        iotBleBridge = IotBleBridge(this, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "community_emergency_sos/live_location")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -116,6 +119,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (iotBleBridge?.onPermissionResult(requestCode) == true) return
         if (requestCode != PERMISSION_REQUEST_CODE) return
         permissionResult?.success(permissionState())
         permissionResult = null
@@ -125,6 +129,12 @@ class MainActivity : FlutterActivity() {
         "smsGranted" to (!requestedSms || hasPermission(Manifest.permission.SEND_SMS)),
         "callGranted" to (!requestedCall || hasPermission(Manifest.permission.CALL_PHONE)),
     )
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        iotBleBridge?.dispose()
+        iotBleBridge = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
 
     private fun hasPermission(permission: String): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||

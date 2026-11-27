@@ -51,44 +51,50 @@ public sealed class SosRequestService : ISosRequestService
     {
         if (actorId == Guid.Empty) throw new ArgumentException(null, nameof(actorId));
 
-        var isUser = string.Equals(
-            loginType,
-            AuthConstants.UserLoginType,
-            StringComparison.OrdinalIgnoreCase);
-        var isSupporter = isUser && string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase);
-        var supporterAccountIsActive = false;
-        if (isSupporter)
-        {
-            var supporter = await _userRepository.GetByIdAsync([actorId], cancellationToken);
-            supporterAccountIsActive = supporter is not null &&
-                string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase);
-        }
-        var isDispatcher =
-            string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase);
-        var circleParticipants = isUser
-            ? await _safetyCircleRepository.GetAcceptedParticipantUserIdsAsync(
+        var audience = await BuildMapAudienceAsync(
+            actorId, loginType, role, cancellationToken);
+        var activeRequests = audience.IsDispatcher
+            ? await _sosRequestRepository.GetActiveAsync(cancellationToken)
+            : await _sosRequestRepository.GetActiveMapCandidatesAsync(
                 actorId,
-                cancellationToken)
-            : new HashSet<Guid>();
-
-        var activeRequests = await _sosRequestRepository.GetActiveAsync(cancellationToken);
+                audience.IsUser,
+                audience.SupporterAccountIsActive,
+                audience.CircleParticipants,
+                cancellationToken);
         return activeRequests
-            .Where(request =>
-                (isUser && request.RequesterUserId == actorId) ||
-                ((isDispatcher || (supporterAccountIsActive && request.RescueRequests.Any(rescue =>
-                    rescue.SupporterUserId == actorId &&
-                    rescue.Status is "accepted" or "en_route" or "arrived" or "reserved"))) && ReadAudienceSetting(
-                    request.SettingsSnapshot,
-                    "notifyContacts",
-                    request.RequesterUser.NotifyContacts)) ||
-                (circleParticipants.Contains(request.RequesterUserId) && ReadAudienceSetting(
-                    request.SettingsSnapshot,
-                    "notifySafetyCircle",
-                    request.RequesterUser.NotifySafetyCircle)))
+            .Where(request => IsActiveMapRequest(request) && CanViewOnMap(request, audience))
             .Select(ToActiveMapResponse)
             .ToList();
+    }
+
+    public async Task<SosMapDetailResponse> GetMapDetailAsync(
+        Guid sosRequestId,
+        Guid actorId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default)
+    {
+        if (sosRequestId == Guid.Empty)
+            throw new ArgumentException(null, nameof(sosRequestId));
+        if (actorId == Guid.Empty)
+            throw new ArgumentException(null, nameof(actorId));
+
+        var audience = await BuildMapAudienceAsync(
+            actorId, loginType, role, cancellationToken);
+        var request = await _sosRequestRepository.GetActiveMapRequestAsync(
+            sosRequestId,
+            cancellationToken);
+        if (request is null || !IsActiveMapRequest(request) || !CanViewOnMap(request, audience))
+            throw new KeyNotFoundException();
+
+        return new SosMapDetailResponse
+        {
+            SosRequestId = request.SosRequestId,
+            RequesterName = request.RequesterUser.FullName,
+            RequesterPhoneNumber = request.RequesterUser.PhoneNumber,
+            RequesterAvatarUrl = request.RequesterUser.AvatarUrl,
+            SosImageUrl = null
+        };
     }
 
     public async Task<IReadOnlyList<ActiveSosMapResponse>> GetForDispatcherMonitoringAsync(
@@ -510,6 +516,63 @@ public sealed class SosRequestService : ISosRequestService
         }
     }
 
+    private async Task<MapAudience> BuildMapAudienceAsync(
+        Guid actorId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken)
+    {
+        var isUser = string.Equals(
+            loginType,
+            AuthConstants.UserLoginType,
+            StringComparison.OrdinalIgnoreCase);
+        var isSupporter = isUser &&
+            string.Equals(role, "Supporter", StringComparison.OrdinalIgnoreCase);
+        var supporterAccountIsActive = false;
+        if (isSupporter)
+        {
+            var supporter = await _userRepository.GetByIdAsync([actorId], cancellationToken);
+            supporterAccountIsActive = supporter is not null &&
+                string.Equals(supporter.Status, "active", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(supporter.SupporterStatus, "active", StringComparison.OrdinalIgnoreCase);
+        }
+
+        var isDispatcher =
+            string.Equals(loginType, AuthConstants.StaffLoginType, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(role, "Dispatcher", StringComparison.OrdinalIgnoreCase);
+        var circleParticipants = isUser
+            ? await _safetyCircleRepository.GetAcceptedParticipantUserIdsAsync(
+                actorId,
+                cancellationToken)
+            : new HashSet<Guid>();
+
+        return new MapAudience(
+            actorId,
+            isUser,
+            supporterAccountIsActive,
+            isDispatcher,
+            circleParticipants);
+    }
+
+    private static bool CanViewOnMap(SosRequest request, MapAudience audience) =>
+        (audience.IsUser && request.RequesterUserId == audience.ActorId) ||
+        ((audience.IsDispatcher ||
+            (audience.SupporterAccountIsActive && request.RescueRequests.Any(rescue =>
+                rescue.SupporterUserId == audience.ActorId &&
+                rescue.Status is "accepted" or "en_route" or "arrived" or "reserved"))) &&
+            ReadAudienceSetting(
+                request.SettingsSnapshot,
+                "notifyContacts",
+                request.RequesterUser.NotifyContacts)) ||
+        (audience.CircleParticipants.Contains(request.RequesterUserId) &&
+            ReadAudienceSetting(
+                request.SettingsSnapshot,
+                "notifySafetyCircle",
+                request.RequesterUser.NotifySafetyCircle));
+
+    private static bool IsActiveMapRequest(SosRequest request) =>
+        request.Status is "pending" or "active" or "pending_confirmation";
+
     private static ActiveSosMapResponse ToActiveMapResponse(SosRequest request)
     {
         var location = request.LastLocation ?? request.Location;
@@ -519,8 +582,6 @@ public sealed class SosRequestService : ISosRequestService
             SosRequestId = request.SosRequestId,
             RequesterUserId = request.RequesterUserId,
             RequesterName = request.RequesterUser.FullName,
-            RequesterPhoneNumber = request.RequesterUser.PhoneNumber,
-            RequesterAvatarUrl = request.RequesterUser.AvatarUrl,
             Latitude = location.Y,
             Longitude = location.X,
             LocationAccuracyM = request.LocationAccuracyM,
@@ -558,5 +619,12 @@ public sealed class SosRequestService : ISosRequestService
 
     private static DateTimeOffset? ToOffset(DateTime? value) =>
         value.HasValue ? ToOffset(value.Value) : null;
+
+    private sealed record MapAudience(
+        Guid ActorId,
+        bool IsUser,
+        bool SupporterAccountIsActive,
+        bool IsDispatcher,
+        IReadOnlySet<Guid> CircleParticipants);
 
 }

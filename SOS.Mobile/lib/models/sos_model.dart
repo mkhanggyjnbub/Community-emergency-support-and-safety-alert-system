@@ -13,9 +13,6 @@ class ActiveSosMapItem {
     required this.dangerLevel,
     required this.status,
     required this.triggeredAt,
-    this.requesterPhoneNumber,
-    this.requesterAvatarUrl,
-    this.sosImageUrl,
     this.locationAccuracyM,
     this.acceptedSupporterCount = 0,
   });
@@ -23,9 +20,6 @@ class ActiveSosMapItem {
   final String id;
   final String requesterUserId;
   final String requesterName;
-  final String? requesterPhoneNumber;
-  final String? requesterAvatarUrl;
-  final String? sosImageUrl;
   final double latitude;
   final double longitude;
   final double? locationAccuracyM;
@@ -48,9 +42,6 @@ class ActiveSosMapItem {
       id: json['sosRequestId']! as String,
       requesterUserId: json['requesterUserId']! as String,
       requesterName: json['requesterName']! as String,
-      requesterPhoneNumber: json['requesterPhoneNumber'] as String?,
-      requesterAvatarUrl: json['requesterAvatarUrl'] as String?,
-      sosImageUrl: json['sosImageUrl'] as String?,
       latitude: (json['latitude']! as num).toDouble(),
       longitude: (json['longitude']! as num).toDouble(),
       locationAccuracyM: (json['locationAccuracyM'] as num?)?.toDouble(),
@@ -62,6 +53,30 @@ class ActiveSosMapItem {
           (json['acceptedSupporterCount'] as num?)?.toInt() ?? 0,
     );
   }
+}
+
+class SosMapDetails {
+  const SosMapDetails({
+    required this.id,
+    required this.requesterName,
+    this.requesterPhoneNumber,
+    this.requesterAvatarUrl,
+    this.sosImageUrl,
+  });
+
+  final String id;
+  final String requesterName;
+  final String? requesterPhoneNumber;
+  final String? requesterAvatarUrl;
+  final String? sosImageUrl;
+
+  factory SosMapDetails.fromApiJson(Map<String, Object?> json) => SosMapDetails(
+    id: json['sosRequestId']! as String,
+    requesterName: json['requesterName']! as String,
+    requesterPhoneNumber: json['requesterPhoneNumber'] as String?,
+    requesterAvatarUrl: json['requesterAvatarUrl'] as String?,
+    sosImageUrl: json['sosImageUrl'] as String?,
+  );
 }
 
 class SosTrackingSupporter {

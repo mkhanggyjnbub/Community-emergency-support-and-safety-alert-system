@@ -4,32 +4,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  final base = ActiveSosMapItem(
+  const details = SosMapDetails(
     id: 'sos-1',
-    requesterUserId: 'user-1',
     requesterName: 'Nguyen An',
     requesterPhoneNumber: '0909123456',
-    latitude: 10.77,
-    longitude: 106.7,
-    locationCapturedAt: DateTime.utc(2026, 11, 24),
-    dangerLevel: 'high',
-    status: 'active',
-    triggeredAt: DateTime.utc(2026, 11, 24),
   );
 
-  test('parses requester contact details from the active SOS response', () {
-    final item = ActiveSosMapItem.fromApiJson({
+  test('parses requester contact details from the map detail response', () {
+    final item = SosMapDetails.fromApiJson({
       'sosRequestId': 'sos-1',
-      'requesterUserId': 'user-1',
       'requesterName': 'Nguyen An',
       'requesterPhoneNumber': '0909123456',
       'requesterAvatarUrl': 'https://example.test/avatar.jpg',
-      'latitude': 10.77,
-      'longitude': 106.7,
-      'locationCapturedAt': '2026-11-24T08:00:00Z',
-      'dangerLevel': 'high',
-      'status': 'active',
-      'triggeredAt': '2026-11-24T08:00:00Z',
     });
 
     expect(item.requesterPhoneNumber, '0909123456');
@@ -39,9 +25,12 @@ void main() {
   testWidgets('shows only the requested SOS sender details', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: SosRequestDetailsSheet(request: base)),
+        home: Scaffold(
+          body: SosRequestDetailsSheet(details: Future.value(details)),
+        ),
       ),
     );
+    await tester.pump();
 
     expect(find.text('Nguyen An'), findsOneWidget);
     expect(find.text('0909123456'), findsOneWidget);

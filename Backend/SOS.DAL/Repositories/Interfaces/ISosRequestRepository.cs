@@ -7,6 +7,19 @@ public interface ISosRequestRepository : IGenericRepository<SosRequest>
     Task<IReadOnlyList<SosRequest>> GetActiveAsync(
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<SosRequest>> GetActiveMapCandidatesAsync(
+        Guid actorId,
+        bool includeOwnRequests,
+        bool includeAssignedSupporterRequests,
+        IReadOnlyCollection<Guid> safetyCircleRequesterIds,
+        CancellationToken cancellationToken = default) =>
+        GetActiveAsync(cancellationToken);
+
+    Task<SosRequest?> GetActiveMapRequestAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        GetTrackingAsync(sosRequestId, cancellationToken);
+
     Task<IReadOnlyList<SosRequest>> GetMonitoringAsync(
         CancellationToken cancellationToken = default) =>
         GetActiveAsync(cancellationToken);

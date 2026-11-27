@@ -31,3 +31,7 @@ abstract interface class SosTrackingRepository {
     String? imagePath,
   });
 }
+
+abstract interface class SosMapDetailRepository {
+  Future<SosMapDetails> getMapDetails(String sosRequestId);
+}

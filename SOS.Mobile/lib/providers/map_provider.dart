@@ -128,6 +128,14 @@ class MapProvider extends ChangeNotifier {
   List<ActiveSosMapItem> activeSosRequests = const [];
   String? activeSosError;
 
+  Future<SosMapDetails> getSosMapDetails(String sosRequestId) {
+    final Object? repository = _sosRepository;
+    if (repository is! SosMapDetailRepository) {
+      throw StateError('SOS map details are unavailable.');
+    }
+    return repository.getMapDetails(sosRequestId);
+  }
+
   void rememberViewport(MapViewport viewport) => lastViewport = viewport;
 
   void clearViewport() => lastViewport = null;

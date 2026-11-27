@@ -108,6 +108,7 @@ class SosProvider extends ChangeNotifier {
   String? _initializedOwnerUserId;
 
   bool get canCancel => triggerState == SosTriggerState.countingDown;
+  String? get initializedOwnerUserId => _initializedOwnerUserId;
 
   Future<void> initialize() async {
     if (_disposed) return;

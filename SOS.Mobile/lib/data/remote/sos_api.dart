@@ -21,6 +21,16 @@ class SosApi {
         .toList(growable: false);
   }
 
+  Future<SosMapDetails> getMapDetails(String sosRequestId) async {
+    final response = await _client.get(
+      '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/map-details',
+    );
+    if (response is! Map) {
+      throw const FormatException('SOS map detail response must be an object.');
+    }
+    return SosMapDetails.fromApiJson(Map<String, Object?>.from(response));
+  }
+
   Future<SosTrackingSnapshot> getTracking(String sosRequestId) async {
     final response = await _client.get(
       '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/tracking',
