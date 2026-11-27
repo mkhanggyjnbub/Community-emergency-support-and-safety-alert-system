@@ -1,3 +1,4 @@
+import { attachBasicProfilePreview, mapCreatorProfileLoader } from './sosUserProfile.js';
 import { openReportForm } from "./reportForm.js?v=20261119.2";
 import { commentService } from "../services/commentService.js";
 import { confirmAction, promptAction, showToast } from "./systemDialog.js";
@@ -280,7 +281,13 @@ export function createMapComments(targetType, targetId, session, access = {}) {
       const isOwnComment = session?.loginType === "USER"
         && String(comment.author?.userId || "").toLowerCase() === String(session?.userId || "").toLowerCase();
       if (isOwnComment) item.classList.add("map-comment--mine");
-      const avatar = element("div", "map-comment__avatar", (comment.author?.fullName || "U").charAt(0).toUpperCase());
+      const profile = { ...comment.author, role: comment.author?.userType };
+      const loadProfile = mapCreatorProfileLoader("comment", comment.commentId, session);
+      const avatar = element(profile.fullName ? "button" : "div", "map-comment__avatar", (profile.fullName || "U").charAt(0).toUpperCase());
+      if (profile.fullName) {
+        avatar.type = "button";
+        avatar.setAttribute("aria-label", `View profile of ${profile.fullName}`);
+      }
       if (comment.author?.avatarUrl) {
         const image = document.createElement("img");
         image.src = comment.author.avatarUrl;
@@ -291,7 +298,13 @@ export function createMapComments(targetType, targetId, session, access = {}) {
       const body = element("div", "map-comment__body");
       const header = element("div", "map-comment__header");
       const author = element("div", "map-comment__author");
-      author.append(element("strong", "", comment.author?.fullName || "Community member"));
+      if (profile.fullName) {
+        const authorButton = element("button", "basic-profile-name", profile.fullName);
+        authorButton.type = "button";
+        author.append(attachBasicProfilePreview(authorButton, profile, loadProfile));
+      } else {
+        author.append(element("strong", "", "Community member"));
+      }
       const metadata = element("div", "map-comment__metadata");
       metadata.append(element("time", "", formatTime(comment.createdAt)));
       const inlineActions = element("div", "map-comment__inline-actions");
@@ -362,7 +375,7 @@ export function createMapComments(targetType, targetId, session, access = {}) {
         actions.append(review);
       }
       if (actions.hasChildNodes()) body.append(actions);
-      item.append(avatar, body);
+      item.append(attachBasicProfilePreview(avatar, profile, loadProfile), body);
       list.append(item);
     });
     more.hidden = page >= totalPages;

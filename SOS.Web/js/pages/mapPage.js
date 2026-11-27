@@ -1,10 +1,11 @@
+import { attachBasicProfilePreview, mapCreatorProfileLoader } from "../components/sosUserProfile.js";
 import { reportContextId } from '../utils/reportNavigation.js';
 import { mapService } from "../services/mapService.js?v=20261111.3";
 import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
 import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261112.3";
-import { createMapComments } from "../components/mapComments.js?v=20261101.2";
+import { createMapComments } from "../components/mapComments.js?v=20261127.3";
 import { mountMapDangerAlert } from "../components/mapDangerAlert.js?v=20261125.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261125.5";
 import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.1";
@@ -748,11 +749,22 @@ function createCheckpointMarkerElement(checkpoint) {
   return marker;
 }
 
+export function appendMapReportAction(container, session, status, target) {
+  const normalizedStatus = status?.toLowerCase();
+  if (normalizedStatus === "pending") {
+    const notice = document.createElement("p");
+    notice.className = "map-detail-card__description";
+    notice.textContent = "This item is awaiting moderation. For reference only. Reporting is available after approval.";
+    container.append(notice);
+  } else if (normalizedStatus === "approved") {
+    const button = createReportButton(target, session, { sidebar: true });
+    if (button) container.append(button);
+  }
+}
+
 function showCheckpointDetails(elements, state, checkpoint) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
-  const reportButton = createReportButton({ targetType: "checkpoint", targetId: checkpoint.checkpointId, name: checkpoint.checkpointName }, state.session, { sidebar: true });
-  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Community checkpoint";
@@ -772,6 +784,9 @@ function showCheckpointDetails(elements, state, checkpoint) {
     ),
   );
   article.append(badges);
+  appendMapReportAction(article, state.session, checkpoint.status, {
+    targetType: "checkpoint", targetId: checkpoint.checkpointId, name: checkpoint.checkpointName,
+  });
 
   const media = document.createElement("div");
   media.className = "map-detail-card__media";
@@ -806,7 +821,7 @@ function showCheckpointDetails(elements, state, checkpoint) {
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", checkpoint.createdBy],
+    ["Created by", createMapCreatorPreview(checkpoint, "checkpoint", checkpoint.checkpointId, state.session)],
     ["Created", formatDetailDate(checkpoint.createdAt)],
     ["Last updated", formatDetailDate(checkpoint.updatedAt || checkpoint.createdAt)],
   ].forEach(([labelText, valueText]) => {
@@ -871,12 +886,25 @@ function createDetailBadge(text, modifier) {
   return badge;
 }
 
+function createMapCreatorPreview(item, type, id, session) {
+  if (!item.createdBy) return null;
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "basic-profile-name";
+  trigger.textContent = item.createdBy;
+  return attachBasicProfilePreview(trigger, {
+    fullName: item.createdBy,
+    avatarUrl: item.creatorAvatarUrl,
+    role: item.creatorRole,
+  }, mapCreatorProfileLoader(type, id, session));
+}
+
 function appendDetailRow(details, labelText, valueText) {
   const row = document.createElement("div");
   const label = document.createElement("dt");
   label.textContent = labelText;
   const value = document.createElement("dd");
-  value.textContent = valueText;
+  value.append(valueText ?? "");
   row.append(label, value);
   details.append(row);
 }
@@ -1112,8 +1140,6 @@ function renderDangerZones(elements, state) {
 function showDangerZoneDetails(elements, state, zone) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
-  const reportButton = createReportButton({ targetType: "danger_zone", targetId: zone.zoneId, name: zone.zoneName }, state.session, { sidebar: true });
-  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Danger zone";
@@ -1132,7 +1158,7 @@ function showDangerZoneDetails(elements, state, zone) {
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", zone.createdBy],
+    ["Created by", createMapCreatorPreview(zone, "danger_zone", zone.zoneId, state.session)],
     ["Created", formatDetailDate(zone.createdAt)],
     ["Last updated", formatDetailDate(zone.updatedAt || zone.createdAt)],
     ["Active until", zone.expiresAt ? formatDetailDate(zone.expiresAt) : "Turned off manually"],
@@ -1141,6 +1167,9 @@ function showDangerZoneDetails(elements, state, zone) {
     appendDetailRow(details, labelText, valueText);
   });
   article.append(eyebrow, title, badges);
+  appendMapReportAction(article, state.session, zone.status, {
+    targetType: "danger_zone", targetId: zone.zoneId, name: zone.zoneName,
+  });
   const media = document.createElement("div");
   media.className = "map-detail-card__media";
   media.textContent = "Loading image...";
@@ -1688,8 +1717,6 @@ function showDangerousRoutePicker(elements, state, routes) {
 function showDangerousRouteDetails(elements, state, route) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
-  const reportButton = createReportButton({ targetType: "dangerous_route", targetId: route.routeId, name: route.routeName }, state.session, { sidebar: true });
-  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Dangerous route";
@@ -1697,6 +1724,9 @@ function showDangerousRouteDetails(elements, state, route) {
   title.className = "map-detail-card__title";
   title.textContent = route.routeName || "Dangerous route";
   article.append(eyebrow, title);
+  appendMapReportAction(article, state.session, route.status, {
+    targetType: "dangerous_route", targetId: route.routeId, name: route.routeName,
+  });
   appendDangerousRouteDetailContent(article, elements, state, route);
   openDetailPanel(elements, article, state);
   focusDangerousRoute(state, route);
@@ -1716,7 +1746,7 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", route.createdBy],
+    ["Created by", createMapCreatorPreview(route, "dangerous_route", route.routeId, state.session)],
     ["Created", formatDetailDate(route.createdAt)],
     ["Last updated", formatDetailDate(route.updatedAt || route.createdAt)],
     ["Active until", route.expiresAt ? formatDetailDate(route.expiresAt) : "Turned off manually"],

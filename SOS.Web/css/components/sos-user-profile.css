@@ -16,3 +16,40 @@
 .sos-profile-trigger { display:inline-flex; gap:10px; align-items:center; border:0; padding:6px; background:transparent; color:inherit; font:inherit; font-weight:600; cursor:pointer; text-align:left; }
 .sos-profile-trigger .sos-user-profile__avatar { width:40px; height:40px; margin:0; border-width:2px; flex:none; }
 .sos-user-profile button:focus-visible,.sos-profile-trigger:focus-visible { outline:3px solid #819d46; outline-offset:3px; }
+
+.basic-profile-trigger { display: inline-flex; min-width: 0; max-width: 100%; }
+.basic-profile-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.basic-profile-name:hover { text-decoration: underline; }
+.basic-profile-trigger button.map-comment__avatar { cursor: pointer; }
+.basic-profile-preview {
+  position: fixed;
+  inset: auto;
+  z-index: 100;
+  margin: 0;
+  width: min(248px, calc(100vw - 16px));
+  padding: 18px 18px 20px;
+  border-radius: 24px;
+  text-align: center;
+  pointer-events: none;
+}
+.basic-profile-preview:not([hidden]) { display: grid; justify-items: center; gap: 8px; }
+.basic-profile-preview::backdrop { background: transparent; }
+.basic-profile-preview .sos-user-profile__avatar {
+  box-sizing: border-box;
+  width: 84%;
+  margin: 0 0 6px;
+}
+.basic-profile-preview__name,
+.basic-profile-preview__address { max-width: 100%; overflow-wrap: anywhere; }
+.basic-profile-preview__name { font-size: 17px; line-height: 1.35; }
+.basic-profile-preview__address { color: #545d4c; font-size: 13px; line-height: 1.45; }

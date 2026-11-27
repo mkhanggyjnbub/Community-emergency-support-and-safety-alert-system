@@ -34,3 +34,20 @@ test('clock highlights waiting SOS and SignalR rescue event clears alert after a
   expect(document.querySelector('.sos-request-row')).toBeNull();
   page.dispose();
 });
+
+test('report deep link selects the resolved SOS from the hash', async () => {
+  window.history.replaceState({}, '', '#id=reported-sos');
+  document.body.innerHTML = readFileSync('pages/sos/sos-monitoring.html', 'utf8');
+  const item = { sosRequestId: 'reported-sos', requesterName: 'Reported requester', status: 'resolved' };
+  const services = {
+    listMonitoringRequests: vi.fn(async () => [{ sosRequestId: 'other-sos', status: 'pending' }, item]),
+    getTracking: vi.fn(async () => ({ ...item, supporters: [] })),
+  };
+  mountSosMonitoringPage(document.querySelector('[data-feature="sos-monitoring"]'), services);
+  try {
+    await vi.waitFor(() => expect(services.getTracking).toHaveBeenCalledWith('reported-sos'));
+    expect(document.querySelector('[data-sos-filter="resolved"]').getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+});

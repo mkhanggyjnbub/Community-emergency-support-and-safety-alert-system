@@ -26,14 +26,14 @@ public sealed class CommentRepository : ICommentRepository
         {
             return await _dbContext.Checkpoints.AsNoTracking()
                 .Where(item => item.CheckpointId == targetId)
-                .Select(item => new CommentTargetData(targetType, targetId, item.Status, item.CheckpointName, item.Description))
+                .Select(item => new CommentTargetData(targetType, targetId, item.Status, item.CheckpointName, item.Description, item.CreatedByAppUserId))
                 .SingleOrDefaultAsync(cancellationToken);
         }
         if (targetType == "dangerous_route")
         {
             return await _dbContext.DangerousRoutes.AsNoTracking()
                 .Where(item => item.RouteId == targetId)
-                .Select(item => new CommentTargetData(targetType, targetId, item.Status, item.RouteName, item.Description))
+                .Select(item => new CommentTargetData(targetType, targetId, item.Status, item.RouteName, item.Description, item.CreatedByAppUserId))
                 .SingleOrDefaultAsync(cancellationToken);
         }
         return await _dbContext.DangerZones.AsNoTracking()

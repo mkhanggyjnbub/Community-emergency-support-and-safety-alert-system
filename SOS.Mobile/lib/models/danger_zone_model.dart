@@ -22,6 +22,7 @@ class DangerZoneModel {
     required this.status,
     required this.updatedAt,
     this.description,
+    this.createdBy,
     this.expiresAt,
     this.verificationEligibleAt,
   });
@@ -29,6 +30,7 @@ class DangerZoneModel {
   final String id;
   final String name;
   final String? description;
+  final String? createdBy;
   final List<DangerZonePoint> boundary;
   final String riskLevel;
   final String status;
@@ -62,12 +64,15 @@ class DangerZoneModel {
 
   bool _contains(double latitude, double longitude) {
     var inside = false;
-    for (var current = 0, previous = boundary.length - 1;
-        current < boundary.length;
-        previous = current++) {
+    for (
+      var current = 0, previous = boundary.length - 1;
+      current < boundary.length;
+      previous = current++
+    ) {
       final currentPoint = boundary[current];
       final previousPoint = boundary[previous];
-      final intersects = (currentPoint.latitude > latitude) !=
+      final intersects =
+          (currentPoint.latitude > latitude) !=
               (previousPoint.latitude > latitude) &&
           longitude <
               (previousPoint.longitude - currentPoint.longitude) *
@@ -94,6 +99,7 @@ class DangerZoneModel {
         id: (json['zoneId'] ?? '').toString(),
         name: (json['zoneName'] ?? '').toString(),
         description: json['description']?.toString(),
+        createdBy: json['createdBy']?.toString(),
         boundary:
             (json['boundary'] is List ? json['boundary'] as List : const [])
                 .whereType<Map>()
@@ -130,10 +136,7 @@ double _distanceToSegmentMeters(
   final lengthSquared = deltaX * deltaX + deltaY * deltaY;
   final projection = lengthSquared == 0
       ? 0.0
-      : (-(startX * deltaX + startY * deltaY) / lengthSquared).clamp(
-          0.0,
-          1.0,
-        );
+      : (-(startX * deltaX + startY * deltaY) / lengthSquared).clamp(0.0, 1.0);
   return math.sqrt(
     math.pow(startX + projection * deltaX, 2) +
         math.pow(startY + projection * deltaY, 2),

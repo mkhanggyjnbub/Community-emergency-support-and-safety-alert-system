@@ -1756,7 +1756,11 @@ public sealed class MapService : IMapService
             checkpoint.Visibility,
             checkpoint.CreatedAt,
             checkpoint.UpdatedAt,
-            checkpoint.ExpiresAt));
+            checkpoint.ExpiresAt))
+    {
+        CreatorAvatarUrl = checkpoint.CreatorAvatarUrl,
+        CreatorRole = checkpoint.CreatorRole
+    };
 
     private static CheckpointChangeRequestResponse ToChangeRequestResponse(
         CheckpointChangeRequestData request,
@@ -1806,7 +1810,11 @@ public sealed class MapService : IMapService
             route.Visibility,
             route.CreatedAt,
             route.UpdatedAt,
-            route.ExpiresAt));
+            route.ExpiresAt))
+    {
+        CreatorAvatarUrl = route.CreatorAvatarUrl,
+        CreatorRole = route.CreatorRole
+    };
 
     private static DangerZoneResponse ToResponse(DangerZoneData zone) => new(
         zone.ZoneId,
@@ -1825,7 +1833,11 @@ public sealed class MapService : IMapService
             "public",
             zone.CreatedAt,
             zone.UpdatedAt,
-            zone.ExpiresAt));
+            zone.ExpiresAt))
+    {
+        CreatorAvatarUrl = zone.CreatorAvatarUrl,
+        CreatorRole = zone.CreatorRole
+    };
 
     private static DangerousRouteChangeRequestResponse ToChangeRequestResponse(
         DangerousRouteChangeRequestData request,

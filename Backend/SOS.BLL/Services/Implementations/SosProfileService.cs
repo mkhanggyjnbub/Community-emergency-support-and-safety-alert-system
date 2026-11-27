@@ -18,14 +18,18 @@ public sealed class SosProfileService(ISosRequestRepository requests, IUserRepos
         var request = await requests.GetByRequestIdAsync(sosId, cancellationToken) ?? throw missing;
         var user = await users.FirstOrDefaultAsync(u => u.AppUserId == request.RequesterUserId, cancellationToken) ?? throw missing;
         var verified = await verifications.ExistsAsync(v => v.AppUserId == user.AppUserId && v.Status == "approved", cancellationToken);
-        var status = user.Status.ToLowerInvariant() switch
-        {
-            "active" => "Active",
-            "suspended" or "suspend" => "Suspended",
-            _ => "Inactive"
-        };
-        return new(user.AppUserId, user.FullName, user.AvatarUrl,
-            string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) ? "Supporter" : "User",
-            user.Address, verified, status);
+        return ToMiniProfile(user, verified);
     }
+
+    internal static SosUserProfileResponse ToMiniProfile(AppUser user, bool verified) =>
+        new(user.AppUserId, user.FullName, user.AvatarUrl,
+            string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) ? "Supporter" : "User",
+            user.Address, verified, ProfileStatus(user.Status));
+
+    internal static string ProfileStatus(string status) => status.ToLowerInvariant() switch
+    {
+        "active" => "Active",
+        "suspended" or "suspend" => "Suspended",
+        _ => "Inactive"
+    };
 }
