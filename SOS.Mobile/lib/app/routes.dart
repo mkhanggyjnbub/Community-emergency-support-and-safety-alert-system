@@ -14,6 +14,7 @@ import '../presentation/screens/notification/notification_screen.dart';
 import '../presentation/screens/evidence/evidence_access_screen.dart';
 import '../presentation/screens/settings/settings_screen.dart';
 import '../presentation/screens/settings/edit_profile_screen.dart';
+import '../presentation/screens/settings/iot_devices_screen.dart';
 import '../presentation/screens/rescue/rescue_screen.dart';
 import '../presentation/screens/rescue/rescue_request_details_screen.dart';
 import '../models/location_model.dart';
@@ -47,6 +48,7 @@ abstract final class AppRoutes {
   static const supporterPerformance = '/supporter-performance';
   static const contactSettings = '/settings/contacts';
   static const settings = '/settings';
+  static const iotDevices = '/settings/iot-devices';
   static const map = '/map';
   static const notifications = '/notifications';
   static const evidenceAccess = '/evidence/access-requests';
@@ -93,6 +95,7 @@ abstract final class AppRoutes {
     evidenceAccess: (_) => const EvidenceAccessScreen(),
     profile: (_) => const SettingsScreen(),
     settings: (_) => const SettingsScreen(),
+    iotDevices: (_) => const IotDevicesScreen(),
     changePassword: (_) => const ChangePasswordScreen(),
     editProfile: (_) => const EditProfileScreen(),
     ekyc: (_) => const EkycScreen(),

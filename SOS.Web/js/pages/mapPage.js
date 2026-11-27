@@ -521,13 +521,37 @@ function renderActiveSosMarkers(state, requests) {
       element.textContent = "SOS";
       element.title = `SOS - ${request.requesterName || "User"}`;
       element.setAttribute("aria-label", element.title);
-      const popupContent = createSosRequestDetails(request);
-      const popup = new window.mapboxgl.Popup({ offset: 28 }).setDOMContent(popupContent);
+      const popup = new window.mapboxgl.Popup({ offset: 28 })
+        .setDOMContent(createSosDetailStatus("Loading SOS details..."));
+      let detailRequest;
+      element.addEventListener("click", async () => {
+        popup.setDOMContent(createSosDetailStatus("Loading SOS details..."));
+        detailRequest ??= sosService.getMapDetails(request.sosRequestId);
+        try {
+          popup.setDOMContent(createSosRequestDetails(await detailRequest));
+        } catch (error) {
+          detailRequest = undefined;
+          const message = error?.status === 404
+            ? "This SOS is no longer available."
+            : "Could not load SOS details. Select the marker to retry.";
+          popup.setDOMContent(createSosDetailStatus(message, true));
+        }
+      });
       return new window.mapboxgl.Marker({ element, anchor: "center" })
         .setLngLat([Number(request.longitude), Number(request.latitude)])
         .setPopup(popup)
         .addTo(state.map);
     });
+}
+
+function createSosDetailStatus(message, isError = false) {
+  const article = document.createElement("article");
+  article.className = "sos-request-details";
+  const status = document.createElement("p");
+  status.textContent = message;
+  if (isError) status.setAttribute("role", "alert");
+  article.append(status);
+  return article;
 }
 
 export function createSosRequestDetails(request) {

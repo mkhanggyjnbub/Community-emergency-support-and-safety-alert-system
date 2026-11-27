@@ -330,10 +330,65 @@ public sealed class SosRequestServiceTests
 
         Assert.HasCount(1, result);
         Assert.AreEqual(own.SosRequestId, result[0].SosRequestId);
-        Assert.AreEqual("0909123456", result[0].RequesterPhoneNumber);
-        Assert.AreEqual("https://example.test/requester.jpg", result[0].RequesterAvatarUrl);
         Assert.AreEqual(2, result[0].AcceptedSupporterCount);
         Assert.AreEqual("on_the_way", result[0].ProgressStage);
+        Assert.IsNull(typeof(ActiveSosMapResponse).GetProperty("RequesterPhoneNumber"));
+        Assert.IsNull(typeof(ActiveSosMapResponse).GetProperty("RequesterAvatarUrl"));
+    }
+
+    [TestMethod]
+    public async Task GetMapDetailAsync_OwnerReceivesContactDetails()
+    {
+        var actorId = Guid.NewGuid();
+        var own = CreateActiveRequest();
+        own.RequesterUserId = actorId;
+        own.RequesterUser.AppUserId = actorId;
+        own.RequesterUser.PhoneNumber = "0909123456";
+        own.RequesterUser.AvatarUrl = "https://example.test/requester.jpg";
+        var repository = new SosRequestRepositoryStub { Entity = own, ActiveRequests = [own] };
+        var service = CreateService(repository);
+
+        var result = await service.GetMapDetailAsync(
+            own.SosRequestId, actorId, AuthConstants.UserLoginType, "Customer");
+
+        Assert.AreEqual(own.SosRequestId, result.SosRequestId);
+        Assert.AreEqual("Requester", result.RequesterName);
+        Assert.AreEqual("0909123456", result.RequesterPhoneNumber);
+        Assert.AreEqual("https://example.test/requester.jpg", result.RequesterAvatarUrl);
+    }
+
+    [TestMethod]
+    public async Task GetMapDetailAsync_UnrelatedCustomerReceivesNotFound()
+    {
+        var request = CreateActiveRequest();
+        var repository = new SosRequestRepositoryStub { Entity = request, ActiveRequests = [request] };
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.GetMapDetailAsync(
+                request.SosRequestId,
+                Guid.NewGuid(),
+                AuthConstants.UserLoginType,
+                "Customer"));
+    }
+
+    [TestMethod]
+    public async Task GetMapDetailAsync_ClosedOwnerRequestReceivesNotFound()
+    {
+        var actorId = Guid.NewGuid();
+        var request = CreateActiveRequest();
+        request.RequesterUserId = actorId;
+        request.RequesterUser.AppUserId = actorId;
+        request.Status = "closed";
+        var repository = new SosRequestRepositoryStub { Entity = request };
+        var service = CreateService(repository);
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.GetMapDetailAsync(
+                request.SosRequestId,
+                actorId,
+                AuthConstants.UserLoginType,
+                "Customer"));
     }
 
     [TestMethod]

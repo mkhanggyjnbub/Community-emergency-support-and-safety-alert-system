@@ -1878,13 +1878,16 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _openSosRequestDetails(ActiveSosMapItem request) {
-    if (!mounted) return;
+    final provider = _provider;
+    if (!mounted || provider == null) return;
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => SosRequestDetailsSheet(request: request),
+      builder: (_) => SosRequestDetailsSheet(
+        details: provider.getSosMapDetails(request.id),
+      ),
     );
   }
 

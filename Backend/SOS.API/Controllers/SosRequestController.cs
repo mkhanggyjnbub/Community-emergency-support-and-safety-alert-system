@@ -76,6 +76,7 @@ public sealed class SosRequestController : ControllerBase
     }
 
     [HttpGet("active")]
+    [Authorize(Roles = "Customer,Supporter,Dispatcher")]
     [ProducesResponseType<IReadOnlyList<ActiveSosMapResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<IReadOnlyList<ActiveSosMapResponse>>> GetActive(
@@ -95,6 +96,38 @@ public sealed class SosRequestController : ControllerBase
             loginType,
             role,
             cancellationToken));
+    }
+
+    [HttpGet("{sosRequestId:guid}/map-details")]
+    [Authorize(Roles = "Customer,Supporter,Dispatcher")]
+    [ProducesResponseType<SosMapDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SosMapDetailResponse>> GetMapDetails(
+        Guid sosRequestId,
+        CancellationToken cancellationToken)
+    {
+        var actorId = ResolveRequesterUserId();
+        var loginType = User.FindFirstValue(AuthConstants.LoginTypeClaim);
+        var role = User.FindFirstValue(ClaimTypes.Role);
+        if (actorId is null || string.IsNullOrWhiteSpace(loginType) ||
+            string.IsNullOrWhiteSpace(role))
+            return Unauthorized();
+
+        try
+        {
+            return Ok(await _sosRequestService.GetMapDetailAsync(
+                sosRequestId,
+                actorId.Value,
+                loginType,
+                role,
+                cancellationToken));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
     }
 
     [HttpGet("monitoring")]

@@ -302,7 +302,7 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.match(page, /rescues\.getDetail\(accepted\.rescueRequestId\)/);
   assert.match(page, /View details/);
   assert.match(page, /openRescueDetail\(\{ rescueRequestId: accepted\.rescueRequestId \}\)/);
-  assert.match(page, /Request reinforcement/);
+  assert.match(page, /Additional Rescue Requests/);
   assert.match(page, /requestedSupporterCount/);
   assert.match(page, /count\.type = "number"/);
   assert.match(page, /count\.min = "1"/);
@@ -345,7 +345,7 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.doesNotMatch(detailPage, /Call now/);
   assert.doesNotMatch(detailPage, /Copy phone number/);
   assert.doesNotMatch(detailPage, /navigator\.clipboard/);
-  assert.match(detailPage, /Request reinforcement/);
+  assert.match(detailPage, /Additional Rescue Requests/);
   assert.match(detailPage, /count\.type = "number"/);
   assert.match(detailPage, /Complete support with photo/);
   assert.match(detailPage, /rescues\.submitCompletion/);

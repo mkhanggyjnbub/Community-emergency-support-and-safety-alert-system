@@ -24,6 +24,44 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
             .OrderByDescending(request => request.TriggeredAt)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<SosRequest>> GetActiveMapCandidatesAsync(
+        Guid actorId,
+        bool includeOwnRequests,
+        bool includeAssignedSupporterRequests,
+        IReadOnlyCollection<Guid> safetyCircleRequesterIds,
+        CancellationToken cancellationToken = default)
+    {
+        var participantIds = safetyCircleRequesterIds.ToArray();
+        return await Entities
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
+            .Where(request => request.Status == "pending" || request.Status == "active" ||
+                request.Status == "pending_confirmation")
+            .Where(request =>
+                (includeOwnRequests && request.RequesterUserId == actorId) ||
+                participantIds.Contains(request.RequesterUserId) ||
+                (includeAssignedSupporterRequests && request.RescueRequests.Any(rescue =>
+                    rescue.SupporterUserId == actorId &&
+                    (rescue.Status == "accepted" || rescue.Status == "en_route" ||
+                        rescue.Status == "arrived" || rescue.Status == "reserved"))))
+            .OrderByDescending(request => request.TriggeredAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<SosRequest?> GetActiveMapRequestAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        Entities
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
+            .SingleOrDefaultAsync(request =>
+                request.SosRequestId == sosRequestId &&
+                (request.Status == "pending" || request.Status == "active" ||
+                    request.Status == "pending_confirmation"),
+                cancellationToken);
+
     public async Task<IReadOnlyList<SosRequest>> GetMonitoringAsync(
         CancellationToken cancellationToken = default) =>
         await Entities
