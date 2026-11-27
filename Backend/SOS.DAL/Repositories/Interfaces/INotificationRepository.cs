@@ -38,7 +38,7 @@ public interface INotificationRepository : IGenericRepository<Notification>
         Guid notificationId, Guid staffId, bool tracking,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-    Task<int> CancelScheduledNotificationAsync(
+    Task<int> DeleteCreatedNotificationAsync(
         Guid notificationId, Guid staffId,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
 

@@ -13,7 +13,9 @@ using Moq;
 using Npgsql;
 using SOS.API.Controllers;
 using SOS.BLL.DTOs.Comments;
+using SOS.BLL.DTOs.Credibility;
 using SOS.BLL.Options;
+using SOS.BLL.Policies.Credibility;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Database;
@@ -62,13 +64,14 @@ public sealed class CommentModerationIntegrationTests
         await using var db = new NpgsqlConnection(_connection);
         await db.OpenAsync();
         await using var setup = new NpgsqlCommand(tables + """
+            ALTER TABLE app_user ADD COLUMN province_code varchar(2), ADD COLUMN commune_code varchar(5);
             ALTER TABLE comment ADD FOREIGN KEY (author_user_id) REFERENCES app_user(app_user_id);
             ALTER TABLE ai_analysis_result ADD FOREIGN KEY (comment_id) REFERENCES comment(comment_id);
             """, db);
         await setup.ExecuteNonQueryAsync();
         await using var seed = new NpgsqlCommand("""
-            INSERT INTO app_user (app_user_id, connection_code, user_type, email, full_name, status)
-            VALUES (@user, 'TESTUSER', 'Customer', 'test@example.test', 'Test User', 'active');
+            INSERT INTO app_user (app_user_id, connection_code, user_type, email, full_name, status, google_sub, email_verified_at)
+            VALUES (@user, 'TESTUSER', 'Customer', 'test@example.test', 'Test User', 'active', 'fixture-google-sub', now());
             INSERT INTO checkpoint (checkpoint_id, checkpoint_name, description, location, risk_level, status, created_by_app_user_id)
             VALUES (@target, 'Ngập đường', 'Ngập sâu', ST_SetSRID(ST_MakePoint(106, 10), 4326), 'high', 'approved', @user);
             INSERT INTO dangerous_route (route_id, route_name, description, path_geometry, risk_level, status, created_by_app_user_id)
@@ -192,6 +195,16 @@ public sealed class CommentModerationIntegrationTests
         builder.Services.AddScoped(_ => Context());
         builder.Services.AddScoped<ICommentRepository, CommentRepository>();
         builder.Services.AddSingleton(Mock.Of<IReportService>());
+        var credibility = new Mock<ICredibilityAccessService>();
+        credibility.Setup(service => service.CheckAndReserveUsageAsync(
+                _user, CredibilityFeatureCodes.CommentCreate,
+                It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, string featureCode, string requestId, CancellationToken _) =>
+                new CredibilityAccessLease(
+                    new CredibilityAccessDecision(featureCode, true, CredibilityAccessModes.Allow,
+                        100, 0, CredibilityLevel.Excellent, "Comment creation is allowed."),
+                    requestId, false));
+        builder.Services.AddSingleton(credibility.Object);
         builder.Services.AddSingleton(Options.Create(new CommentRateLimitOptions()));
         var rate = new Mock<ICommentRateLimitStore>();
         rate.Setup(store => store.RenewAsync(It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()))

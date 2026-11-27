@@ -1,5 +1,4 @@
 import 'package:community_emergency_sos/data/local/dao/contact_dao.dart';
-import 'package:community_emergency_sos/data/remote/contact_api.dart';
 import 'package:community_emergency_sos/data/repositories/cached_contact_repository.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/contact_model.dart';
@@ -76,76 +75,55 @@ void main() {
     },
   );
 
-  test(
-    'getSettings returns the SQLite-precision revision after remote refresh',
-    () async {
-      final dao = _ContactDaoMock();
-      final api = _ContactApiMock();
-      final remoteRevision = DateTime.parse('2026-10-28T01:02:03.123456Z');
-      final persistedRevision = DateTime.fromMillisecondsSinceEpoch(
-        remoteRevision.millisecondsSinceEpoch,
-        isUtc: true,
-      );
-      final local = ContactSettings(const [], 'local', persistedRevision);
-      final persisted = ContactSettings(const [], 'remote', persistedRevision);
-      var readCount = 0;
-      when(() => dao.getSettings(user)).thenAnswer((_) async {
-        readCount++;
-        return readCount == 1 ? local : persisted;
-      });
-      when(() => dao.replaceSettings(user, any())).thenAnswer((_) async {});
-      when(() => api.getSettings()).thenAnswer(
-        (_) async => {
-          'contacts': <Object?>[],
-          'smsContent': 'remote',
-          'settingsUpdatedAt': remoteRevision.toIso8601String(),
-        },
-      );
-      final repository = CachedContactRepository(dao, api);
-
-      final loaded = await repository.getSettings(
-        user,
-        isCurrentSession: () => true,
-      );
-
-      expect(loaded.settingsUpdatedAt, persistedRevision);
-      expect(loaded.settingsUpdatedAt, isNot(remoteRevision));
-      verify(() => dao.getSettings(user)).called(2);
-      verify(() => dao.replaceSettings(user, any())).called(1);
-    },
-  );
-
-  test('remote deletion replaces a stale non-pending local contact', () async {
+  test('BR081-01 loads local settings only for the signed-in owner', () async {
     final dao = _ContactDaoMock();
-    final api = _ContactApiMock();
-    final remoteRevision = DateTime.utc(2026, 10, 29);
-    final local = ContactSettings([_contact()], 'local', revision);
-    final persisted = ContactSettings(const [], 'remote', remoteRevision);
-    var readCount = 0;
-    when(() => dao.getSettings(user)).thenAnswer((_) async {
-      readCount++;
-      return readCount == 1 ? local : persisted;
-    });
-    when(() => dao.replaceSettings(user, any())).thenAnswer((_) async {});
-    when(() => api.getSettings()).thenAnswer(
-      (_) async => {
-        'contacts': <Object?>[],
-        'smsContent': 'remote',
-        'settingsUpdatedAt': remoteRevision.toIso8601String(),
-      },
+    final other = UserModel(
+      id: 'user-2',
+      fullName: 'Other User',
+      email: 'other@example.test',
     );
-    final repository = CachedContactRepository(dao, api);
+    final owned = ContactSettings([_contact()], 'Mine', revision);
+    final empty = ContactSettings(const [], '', null);
+    when(() => dao.getSettings(user)).thenAnswer((_) async => owned);
+    when(() => dao.getSettings(other)).thenAnswer((_) async => empty);
+    final repository = CachedContactRepository(dao);
 
-    final loaded = await repository.getSettings(
-      user,
-      isCurrentSession: () => true,
+    expect(
+      await repository.getSettings(user, isCurrentSession: () => true),
+      same(owned),
     );
-
-    expect(loaded.contacts, isEmpty);
-    verify(() => dao.replaceSettings(user, any())).called(1);
-    verifyNever(() => api.saveSettings(any()));
+    expect(
+      await repository.getSettings(other, isCurrentSession: () => true),
+      same(empty),
+    );
+    verify(() => dao.getSettings(user)).called(1);
+    verify(() => dao.getSettings(other)).called(1);
+    verifyNoMoreInteractions(dao);
   });
 
+  test(
+    'rejects local results when the session changes during the read',
+    () async {
+      final dao = _ContactDaoMock();
+      var current = true;
+      when(() => dao.getSettings(user)).thenAnswer((_) async {
+        current = false;
+        return ContactSettings([_contact()], 'Private', revision);
+      });
+      final repository = CachedContactRepository(dao);
+
+      await expectLater(
+        repository.getSettings(user, isCurrentSession: () => current),
+        throwsA(
+          isA<AppFailure>().having(
+            (failure) => failure.kind,
+            'kind',
+            FailureKind.unauthorized,
+          ),
+        ),
+      );
+    },
+  );
   test('UT065-03 saveSettings rejects duplicate contact IDs', () async {
     final current = ContactSettings([_contact()], 'Old message', revision);
     final harness = _Harness(current);
@@ -360,5 +338,3 @@ class _Harness {
 }
 
 class _ContactDaoMock extends Mock implements ContactDao {}
-
-class _ContactApiMock extends Mock implements ContactApi {}
