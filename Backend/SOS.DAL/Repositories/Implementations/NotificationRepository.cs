@@ -12,6 +12,10 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
         DbContext.CredibilityHistories.AsNoTracking().Include(h => h.PointRestoreRequests)
             .FirstOrDefaultAsync(h => h.UserId == userId && h.ViolationRecordId == violationId && h.PointDelta < 0, cancellationToken);
 
+    public Task<CredibilityHistory?> GetCredibilityDeductionAsync(Guid historyId, Guid userId, CancellationToken cancellationToken = default) =>
+        DbContext.CredibilityHistories.AsNoTracking().Include(h => h.PointRestoreRequests)
+            .FirstOrDefaultAsync(h => h.UserId == userId && h.HistoryId == historyId && h.PointDelta < 0, cancellationToken);
+
     public NotificationRepository(SosDbContext dbContext)
         : base(dbContext)
     {
@@ -224,7 +228,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             cancellationToken);
     }
 
-    public Task<int> CancelScheduledNotificationAsync(
+    public Task<int> DeleteCreatedNotificationAsync(
         Guid notificationId, Guid staffId,
         CancellationToken cancellationToken = default) =>
         Entities
@@ -234,9 +238,9 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
                 !notification.IsHiddenByCreator &&
                 (notification.NotificationType == NotificationConstants.NormalType ||
                  notification.NotificationType == NotificationConstants.EmergencyType) &&
-                notification.LifecycleStatus == NotificationConstants.ScheduledStatus)
+                notification.LifecycleStatus != NotificationConstants.ProcessingStatus)
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(notification => notification.LifecycleStatus, NotificationConstants.CancelledStatus),
+                .SetProperty(notification => notification.IsHiddenByCreator, true),
                 cancellationToken);
 
     public async Task<(IReadOnlyList<Guid> AppUserIds, IReadOnlyList<Guid> StaffIds)> ResolveTargetsAsync(
@@ -286,7 +290,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
     {
         var terminalFailureReason = "Scheduled notification delivery failed after the maximum number of attempts.";
         await Entities
-            .Where(notification => notification.LifecycleStatus == "processing" &&
+            .Where(notification => !notification.IsHiddenByCreator && notification.LifecycleStatus == "processing" &&
                 notification.DeliveryAttempts >= 3 &&
                 notification.ProcessingStartedAt < utcNow.AddMinutes(-1))
             .ExecuteUpdateAsync(setters => setters
@@ -301,17 +305,19 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             // Keep the long lease once recipient fan-out has started, but recover a row
             // quickly when the process stopped immediately after claiming it. Recipient
             // delivery is idempotent, while an empty recipient set proves fan-out never began.
+            // The creator's deletion flag also cancels pending delivery and retries.
             var staleBefore = utcNow.AddMinutes(-30);
             var abandonedBeforeFanOut = utcNow.AddMinutes(-1);
             claimed = await Entities.FromSqlInterpolated($"""
                 SELECT * FROM notification
-                WHERE (lifecycle_status = 'scheduled' AND scheduled_at <= {utcNow})
-                   OR (lifecycle_status = 'processing' AND delivery_attempts < 3 AND
+                WHERE NOT is_hidden_by_creator AND (
+                    (lifecycle_status = 'scheduled' AND scheduled_at <= {utcNow})
+                    OR (lifecycle_status = 'processing' AND delivery_attempts < 3 AND
                        (processing_started_at < {staleBefore}
                         OR (processing_started_at < {abandonedBeforeFanOut}
                             AND NOT EXISTS (
                                 SELECT 1 FROM notification_recipient recipient
-                                WHERE recipient.notification_id = notification.notification_id))))
+                                WHERE recipient.notification_id = notification.notification_id)))))
                 ORDER BY scheduled_at, notification_id
                 FOR UPDATE SKIP LOCKED
                 LIMIT {batchSize}

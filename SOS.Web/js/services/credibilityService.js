@@ -67,6 +67,14 @@ export const credibilityService = {
     return responseData(response, "credibility update");
   },
 
+  async fetchRestoreAccounts(params) {
+    return responseData(await credibilityApi.getRestoreAccounts(params), "restore request account list");
+  },
+
+  async getRestoreRequestById(restoreRequestId) {
+    return responseData(await credibilityApi.getRestoreRequestById(restoreRequestId), "restore request detail");
+  },
+
   async fetchRestoreRequests(params = {}, token = null) {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const response = await credibilityApi.getRestoreRequests(params, headers);
@@ -95,6 +103,12 @@ export const credibilityService = {
 
   async checkIn() {
     return dataOf(await credibilityApi.checkIn(), "checking in");
+  },
+
+  async getAccessPreview(score) {
+    const data = dataOf(await credibilityApi.getAccessPreview(score), "loading credibility access preview");
+    if (data.score !== score || !Array.isArray(data.features)) throw new Error("The credibility preview response is invalid.");
+    return data;
   },
 
   async getAccess(targetUserId = null, token = null) {

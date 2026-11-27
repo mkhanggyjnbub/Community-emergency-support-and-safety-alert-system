@@ -276,6 +276,9 @@ async function startNotificationRealtime() {
       realtimeClient.onSupportPointsChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:support-points-changed", { detail: change }));
       });
+      realtimeClient.onSupporterLifecycleChanged((change) => {
+        document.dispatchEvent(new CustomEvent("sos:supporter-lifecycle-changed", { detail: change }));
+      });
       realtimeClient.onSupporterPerformanceChanged((change) => {
         document.dispatchEvent(new CustomEvent("sos:supporter-performance-changed", { detail: change }));
       });
@@ -540,7 +543,7 @@ async function bootstrap() {
     mountSafetyCircle(safetyCirclePage, session);
   }
   if (mapPage) {
-    const { mountMap } = await import("./pages/mapPage.js?v=20261124.1");
+    const { mountMap } = await import("./pages/mapPage.js?v=20261127.3");
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
@@ -558,7 +561,7 @@ async function bootstrap() {
       window.location.replace(roleDestination(session) ?? loginPage(activeLoginType));
       return;
     }
-    const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261113.2");
+    const { mountDangerousRouteModeration } = await import("./pages/dangerousRouteModerationPage.js?v=20261126.1");
     await mountDangerousRouteModeration(dangerousRouteModerationPage);
   }
   const evidencePage = document.querySelector('[data-feature="evidence"]');

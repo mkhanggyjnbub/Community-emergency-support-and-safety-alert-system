@@ -1,4 +1,5 @@
 import '../../models/report_model.dart';
+import '../components/sos_user_profile_popup.dart';
 import '../../providers/session_provider.dart';
 import '../screens/report/submit_report_screen.dart';
 
@@ -262,23 +263,32 @@ class _CommentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    void openAuthor() => SosUserProfilePopup.showMapCreator(
+      context,
+      targetType: 'comment',
+      targetId: comment.id,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 18,
-            backgroundImage: comment.author.avatarUrl?.isNotEmpty == true
-                ? NetworkImage(comment.author.avatarUrl!)
-                : null,
-            child: comment.author.avatarUrl?.isNotEmpty == true
-                ? null
-                : Text(
-                    comment.author.fullName.isEmpty
-                        ? 'U'
-                        : comment.author.fullName[0].toUpperCase(),
-                  ),
+          InkWell(
+            onTap: openAuthor,
+            customBorder: const CircleBorder(),
+            child: CircleAvatar(
+              radius: 18,
+              backgroundImage: comment.author.avatarUrl?.isNotEmpty == true
+                  ? NetworkImage(comment.author.avatarUrl!)
+                  : null,
+              child: comment.author.avatarUrl?.isNotEmpty == true
+                  ? null
+                  : Text(
+                      comment.author.fullName.isEmpty
+                          ? 'U'
+                          : comment.author.fullName[0].toUpperCase(),
+                    ),
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -288,9 +298,12 @@ class _CommentTile extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        comment.author.fullName,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      child: InkWell(
+                        onTap: openAuthor,
+                        child: Text(
+                          comment.author.fullName,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ),
                     Text(
@@ -399,7 +412,8 @@ class _MapCommentComposerState extends State<MapCommentComposer> {
       builder: (context, provider, _) {
         final access = credibility?.accessFor('COMMENT_CREATE');
         final restricted = access?.isAllowed != true;
-        final hasQuota = (access?.maxUsage ?? 0) > 0 &&
+        final hasQuota =
+            (access?.maxUsage ?? 0) > 0 &&
             (access?.windowMinutes ?? 0) > 0 &&
             access?.remainingUsage != null;
         void showRestriction() {

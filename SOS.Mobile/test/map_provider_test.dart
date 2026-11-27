@@ -962,58 +962,61 @@ void main() {
     expect(provider.checkpointError, 'Checkpoint API unavailable');
   });
 
-  test('does not merge expired owned map items back onto the map', () async {
-    final expiredAt = DateTime.now().toUtc().subtract(
-      const Duration(minutes: 1),
-    );
-    final expiredCheckpoint = CheckpointModel(
-      id: 'expired-checkpoint',
-      name: 'Expired checkpoint',
-      latitude: 10.77,
-      longitude: 106.70,
-      riskLevel: 'high',
-      status: 'approved',
-      createdAt: expiredAt.subtract(const Duration(hours: 1)),
-      expiresAt: expiredAt,
-    );
-    final publicCheckpointWithoutExpiry = CheckpointModel(
-      id: 'public-checkpoint-without-expiry',
-      name: 'Invalid permanent public checkpoint',
-      latitude: 10.77,
-      longitude: 106.70,
-      riskLevel: 'high',
-      status: 'approved',
-      createdAt: expiredAt.subtract(const Duration(hours: 1)),
-    );
-    final expiredRoute = DangerousRouteModel(
-      id: 'expired-route',
-      name: 'Expired route',
-      description: null,
-      startLatitude: 10.77,
-      startLongitude: 106.70,
-      endLatitude: 10.78,
-      endLongitude: 106.71,
-      pathCoordinates: const [],
-      riskLevel: 'high',
-      status: 'approved',
-      createdAt: expiredAt.subtract(const Duration(hours: 1)),
-      expiresAt: expiredAt,
-    );
-    final repository = _FakeMapRepository(
-      configuration: configuration,
-      suggestions: const [],
-      detail: detail,
-      ownedCheckpoints: [expiredCheckpoint, publicCheckpointWithoutExpiry],
-      ownedDangerousRoutes: [expiredRoute],
-    );
-    final provider = MapProvider(repository);
-    addTearDown(provider.dispose);
+  test(
+    'excludes expired owned items and keeps an indefinite checkpoint',
+    () async {
+      final expiredAt = DateTime.now().toUtc().subtract(
+        const Duration(minutes: 1),
+      );
+      final expiredCheckpoint = CheckpointModel(
+        id: 'expired-checkpoint',
+        name: 'Expired checkpoint',
+        latitude: 10.77,
+        longitude: 106.70,
+        riskLevel: 'high',
+        status: 'approved',
+        createdAt: expiredAt.subtract(const Duration(hours: 1)),
+        expiresAt: expiredAt,
+      );
+      final publicCheckpointWithoutExpiry = CheckpointModel(
+        id: 'public-checkpoint-without-expiry',
+        name: 'Indefinite public checkpoint',
+        latitude: 10.77,
+        longitude: 106.70,
+        riskLevel: 'high',
+        status: 'approved',
+        createdAt: expiredAt.subtract(const Duration(hours: 1)),
+      );
+      final expiredRoute = DangerousRouteModel(
+        id: 'expired-route',
+        name: 'Expired route',
+        description: null,
+        startLatitude: 10.77,
+        startLongitude: 106.70,
+        endLatitude: 10.78,
+        endLongitude: 106.71,
+        pathCoordinates: const [],
+        riskLevel: 'high',
+        status: 'approved',
+        createdAt: expiredAt.subtract(const Duration(hours: 1)),
+        expiresAt: expiredAt,
+      );
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        ownedCheckpoints: [expiredCheckpoint, publicCheckpointWithoutExpiry],
+        ownedDangerousRoutes: [expiredRoute],
+      );
+      final provider = MapProvider(repository);
+      addTearDown(provider.dispose);
 
-    await provider.initialize();
+      await provider.initialize();
 
-    expect(provider.checkpoints, isEmpty);
-    expect(provider.dangerousRoutes, isEmpty);
-  });
+      expect(provider.checkpoints, [same(publicCheckpointWithoutExpiry)]);
+      expect(provider.dangerousRoutes, isEmpty);
+    },
+  );
 
   test(
     'tracks location continuously while camera follow can be toggled',

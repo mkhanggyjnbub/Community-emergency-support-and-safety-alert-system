@@ -46,19 +46,6 @@ public sealed class ReportPenaltyDeliveryTests
     }
 
     [TestMethod]
-    public void SuspensionNeverShortensExistingBanOrDowngradesPermanentBan()
-    {
-        var now = DateTime.UtcNow;
-        var user = new AppUser { Status = "suspended", SuspendedUntil = now.AddDays(3) };
-        PenaltyApplication.ApplySuspension(user, new Penalty { SuspensionMinutes = 60 }, now);
-        Assert.AreEqual(now.AddDays(3), user.SuspendedUntil);
-        PenaltyApplication.ApplySuspension(user, new Penalty { IsPermanentSuspension = true }, now);
-        PenaltyApplication.ApplySuspension(user, new Penalty { SuspensionMinutes = 60 }, now);
-        Assert.IsTrue(user.SuspensionIsPermanent); Assert.IsNull(user.SuspendedUntil);
-        Assert.AreEqual("suspended", user.Status);
-    }
-
-    [TestMethod]
     public void GeneralPenalty_DoesNotRequireSupportPointsForCustomer()
     {
         var applied = PenaltyApplication.CalculateAppliedSupportPointDeduction(

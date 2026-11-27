@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Entities;
+using SOS.Shared.Constants;
 
 namespace SOS.DAL.Database;
 
@@ -294,6 +295,7 @@ public partial class SosDbContext : DbContext
                 .HasMaxLength(30)
                 .HasDefaultValueSql("'pending'::character varying")
                 .HasColumnName("status");
+            entity.Property(e => e.SuspendedFrom).HasColumnName("suspended_from");
             entity.Property(e => e.SuspendedUntil).HasColumnName("suspended_until");
             entity.Property(e => e.SuspensionIsPermanent)
                 .HasDefaultValue(false)
@@ -1836,7 +1838,7 @@ public partial class SosDbContext : DbContext
 
             entity.HasIndex(e => new { e.RescueRequestId, e.EventType }, "ux_support_history_rescue_event")
                 .IsUnique()
-                .HasFilter("event_type IN ('rescue_reward', 'performance_bonus')");
+                .HasFilter($"event_type = '{SupportPointEventTypes.RescueReward}'");
 
             entity.Property(e => e.SupportPointHistoryId)
                 .HasDefaultValueSql("uuidv7()")
@@ -1900,6 +1902,10 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.CancelledRescues).HasColumnName("cancelled_rescues");
             entity.Property(e => e.CompletedRescues).HasColumnName("completed_rescues");
             entity.Property(e => e.CurrentSupportPoints).HasColumnName("current_support_points");
+            entity.Property(e => e.LifecycleData)
+                .HasColumnType("jsonb")
+                .HasDefaultValueSql("'{\"version\":1,\"events\":[],\"summary\":{}}'::jsonb")
+                .HasColumnName("lifecycle_data");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("clock_timestamp()")
                 .HasColumnName("updated_at");
@@ -2018,6 +2024,10 @@ public partial class SosDbContext : DbContext
             entity.Property(e => e.Reason).HasColumnName("reason");
             entity.Property(e => e.ResolvedAt).HasColumnName("resolved_at");
             entity.Property(e => e.SourceReportId).HasColumnName("source_report_id");
+            entity.Ignore(e => e.AppealAnchor);
+            entity.Ignore(e => e.Appeal);
+            entity.Ignore(e => e.AppealDeadline);
+            entity.Ignore(e => e.AccountSuspensionFrom);
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
                 .HasDefaultValueSql("'valid'::character varying")

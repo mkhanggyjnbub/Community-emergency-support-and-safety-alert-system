@@ -15,7 +15,7 @@ public sealed class SupporterSearchService(ISupporterCoordinationRepository repo
         var users = await repository.CandidatesAsync(now - SupporterEligibility.LocationMaxAge, ct);
         return users.Where(u => u.AppUserId != excludeUserId && SupporterEligibility.Fresh(u, now)
                 && u.CredibilityScore >= CredibilityLevels.WarningMinimumScore
-                && !u.SuspensionIsPermanent && !(u.SuspendedUntil > now))
+                && !AccountSuspensionState.IsSuspended(u, now))
             .Select(u => new NearbySupporter(Summary(u, now), DistanceKm(latitude, longitude, u.SupportLocation!.Y, u.SupportLocation.X)))
             .Where(u => u.DistanceKm <= radiusKm).OrderBy(u => u.DistanceKm).ThenBy(u => u.Supporter.UserId).ToArray();
     }

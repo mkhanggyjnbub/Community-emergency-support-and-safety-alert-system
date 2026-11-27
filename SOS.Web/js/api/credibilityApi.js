@@ -24,6 +24,10 @@ export const credibilityApi = {
     return apiClient.post("/credibility/check-in");
   },
 
+  getAccessPreview(score) {
+    return apiClient.get(`/credibility/access/preview?score=${encodeURIComponent(score)}`);
+  },
+
   getAccess(targetUserId = null, headers = {}) {
     const path = targetUserId
       ? `/credibility/users/${encodeURIComponent(targetUserId)}/access`
@@ -55,6 +59,17 @@ export const credibilityApi = {
 
   updateCredibilityPoint(payload, headers = {}) {
     return apiClient.post("/credibility/update", payload, { headers });
+  },
+
+  getRestoreAccounts({ status, search, pageNumber = 1, pageSize = 20 }) {
+    const query = new URLSearchParams({ pageNumber, pageSize });
+    if (status) query.set("status", status);
+    if (search) query.set("search", search);
+    return apiClient.get(`/credibility/restore-requests/accounts?${query}`);
+  },
+
+  getRestoreRequestById(restoreRequestId) {
+    return apiClient.get(`/credibility/restore-requests/${encodeURIComponent(restoreRequestId)}`);
   },
 
   getRestoreRequests(params = {}, headers = {}) {

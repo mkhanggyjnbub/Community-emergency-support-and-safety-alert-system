@@ -100,6 +100,9 @@ SOS.Mobile/README.md
 # Local project documents
 !/Documents/
 /Documents/*
+!/Documents/ScreenFlows/
+/Documents/ScreenFlows/*
+!/Documents/ScreenFlows/*.drawio.xml
 !/Documents/gemini-comment-moderation.md
 !/Documents/sos-shortcut-0[1-4]-*.mmd
 !/Documents/sos-evidence-list.mmd
@@ -132,6 +135,8 @@ skills-lock.json
 
 # Local backend verification output
 /Backend/.codex-test-output/
+/.codex-build/
+/.codex-tmp/
 
 # Local RAR archives (including numbered project snapshots)
 *.[rR][aA][rR]

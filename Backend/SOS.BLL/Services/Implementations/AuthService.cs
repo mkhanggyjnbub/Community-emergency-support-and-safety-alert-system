@@ -1,3 +1,4 @@
+using SOS.BLL.Policies.Credibility;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Caching.Memory;
@@ -249,7 +250,9 @@ public sealed class AuthService(
         var device = await devices.FirstOrDefaultAsync(d => d.LoginDeviceId == sessionId, cancellationToken);
         if (device is null || !BelongsTo(device, userId, type) || device.RevokedAt != null || device.ExpiresAt <= Now) return false;
         var owner = await FindOwnerByIdAsync(userId, type, cancellationToken);
-        return owner is not null && string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase);
+        return owner?.User is { } user
+            ? AccountSuspensionState.IsActive(user, Now) && !AccountSuspensionState.InvalidatesSession(user, device.CreatedAt, Now)
+            : owner is not null && string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<RegistrationChallengeResponse> InitiateRegistrationAsync(RegisterRequest request, CancellationToken cancellationToken = default)
@@ -443,6 +446,8 @@ public sealed class AuthService(
             var type = device.AppUserId != null ? AuthConstants.UserLoginType : AuthConstants.StaffLoginType;
             var owner = await FindOwnerByIdAsync(ownerId, type, ct) ?? throw new InvalidAuthTokenException();
             EnsureEnabled(owner);
+            if (owner.User is { } user && AccountSuspensionState.InvalidatesSession(user, device.CreatedAt, Now))
+                throw new InvalidAuthTokenException();
             return IssueToken(owner, type, device);
         }, cancellationToken);
     }
@@ -579,18 +584,21 @@ public sealed class AuthService(
 
     private void EnsureEnabled(AppUser user)
     {
-        if (string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase) &&
-            !user.SuspensionIsPermanent &&
-            user.SuspendedUntil is { } suspendedUntil &&
-            suspendedUntil <= Now)
+        var now = Now;
+        if (!AccountSuspensionState.IsActive(user, now))
+        {
+            var suspension = AccountSuspensionWindow.Read(user) is { } window && window.IsEffective(now) ? window : null;
+            if (suspension?.Until is { } end)
+                throw new AccountDisabledException($"Access is suspended due to an account penalty until {end:u} (UTC).");
+            if (suspension is not null && user.SuspensionIsPermanent)
+                throw new AccountDisabledException("Access is suspended indefinitely due to an account penalty.");
+            throw new AccountDisabledException();
+        }
+        if (string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase))
         {
             user.Status = AuthConstants.ActiveStatus;
-            user.SuspendedUntil = null;
-            user.UpdatedAt = Now;
-            return;
+            user.UpdatedAt = now;
         }
-
-        EnsureEnabled(user.Status);
     }
 
     private void EnsureEnabled(AccountOwner owner)

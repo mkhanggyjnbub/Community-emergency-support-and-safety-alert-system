@@ -50,15 +50,20 @@ public sealed partial class ReportRepository
                     balanceAfter = applied.BalanceAfter, alreadyApplied = !primary || applied.AlreadyApplied, skippedReason = applied.SkippedReason })
             });
         }
-        // SOS hiding is deliberately deferred. Never change the rescue lifecycle here.
-        if (targetType == "checkpoint")
-            await _dbContext.Checkpoints.Where(c => c.CheckpointId == targetId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
-        else if (targetType == "dangerous_route")
-            await _dbContext.DangerousRoutes.Where(c => c.RouteId == targetId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
-        else if (targetType == "danger_zone")
-            await _dbContext.DangerZones.Where(c => c.ZoneId == targetId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
-        else if (targetType == "comment")
-            await _dbContext.Comments.Where(c => c.CommentId == targetId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "hidden").SetProperty(c => c.UpdatedAt, now), cancellationToken);
+        await HideReportedContentAsync(targetType, targetId, now, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task HideReportedContentAsync(string targetType, Guid targetId, DateTime now, CancellationToken cancellationToken)
+    {
+        // Account and SOS reports do not change public content visibility.
+        if (targetType == "checkpoint")
+            await _dbContext.Checkpoints.Where(c => c.CheckpointId == targetId && c.Status == "approved").ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
+        else if (targetType == "dangerous_route")
+            await _dbContext.DangerousRoutes.Where(c => c.RouteId == targetId && c.Status == "approved").ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
+        else if (targetType == "danger_zone")
+            await _dbContext.DangerZones.Where(c => c.ZoneId == targetId && c.Status == "approved").ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
+        else if (targetType == "comment")
+            await _dbContext.Comments.Where(c => c.CommentId == targetId && c.Status == "published").ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "hidden").SetProperty(c => c.UpdatedAt, now), cancellationToken);
     }
 }

@@ -42,6 +42,7 @@ public static class NotificationConstants
     public const string CheckpointTarget = "checkpoint";
     public const string DangerousRouteTarget = "dangerous_route";
     public const string CredibilityTarget = "credibility";
+    public const string CredibilityHistoryTarget = "credibility_history";
     public const string PointRestoreRequestTarget = "point_restore_request";
     public const string ViolationRecordTarget = "violation_record";
     public const string SupportPointHistoryTarget = "support_point_history";
@@ -53,7 +54,6 @@ public static class NotificationConstants
     public const string DispatchedDeliveryStatus = "dispatched";
     public const string FailedDeliveryStatus = "failed";
     public const string ScheduledStatus = "scheduled";
-    public const string CancelledStatus = "cancelled";
     public const string ProcessingStatus = "processing";
     public const string SentStatus = "sent";
     public const string FailedStatus = "failed";

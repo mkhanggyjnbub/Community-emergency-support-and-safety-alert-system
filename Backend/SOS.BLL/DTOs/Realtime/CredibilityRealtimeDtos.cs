@@ -14,7 +14,8 @@ public sealed record RestoreRequestChangedDto(
     string PointType,
     string Operation,
     string Status,
-    DateTime OccurredAt);
+    DateTime OccurredAt,
+    string StaffRole = "Administrator");
 
 public sealed record CatalogChangedDto(
     Guid EventId,

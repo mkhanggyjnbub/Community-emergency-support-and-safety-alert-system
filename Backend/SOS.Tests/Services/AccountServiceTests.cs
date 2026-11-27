@@ -95,6 +95,19 @@ public sealed class AccountServiceTests
     }
 
     [TestMethod]
+    public async Task PromoteSupporter_DemotedCustomerMustUseReinstatementWorkflow()
+    {
+        var user = AddUser(role: "Customer");
+        user.SupporterStatus = "demoted";
+
+        await Assert.ThrowsExactlyAsync<SOS.BLL.Exceptions.ConflictException>(() =>
+            Service().PromoteToSupporterAsync(user.ConnectionCode));
+
+        Assert.AreEqual("Customer", user.UserType);
+        Assert.AreEqual("demoted", user.SupporterStatus);
+    }
+
+    [TestMethod]
     [DataRow("pending")]
     [DataRow("suspended")]
     [DataRow("inactive")]
@@ -1109,7 +1122,8 @@ public sealed class AccountServiceTests
             ["Jwt:Key"] = new string('k', 32),
             ["Jwt:Issuer"] = "tests",
             ["Jwt:Audience"] = "tests",
-            ["ConnectionStrings:Redis"] = "localhost:6379"
+            ["ConnectionStrings:Redis"] = "localhost:6379",
+            ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=sos_auth_test"
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging(); services.AddPresentation(configuration);

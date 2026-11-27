@@ -426,7 +426,7 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitSafetyVerificationAsync_ThreeSafeResponses_ArchivesRoute()
+    public async Task SubmitSafetyVerificationAsync_FirstTwoSafeResponses_ArchiveRoute()
     {
         var route = CreateVerificationEligibleRoute();
         var routes = new DangerousRouteRepositoryStub(route);
@@ -435,7 +435,7 @@ public sealed class DangerousRouteServiceTests
         var service = CreateService(routes, realtime, verifications);
 
         SafetyVerificationResponse? response = null;
-        for (var index = 0; index < 3; index++)
+        for (var index = 0; index < 2; index++)
         {
             response = await service.SubmitSafetyVerificationAsync(
                 Guid.NewGuid(),
@@ -448,6 +448,25 @@ public sealed class DangerousRouteServiceTests
         Assert.AreEqual("safe", response.Assessment);
         Assert.AreEqual("archived", routes.Items.Single().Status);
         Assert.AreEqual("archived", realtime.LastChanged?.Status);
+    }
+
+    [TestMethod]
+    public async Task SubmitSafetyVerificationAsync_UnknownThenTwoSafeResponses_DoesNotArchiveEarly()
+    {
+        var route = CreateVerificationEligibleRoute();
+        var routes = new DangerousRouteRepositoryStub(route);
+        var verifications = new SafetyVerificationRepositoryStub(routes);
+        var service = CreateService(routes, safetyVerifications: verifications);
+
+        foreach (var response in new[] { "unknown", "safe", "safe" })
+        {
+            await service.SubmitSafetyVerificationAsync(
+                Guid.NewGuid(),
+                new SubmitSafetyVerificationRequest(
+                    Guid.NewGuid(), "dangerous_route", route.RouteId, response, 10.05, 106.05));
+        }
+
+        Assert.AreEqual("approved", routes.Items.Single().Status);
     }
 
     [TestMethod]

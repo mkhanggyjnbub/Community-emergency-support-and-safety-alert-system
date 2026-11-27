@@ -71,7 +71,7 @@ public sealed record ReportAiAnalysisResponse(
 
 public sealed record ReportPenaltySummary(Guid? ViolationRecordId, int DeductedPoints, int? BalanceAfter,
     bool AlreadyApplied, string? SkippedReason = null, int SupportDeductedPoints = 0, int? SupportBalanceAfter = null,
-    int SuspensionMinutes = 0, bool PermanentSuspension = false, DateTime? SuspendedUntil = null);
+    int SuspensionMinutes = 0, bool PermanentSuspension = false, DateTime? SuspendedUntil = null, DateTime? SuspendedFrom = null, DateTime? AppealDeadline = null, string? AppealStatus = null);
 
 public sealed record UpdateReportStatusRequest(
     string Status, string ExpectedStatus, DateTime? ExpectedReviewedAt = null, string? ReviewNote = null, Guid? BehaviorId = null, Guid? PenaltyId = null, int? ExpectedCredibilityDeduction = null);

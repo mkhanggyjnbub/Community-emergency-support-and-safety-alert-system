@@ -145,7 +145,7 @@ export async function mountNavbar(element, session = null) {
   const authLink = element.querySelector("[data-auth-link]");
   element.toggleAttribute("data-authenticated", Boolean(session));
   avatar.textContent = session?.role?.charAt(0) || "U";
-  authLink.hidden = Boolean(session);
+  authLink.hidden = Boolean(session || element.closest(".auth-surface"));
   authLink.textContent = "Log in";
   authLink.href = new URL("pages/auth/user_login.html", webRoot).href;
   if (!session) {

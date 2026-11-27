@@ -21,7 +21,8 @@ public sealed record DispatcherSupporterCandidateResponse(
     double? Latitude,
     double? Longitude,
     DateTimeOffset? LocationCapturedAt,
-    double? DistanceKm);
+    double? DistanceKm,
+    bool IsRecoveryCandidate = false);
 
 public sealed record InviteSupporterRequest(Guid SupporterUserId);
 

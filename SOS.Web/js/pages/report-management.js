@@ -35,6 +35,9 @@ export function renderSubjectReports(body, items, open) {
 }
 export function reportTargetUrl(id, target) {
   if (!target.isAvailable || !['checkpoint', 'dangerous_route', 'danger_zone', 'comment', 'sos'].includes(target.type)) return null;
+  if (target.type === 'sos' &&
+      (!Number.isFinite(target.latitude) || Math.abs(target.latitude) > 90 ||
+       !Number.isFinite(target.longitude) || Math.abs(target.longitude) > 180)) return null;
   const url = new URL('../../pages/map/map.html', import.meta.url);
   url.searchParams.set('reportId', id);
   url.hash = new URLSearchParams({ reportId: id }).toString();
@@ -53,7 +56,7 @@ export function confirmReportStatus(current, next, penaltyNotice) {
     document.body.append(popup); popup.showModal(); cancel.focus();
   });
 }
-export function openReportDetail(id, onSaved = () => {}) {
+export function openReportDetail(id, onSaved = () => {}, { readOnly = false } = {}) {
   const dialog = node('dialog', null, 'report-detail-dialog'); dialog.setAttribute('aria-label', 'Report detail');
   const header = node('header', null, 'report-detail-header'); header.append(node('h2', 'Report detail'));
   const close = button('×', requestClose, 'report-detail-close'); close.setAttribute('aria-label', 'Close report detail'); header.append(close);
@@ -75,7 +78,7 @@ export function openReportDetail(id, onSaved = () => {}) {
   });
   dialog.addEventListener('close', () => {
     generation++; cleanup(); dialog.remove();
-    if (!document.querySelector('.report-detail-dialog[open]')) document.body.classList.remove('report-modal-open');
+    if (!document.querySelector('.report-detail-dialog[open]:not(.restore-review-dialog)')) document.body.classList.remove('report-modal-open');
     if (previousFocus?.isConnected) previousFocus.focus();
   }, { once: true });
   async function load() {
@@ -90,6 +93,7 @@ export function openReportDetail(id, onSaved = () => {}) {
       const sections = renderReportDetailContent(content, detail, {
         id, dialog, signal, live: () => current === generation && dialog.isConnected,
         onCleanup: run => cleanups.push(run),
+        sosMapUrl: target => target.type === "sos" ? reportTargetUrl(id, target) : null,
       });
       let aiNote;
       if (detail.aiAnalysis) {
@@ -112,13 +116,16 @@ export function openReportDetail(id, onSaved = () => {}) {
       }
       if (detail.penalty) {
         const p = detail.penalty;
+        const suspension = p.appealStatus === "accepted" ? " Penalty reversed after appeal."
+          : p.suspendedFrom ? ` Account suspension starts ${date(p.suspendedFrom)}${p.permanentSuspension ? " (permanent)" : ` and ends ${date(p.suspendedUntil)}`}.`
+          : p.permanentSuspension ? " Account permanently suspended." : p.suspensionMinutes ? ` Account suspended until ${date(p.suspendedUntil)}.` : "";
         const text = p.skippedReason || (p.alreadyApplied ? 'This incident was already penalized. No additional points were deducted.'
           : `Credibility deducted: ${p.deductedPoints} points.${p.balanceAfter != null ? ' Balance after deduction: ' + p.balanceAfter + '.' : ''}` +
             (p.supportDeductedPoints ? ` Supporter points deducted: ${p.supportDeductedPoints}. Balance: ${p.supportBalanceAfter}.` : '') +
-            (p.permanentSuspension ? ' Account permanently suspended.' : p.suspensionMinutes ? ` Account suspended until ${date(p.suspendedUntil)}.` : ''));
+            suspension);
         sections.staff.append(node('p', text, 'report-penalty-summary'));
       }
-      if (!detail.allowedNextStatuses.length) {
+      if (readOnly || !detail.allowedNextStatuses.length) {
         const staffNote = node('section', null, 'report-detail-card report-staff-note');
         staffNote.append(node('h3', 'Staff note'));
         if (aiNote) staffNote.append(aiNote);
@@ -127,7 +134,7 @@ export function openReportDetail(id, onSaved = () => {}) {
       }
       const error = node('p', null, 'report-detail-message'); error.setAttribute('role', 'status');
       const refresh = button('Refresh details', () => { if (!dirty || window.confirm('Discard unsaved staff note and refresh?')) void load(); }); refresh.hidden = true; sections.staff.append(error, refresh);
-      if (detail.allowedNextStatuses.length) {
+      if (!readOnly && detail.allowedNextStatuses.length) {
         const form = node('form', null, 'report-review-form'); form.append(node('h3', 'Staff note'));
         if (aiNote) form.append(aiNote);
         const noteLabel = node('label', 'Review note'); const note = node('textarea'); note.maxLength = 1000; note.rows = 3; note.placeholder = 'Enter review note…'; note.value = r.status === 'invalid' ? '' : r.reviewNote || ''; noteLabel.append(note);
@@ -283,7 +290,7 @@ export function openReportDetail(id, onSaved = () => {}) {
         form.addEventListener('change', () => { dirty = true; });
         form.addEventListener('submit', event => event.preventDefault());
         form.append(noteLabel, hint, actions); sections.staff.append(form);
-      } else sections.staff.append(node('p', ['valid', 'invalid'].includes(r.status) ? 'This report has been concluded.' : 'Your role cannot process this report type.', 'account-hint'));
+      } else if (!readOnly) sections.staff.append(node('p', ['valid', 'invalid'].includes(r.status) ? 'This report has been concluded.' : 'Your role cannot process this report type.', 'account-hint'));
       const history = node('ol', null, 'report-history report-history-timeline');
       const entries = [...detail.history].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
       const phases = [

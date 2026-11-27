@@ -443,38 +443,6 @@
     color: #64748b;
 }
 
-.restore-review-summary {
-    display: grid;
-    gap: 0.75rem;
-    margin: 0 0 1.25rem;
-    padding: 1rem;
-    background: #f8fafc;
-    border-radius: 0.5rem;
-}
-
-.restore-review-summary div {
-    display: grid;
-    grid-template-columns: 130px 1fr;
-    gap: 0.75rem;
-}
-
-.restore-review-summary dt {
-    color: #64748b;
-    font-size: 0.8125rem;
-    font-weight: 600;
-}
-
-.restore-review-summary dd {
-    margin: 0;
-    color: #0f172a;
-    overflow-wrap: anywhere;
-}
-
-#reviewNote {
-    resize: vertical;
-    font: inherit;
-}
-
 #reviewPointsHint {
     display: block;
     margin-top: 0.35rem;

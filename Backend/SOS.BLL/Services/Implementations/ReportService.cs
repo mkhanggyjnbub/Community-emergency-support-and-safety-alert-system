@@ -98,7 +98,7 @@ public sealed class ReportService : IReportService
         if (reportId == Guid.Empty) throw new ArgumentException("A report identifier is required.");
         var report = await _reportRepository.GetDetailAsync(reportId, cancellationToken)
             ?? throw new KeyNotFoundException("Report not found.");
-        return ToTarget(report);
+        return await ToTargetWithSosContextAsync(report, cancellationToken);
     }
 
     public async Task<ReportDetailResponse> GetByIdAsync(Guid reportId, CancellationToken cancellationToken)
@@ -107,7 +107,7 @@ public sealed class ReportService : IReportService
         var report = await _reportRepository.GetDetailAsync(reportId, cancellationToken)
             ?? throw new KeyNotFoundException("Report not found.");
         var context = await _reportRepository.GetPenaltyContextAsync(reportId, cancellationToken);
-        var target = ToTarget(report);
+        var target = await ToTargetWithSosContextAsync(report, cancellationToken);
         var history = await _reportRepository.GetStatusHistoryAsync(reportId, cancellationToken);
         var behavior = context?.BehaviorId is Guid behaviorId && _behaviors is not null
             ? await _behaviors.GetByIdAsync(behaviorId, cancellationToken: cancellationToken) : null;
@@ -190,7 +190,7 @@ public sealed class ReportService : IReportService
             }
             if (applied.BanEmail is { } ban && _emails is not null)
             {
-                try { await _emails.SendEmailAsync(ban.Email, "Community SOS - Account suspended", AccountSuspensionEmail.Format(ban), cancellationToken); }
+                try { await _emails.SendEmailAsync(ban.Email, ban.Scheduled ? "Community SOS - Account suspension scheduled" : "Community SOS - Account suspended", AccountSuspensionEmail.Format(ban), cancellationToken); }
                 catch (Exception) { _logger?.LogWarning("Account suspension was saved but its email could not be delivered."); }
             }
         }
@@ -200,15 +200,15 @@ public sealed class ReportService : IReportService
 
     private bool CanReview(Report report) => _access?.StaffRole switch
     {
-        "Administrator" => report.CommentId != null || report.ReportedAppUserId != null || report.ReportedStaffId != null,
+        "Administrator" => report.CommentId != null,
         "MapModerator" => report.CommentId == null && report.SosRequestId == null && (report.CheckpointId != null || report.RouteId != null || report.ZoneId != null),
-        "Dispatcher" => report.SosRequestId != null && report.CommentId == null,
+        "Dispatcher" => (report.SosRequestId != null || report.ReportedAppUserId != null) && report.CommentId == null,
         null => _access is null,
         _ => false
     };
     private static ReportPenaltySummary? ToPenalty(ReportPenaltyData? data) => data is null ? null
         : new(data.ViolationRecordId, data.DeductedPoints, data.BalanceAfter, data.AlreadyApplied, data.SkippedReason, data.SupportDeductedPoints, data.SupportBalanceAfter,
-            data.SuspensionMinutes, data.PermanentSuspension, data.SuspendedUntil);
+            data.SuspensionMinutes, data.PermanentSuspension, data.SuspendedUntil, data.SuspendedFrom, data.AppealDeadline, data.AppealStatus);
 
     private static IReadOnlyList<string> NextStatuses(string status) => status switch
     {
@@ -259,6 +259,15 @@ public sealed class ReportService : IReportService
             return new("staff", staffId, report.ReportedStaff is not null,
                 report.ReportedStaff?.FullName, null, report.ReportedStaff?.Status);
         throw new InvalidOperationException("Report target data is invalid.");
+    }
+
+    private async Task<ReportTargetResponse> ToTargetWithSosContextAsync(Report report, CancellationToken cancellationToken)
+    {
+        var target = ToTarget(report);
+        if (report.ReportedAppUserId.HasValue &&
+            await _reportRepository.GetSupporterReportSosIdAsync(report, cancellationToken) is Guid sosId)
+            return target with { ParentType = "sos", ParentId = sosId };
+        return target;
     }
 
     private static ReportStatusHistoryResponse ToHistory(SystemActivityLog log)
@@ -340,6 +349,8 @@ public sealed class ReportService : IReportService
         {
             var sos = _sos is null ? null : await _sos.GetByRequestIdAsync(request.TargetId, cancellationToken);
             if (sos is null) throw new KeyNotFoundException("The report target is unavailable.");
+            if (sos.RequesterUserId == reporterUserId)
+                throw new InvalidOperationException("You cannot report your own SOS request.");
             if (user.UserType != "Supporter" || !sos.RescueRequests.Any(r => r.SupporterUserId == reporterUserId && r.Status is "accepted" or "en_route" or "arrived" or "completed"))
                 throw new UnauthorizedAccessException("Only a Supporter who participated in this rescue can report this SOS.");
             if (sos.Status != "resolved" && sos.TriggeredAt > now.AddMinutes(-15))
@@ -352,6 +363,8 @@ public sealed class ReportService : IReportService
             var target = await _commentRepository.FindTargetAsync(parentType, parentId, cancellationToken);
             if (target is null || target.Status != "approved")
                 throw new KeyNotFoundException("The report target is unavailable.");
+            if (targetType != "comment" && target.OwnerUserId == reporterUserId)
+                throw new InvalidOperationException("You cannot report a map item you created.");
             moderationTarget ??= new(targetType, request.TargetId, target.Status, target.Name, target.Description);
         }
         if (targetType == "comment" && request.Image is not null)

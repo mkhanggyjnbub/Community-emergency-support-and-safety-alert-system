@@ -115,7 +115,7 @@ function createCreationCard(elements, route, refresh) {
     route.routeId,
     { hideNotApplicable: true },
   );
-  card.querySelector(".checkpoint-request-card__content").append(createActions(async (approved, buttons) => {
+  card.querySelector(".checkpoint-request-card__content").append(createActions("Approve route", async (approved, buttons) => {
     setButtons(buttons, true);
     try {
       await mapService.saveDangerousRoute(route.routeId, {
@@ -144,7 +144,8 @@ function createChangeCard(elements, request, refresh) {
   const card = baseCard(title, request.proposedRouteName || route.routeName,
     request.proposedDescription ?? route.description, `${route.riskLevel} risk`, request.requestedBy);
   appendRouteImage(card, route);
-  card.querySelector(".checkpoint-request-card__content").append(createActions(async (approved, buttons) => {
+  const approveLabel = request.requestType === "delete" ? "Approve deletion" : "Approve update";
+  card.querySelector(".checkpoint-request-card__content").append(createActions(approveLabel, async (approved, buttons) => {
     setButtons(buttons, true);
     try {
       const changeRequestId = request.requestId || request.changeRequestId;
@@ -195,15 +196,15 @@ function appendRouteImage(card, route) {
     .catch(() => { media.textContent = "Photo unavailable"; });
 }
 
-function createActions(onReview) {
+function createActions(approveLabel, onReview) {
   const wrapper = document.createElement("div");
-  wrapper.className = "checkpoint-request-card__actions checkpoint-review-card__actions";
-  const approve = document.createElement("button"); approve.type = "button"; approve.className = "map-button"; approve.textContent = "Approve";
-  const reject = document.createElement("button"); reject.type = "button"; reject.className = "map-button map-button--danger"; reject.textContent = "Reject";
-  const buttons = [approve, reject];
-  approve.addEventListener("click", () => onReview(true, buttons));
+  wrapper.className = "checkpoint-request-card__actions";
+  const reject = document.createElement("button"); reject.type = "button"; reject.className = "map-button map-button--secondary"; reject.textContent = "Reject";
+  const approve = document.createElement("button"); approve.type = "button"; approve.className = "map-button"; approve.textContent = approveLabel;
+  const buttons = [reject, approve];
   reject.addEventListener("click", () => onReview(false, buttons));
-  wrapper.append(approve, reject);
+  approve.addEventListener("click", () => onReview(true, buttons));
+  wrapper.append(reject, approve);
   return wrapper;
 }
 

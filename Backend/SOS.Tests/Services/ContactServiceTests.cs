@@ -93,6 +93,9 @@ public sealed class ContactServiceTests
 
         Assert.AreEqual("Parent", result.ContactName);
         Assert.AreEqual("0901234567", result.PhoneNumber);
+        Assert.IsFalse(result.SmsEnabled);
+        Assert.IsFalse(result.CallEnabled);
+        Assert.AreEqual(1, result.PriorityOrder);
         Assert.AreEqual(ownerId, repository.SavedOwnerId);
         Assert.HasCount(1, repository.SavedContacts!);
         Assert.AreEqual(1, repository.SavedContacts![0].PriorityOrder);
@@ -175,6 +178,8 @@ public sealed class ContactServiceTests
     {
         var ownerId = Guid.NewGuid();
         var contact = CreateContact(ownerId, callEnabled: true, priority: 1);
+        contact.SmsEnabled = true;
+        contact.ShareLocation = true;
         var repository = ContactRepositoryStub.WithSettings(ownerId, [contact]);
         var service = new ContactService(repository);
 
@@ -183,7 +188,10 @@ public sealed class ContactServiceTests
 
         Assert.AreEqual("Updated", result.ContactName);
         Assert.AreEqual("0912345678", result.PhoneNumber);
+        Assert.AreEqual(contact.ContactId, result.ContactId);
+        Assert.IsTrue(result.SmsEnabled);
         Assert.IsTrue(result.CallEnabled);
+        Assert.IsTrue(result.ShareLocation);
         Assert.AreEqual(1, result.PriorityOrder);
         Assert.AreEqual(1, repository.SaveCallCount);
     }

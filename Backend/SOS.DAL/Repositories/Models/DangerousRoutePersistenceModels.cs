@@ -24,7 +24,11 @@ public sealed record DangerousRouteData(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     DateTime? ExpiresAt = null,
-    string Visibility = "public");
+    string Visibility = "public")
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record CreateDangerousRouteData(
     Guid RouteId,

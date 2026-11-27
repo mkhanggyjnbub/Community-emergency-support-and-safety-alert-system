@@ -22,6 +22,33 @@ public sealed class ReportServiceTests
     private readonly Mock<ICommentRepository> _comments = new();
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<ISosRequestRepository> _sos = new();
+
+    [TestMethod]
+    [DataRow("checkpoint")]
+    [DataRow("dangerous_route")]
+    public async Task CreateAsync_ForOwnMapItem_RejectsReport(string targetType)
+    {
+        _comments.Setup(r => r.FindTargetAsync(targetType, _targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommentTargetData(targetType, _targetId, "approved", OwnerUserId: _userId));
+
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Service().CreateAsync(_userId, new(targetType, _targetId, "Reason"), default));
+
+        Assert.AreEqual("You cannot report a map item you created.", error.Message);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_ForOwnSos_RejectsReport()
+    {
+        _sos.Setup(r => r.GetByRequestIdAsync(_targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SosRequest { SosRequestId = _targetId, RequesterUserId = _userId, Status = "resolved" });
+
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Service(userType: "Supporter").CreateAsync(_userId, new("sos", _targetId, "Reason"), default));
+
+        Assert.AreEqual("You cannot report your own SOS request.", error.Message);
+    }
+
     private readonly Mock<SOS.DAL.ExternalServices.Interfaces.IReportImageStorage> _images = new();
     private readonly DateTimeOffset _now = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 

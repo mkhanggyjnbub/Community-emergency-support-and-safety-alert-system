@@ -20,6 +20,7 @@ public sealed class AuthServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 29, 1, 0, 0, TimeSpan.Zero);
 
+    // UT001-01 verifies both issued tokens and the lifetime of the persisted Android session.
     [TestMethod]
     public async Task LoginAsync_WithValidUser_IssuesAndPersistsHashedToken()
     {
@@ -38,18 +39,22 @@ public sealed class AuthServiceTests
             NotifySafetyCircle = true
         };
         var tokenRepository = new AuthTokenRepositoryStub();
+        var devices = new LoginDeviceRepositoryStub();
         var service = CreateService(
             new UserRepositoryStub(user),
             new StaffRepositoryStub(null),
             tokenRepository,
             new PasswordHasherStub(verifyResult: true),
-            new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
+            new AccessTokenProviderStub("signed-token", Now.AddDays(7)),
+            devices: devices);
 
         var response = await service.LoginAsync(new LoginRequest
         {
             Username = user.Email,
-            Password = "correct-password",
-            LoginType = "user"
+            Password = "Correct@123",
+            LoginType = AuthConstants.UserLoginType,
+            Platform = "android",
+            DeviceIdentifier = "device-001"
         });
 
         Assert.AreEqual("signed-token", response.Token);
@@ -64,8 +69,17 @@ public sealed class AuthServiceTests
         Assert.AreEqual(user.UseContactSettings, response.UseContactSettings);
         Assert.AreEqual(AuthConstants.UserLoginType, response.LoginType);
         Assert.AreEqual(0, tokenRepository.Tokens.Count);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(response.RefreshToken));
+        var session = devices.Devices.Single();
+        Assert.AreEqual(user.AppUserId, session.AppUserId);
+        Assert.AreEqual("android", session.Platform);
+        Assert.AreEqual("device-001", session.DeviceIdentifier);
+        Assert.AreEqual(CreateHasher().HashRandomToken(response.RefreshToken), session.RefreshTokenHash);
+        Assert.AreNotEqual(response.RefreshToken, session.RefreshTokenHash);
+        Assert.AreEqual(Now.AddDays(90).UtcDateTime, session.ExpiresAt);
     }
 
+    // UT001-02 verifies a wrong password cannot create a session or issue tokens.
     [TestMethod]
     public async Task LoginAsync_WithInvalidPassword_DoesNotIssueToken()
     {
@@ -80,23 +94,28 @@ public sealed class AuthServiceTests
         };
         var tokenRepository = new AuthTokenRepositoryStub();
         var tokenProvider = new AccessTokenProviderStub("signed-token", Now.AddDays(7));
+        var devices = new LoginDeviceRepositoryStub();
         var service = CreateService(
             new UserRepositoryStub(user),
             new StaffRepositoryStub(null),
             tokenRepository,
             new PasswordHasherStub(verifyResult: false),
-            tokenProvider);
+            tokenProvider,
+            devices: devices);
 
         await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() =>
             service.LoginAsync(new LoginRequest
             {
                 Username = user.Email,
-                Password = "wrong-password",
-                LoginType = AuthConstants.UserLoginType
+                Password = "Wrong@123",
+                LoginType = AuthConstants.UserLoginType,
+                Platform = "android",
+                DeviceIdentifier = "device-001"
             }));
 
         Assert.AreEqual(0, tokenProvider.CreateCallCount);
         Assert.IsNull(tokenRepository.Added);
+        Assert.IsEmpty(devices.Devices);
     }
 
     [TestMethod]
@@ -398,6 +417,7 @@ public sealed class AuthServiceTests
         Assert.IsFalse(result);
     }
 
+    // UT001-03 verifies suspension prevents issuing a session even with a valid password.
     [TestMethod]
     public async Task LoginAsync_WithSuspendedAccount_ThrowsAccountDisabled()
     {
@@ -410,28 +430,87 @@ public sealed class AuthServiceTests
             Status = "suspended",
             PasswordHash = "stored-hash"
         };
+        var devices = new LoginDeviceRepositoryStub();
+        var tokenProvider = new AccessTokenProviderStub("signed-token", Now.AddDays(7));
         var service = CreateService(
             new UserRepositoryStub(user),
             new StaffRepositoryStub(null),
             new AuthTokenRepositoryStub(),
             new PasswordHasherStub(verifyResult: true),
-            new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
+            tokenProvider,
+            devices: devices);
 
         await Assert.ThrowsExactlyAsync<AccountDisabledException>(() =>
             service.LoginAsync(new LoginRequest
             {
                 Username = user.Email,
-                Password = "correct-password",
-                LoginType = AuthConstants.UserLoginType
+                Password = "Correct@123",
+                LoginType = AuthConstants.UserLoginType,
+                Platform = "android",
+                DeviceIdentifier = "device-001"
             }));
+        Assert.IsEmpty(devices.Devices);
+        Assert.AreEqual(0, tokenProvider.CreateCallCount);
     }
 
     [TestMethod]
+    [DataRow(false, -1, true)]
+    [DataRow(false, 0, false)]
+    [DataRow(false, 1439, false)]
+    [DataRow(false, 1440, true)]
+    [DataRow(true, -1, true)]
+    [DataRow(true, 0, false)]
+    [DataRow(true, 1439, false)]
+    [DataRow(true, 1440, true)]
+    public async Task UserLogin_EnforcesScheduledSuspensionAtBothBoundaries(
+        bool useGoogle, int minutesFromStart, bool allowed)
+    {
+        var user = EnabledUser();
+        user.GoogleSub = "google-sub";
+        user.SuspendedFrom = Now.UtcDateTime;
+        user.SuspendedUntil = Now.UtcDateTime.AddDays(1);
+        var clock = new TestTimeProvider(Now.AddMinutes(minutesFromStart));
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(
+            new UserRepositoryStub(user),
+            new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true),
+            new AccessTokenProviderStub("jwt", clock.GetUtcNow().AddMinutes(15)),
+            timeProvider: clock,
+            devices: devices,
+            google: new GoogleVerifierStub(new("google-sub", user.Email, "Name", true, true)));
+
+        async Task SignInAsync()
+        {
+            var result = useGoogle
+                ? await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" })
+                : await service.LoginAsync(new()
+                {
+                    Username = user.Email,
+                    Password = "correct-password",
+                    LoginType = AuthConstants.UserLoginType
+                });
+            Assert.AreEqual(user.AppUserId, result.UserId);
+        }
+
+        if (allowed)
+            await SignInAsync();
+        else
+            await Assert.ThrowsExactlyAsync<AccountDisabledException>(SignInAsync);
+
+        Assert.HasCount(allowed ? 1 : 0, devices.Devices);
+    }
+
+    // UT001-04 verifies the validator runs before either account lookup.
+    [TestMethod]
     public async Task LoginAsync_WithMissingPassword_ThrowsValidationBeforeLookup()
     {
+        var users = new UserRepositoryStub(null);
+        var staffs = new StaffRepositoryStub(null);
         var service = CreateService(
-            new UserRepositoryStub(null),
-            new StaffRepositoryStub(null),
+            users,
+            staffs,
             new AuthTokenRepositoryStub(),
             new PasswordHasherStub(verifyResult: true),
             new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
@@ -445,6 +524,8 @@ public sealed class AuthServiceTests
             }));
 
         CollectionAssert.Contains(exception.Errors.ToArray(), "Password is required.");
+        Assert.AreEqual(0, users.FirstOrDefaultCallCount);
+        Assert.AreEqual(0, staffs.FirstOrDefaultCallCount);
     }
 
     // UT007-01 (Normal): a valid OTP consumes the challenge and activates the pending account.

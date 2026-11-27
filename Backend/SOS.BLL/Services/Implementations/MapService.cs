@@ -1447,8 +1447,12 @@ public sealed class MapService : IMapService
         var summary = await verificationRepository.GetSummaryAsync(
             targetType, request.TargetId, cancellationToken);
         var decisiveCount = summary.DangerousCount + summary.SafeCount;
-        var shouldArchive = decisiveCount >= MinimumDecisiveSafetyResponses
-            && (double)summary.SafeCount / decisiveCount >= SafeArchiveRatio;
+        var firstTwoResponsesAreSafe = summary.SafeCount == 2
+            && summary.DangerousCount == 0
+            && summary.UnknownCount == 0;
+        var shouldArchive = firstTwoResponsesAreSafe
+            || decisiveCount >= MinimumDecisiveSafetyResponses
+                && (double)summary.SafeCount / decisiveCount >= SafeArchiveRatio;
         var archived = shouldArchive && await verificationRepository.ArchiveTargetAsync(
             targetType, request.TargetId, now, cancellationToken);
         var shouldExtend = !archived
@@ -1752,7 +1756,11 @@ public sealed class MapService : IMapService
             checkpoint.Visibility,
             checkpoint.CreatedAt,
             checkpoint.UpdatedAt,
-            checkpoint.ExpiresAt));
+            checkpoint.ExpiresAt))
+    {
+        CreatorAvatarUrl = checkpoint.CreatorAvatarUrl,
+        CreatorRole = checkpoint.CreatorRole
+    };
 
     private static CheckpointChangeRequestResponse ToChangeRequestResponse(
         CheckpointChangeRequestData request,
@@ -1802,7 +1810,11 @@ public sealed class MapService : IMapService
             route.Visibility,
             route.CreatedAt,
             route.UpdatedAt,
-            route.ExpiresAt));
+            route.ExpiresAt))
+    {
+        CreatorAvatarUrl = route.CreatorAvatarUrl,
+        CreatorRole = route.CreatorRole
+    };
 
     private static DangerZoneResponse ToResponse(DangerZoneData zone) => new(
         zone.ZoneId,
@@ -1821,7 +1833,11 @@ public sealed class MapService : IMapService
             "public",
             zone.CreatedAt,
             zone.UpdatedAt,
-            zone.ExpiresAt));
+            zone.ExpiresAt))
+    {
+        CreatorAvatarUrl = zone.CreatorAvatarUrl,
+        CreatorRole = zone.CreatorRole
+    };
 
     private static DangerousRouteChangeRequestResponse ToChangeRequestResponse(
         DangerousRouteChangeRequestData request,

@@ -1089,6 +1089,7 @@ public sealed class RescueServiceTests
                     RewardReviewStatus = "approved"
                 },
                 5,
+                false,
                 false));
         var service = new RescueService(
             rescues.Object,
@@ -1175,6 +1176,7 @@ public sealed class RescueServiceTests
                     RewardReviewStatus = "approved"
                 },
                 5,
+                false,
                 false));
         var service = new RescueService(
             rescues.Object,
@@ -1249,6 +1251,7 @@ public sealed class RescueServiceTests
                     RewardReviewStatus = "rejected"
                 },
                 0,
+                false,
                 false));
         var service = new RescueService(
             rescues.Object,

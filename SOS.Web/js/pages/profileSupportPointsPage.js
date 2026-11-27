@@ -1,3 +1,4 @@
+import { bindRestoreDialog } from "../components/restoreDialog.js";
 import { credibilityService } from "../services/credibilityService.js";
 import { penaltyService } from "../services/penaltyService.js";
 import { supporterPerformanceService } from "../services/supporterPerformanceService.js";
@@ -21,6 +22,7 @@ function showMessage(body, columns, message) {
 }
 
 function restoreState(item) {
+  if (item.penaltyAppealId) return { status: "appeal", label: "View penalty appeal", blocksRequest: false };
   const status = String(item.restoreRequestStatus || "").toLowerCase();
   if (status === "pending") return { status, label: "Pending review", blocksRequest: true };
   if (status === "approved") {
@@ -101,7 +103,6 @@ export async function mountProfileSupportPoints(root = document) {
   const restoreOptionsFeedback = root.getElementById("supportPointRestoreOptionsFeedback");
   const restoreDialog = root.getElementById("supportPointRestoreDialog");
   const restoreForm = root.getElementById("supportPointRestoreForm");
-  const restoreHistoryId = root.getElementById("supportPointHistoryId");
   const restoreContext = root.getElementById("supportPointRestoreContext");
   const restoreContent = root.getElementById("supportPointRestoreContent");
   const restoreFeedback = root.getElementById("supportPointRestoreFeedback");
@@ -124,10 +125,54 @@ export async function mountProfileSupportPoints(root = document) {
     feedback.textContent = "Loading Support Points...";
     try {
       const data = await supporterPerformanceService.getPoints();
-      root.getElementById("currentSupportPointsValue").textContent = String(data.supportPoints ?? 0);
+      const points = Math.max(0, Math.min(100, Number(data.supportPoints ?? 0)));
+      root.getElementById("currentSupportPointsValue").textContent = `${points} / 100`;
+      const bar = root.getElementById("currentSupportPointsBar");
+      bar.style.width = `${points}%`;
+      bar.dataset.status = points < 30 ? "demoted" : points < 50 ? "probation" : "active";
+      renderLifecycle(data.lifecycle);
       feedback.textContent = "";
     } catch (error) {
       feedback.textContent = error.message || "Unable to load Support Points.";
+    }
+  }
+
+  function renderLifecycle(lifecycle) {
+    const summary = root.getElementById("supporterLifecycleSummary");
+    const timeline = root.getElementById("supporterLifecycleTimeline");
+    if (!lifecycle) {
+      summary.hidden = true;
+      timeline.hidden = true;
+      return;
+    }
+    summary.hidden = false;
+    const badge = root.getElementById("supporterLifecycleBadge");
+    badge.textContent = lifecycle.statusLabel || lifecycle.supporterStatus || "Unknown";
+    badge.dataset.status = String(lifecycle.supporterStatus || "unknown").toLowerCase();
+    summary.dataset.status = badge.dataset.status;
+    root.getElementById("supporterLifecycleDescription").textContent = lifecycle.statusDescription || "";
+    const latest = Array.isArray(lifecycle.events) ? lifecycle.events[0] : null;
+    root.getElementById("supporterLifecycleChangedAt").textContent = latest?.effectiveAt
+      ? new Date(latest.effectiveAt).toLocaleString() : "Not available";
+    root.getElementById("supporterLifecycleReason").textContent = latest?.reason || lifecycle.lastDemotionReason || "Not available";
+    root.getElementById("supporterLifecycleCooldown").textContent = lifecycle.cooldownUntil
+      ? new Date(lifecycle.cooldownUntil).toLocaleString() : "Not applicable";
+    const events = Array.isArray(lifecycle.events) ? lifecycle.events : [];
+    timeline.hidden = events.length === 0;
+    timeline.replaceChildren();
+    if (!events.length) return;
+    const heading = document.createElement("h4");
+    heading.textContent = "Supporter lifecycle history";
+    timeline.append(heading);
+    for (const item of events) {
+      const entry = document.createElement("article");
+      entry.dataset.status = String(item.toSupporterStatus || "unknown").toLowerCase();
+      const title = document.createElement("strong");
+      title.textContent = String(item.eventType || "status_changed").replaceAll("_", " ");
+      const detail = document.createElement("p");
+      detail.textContent = `${new Date(item.effectiveAt).toLocaleString()} · ${item.reason || "No reason provided"}`;
+      entry.append(title, detail);
+      timeline.append(entry);
     }
   }
 
@@ -181,17 +226,33 @@ export async function mountProfileSupportPoints(root = document) {
     }
   }
 
-  function openRestore(item) {
-    restoreHistoryId.value = item.supportPointHistoryId;
-    restoreContext.textContent = `${item.pointDelta} points · ${item.reason}`;
-    restoreContent.value = "";
-    restoreFeedback.textContent = "";
-    restoreDialog.showModal();
-    restoreContent.focus();
+  const openRestore = bindRestoreDialog({
+    dialog: restoreDialog, form: restoreForm, title: root.getElementById("supportPointRestoreTitle"),
+    context: restoreContext, reason: restoreContent, feedback: restoreFeedback, submit: restoreSubmit,
+    cancel: root.getElementById("cancelSupportPointRestore"),
+    requestRestore: (item, reason) => supporterPerformanceService.requestRestore(item.supportPointHistoryId, reason),
+    onRestored: () => loadRestoreRequests(true),
+  });
+
+  let restoreLoad;
+  let restoreRefreshPending = false;
+  function loadRestoreRequests(refresh = false) {
+    if (restoreLoad) {
+      restoreRefreshPending ||= refresh;
+      return restoreLoad;
+    }
+    restoreLoad = fetchRestoreRows(refresh).finally(() => {
+      restoreLoad = null;
+      if (restoreRefreshPending) {
+        restoreRefreshPending = false;
+        void loadRestoreRequests(true);
+      }
+    });
+    return restoreLoad;
   }
 
-  async function loadRestoreRequests() {
-    showMessage(restoreBody, 4, "Loading Support Point deductions...");
+  async function fetchRestoreRows(background) {
+    if (!background) showMessage(restoreBody, 4, "Loading Support Point deductions...");
     restoreOptionsFeedback.textContent = "";
     try {
       const data = await supporterPerformanceService.getHistory({ pageNumber: 1, pageSize: 100 });
@@ -216,7 +277,7 @@ export async function mountProfileSupportPoints(root = document) {
           ? "Resubmit request"
           : state.status === "none" ? "Request restoration" : state.label;
         if (item.restoreReviewNote) button.title = item.restoreReviewNote;
-        button.addEventListener("click", () => openRestore(item));
+        button.addEventListener("click", () => void openRestore(item));
         action.append(button);
         restoreBody.append(row);
       }
@@ -313,14 +374,21 @@ export async function mountProfileSupportPoints(root = document) {
   const refreshActiveTab = () => {
     const activePanel = tabs.find((tab) => tab.getAttribute("aria-selected") === "true")
       ?.dataset.supportTab;
-    if (activePanel) void loaders[activePanel]?.();
+    if (activePanel === "supportPointRestoreRequests") void loadRestoreRequests(true);
+    else if (activePanel) void loaders[activePanel]?.();
   };
-  const scheduleRealtimeRefresh = () => {
+  const scheduleRealtimeRefresh = (event) => {
+    const active = tabs.find(tab => tab.getAttribute("aria-selected") === "true");
+    if (active?.dataset.supportTab === "supportPointRestoreRequests" &&
+        !["sos:restore-request-changed", "sos:credibility-support-sync", "sos:support-points-changed"].includes(event.type)) return;
+    const pointType = event.detail?.pointType;
+    if (event.type === "sos:restore-request-changed" && pointType && !["penalty_appeal", "support_points"].includes(pointType)) return;
     if (realtimeRefreshTimer !== null) window.clearTimeout(realtimeRefreshTimer);
     realtimeRefreshTimer = window.setTimeout(refreshActiveTab, 150);
   };
   const realtimeEvents = [
     "sos:support-points-changed",
+    "sos:supporter-lifecycle-changed",
     "sos:supporter-performance-changed",
     "sos:restore-request-changed",
     "sos:violation-catalog-changed",
@@ -372,23 +440,6 @@ export async function mountProfileSupportPoints(root = document) {
     if (historyPage < historyTotalPages) {
       historyPage += 1;
       void loadHistory();
-    }
-  });
-  root.getElementById("cancelSupportPointRestore").addEventListener("click", () => restoreDialog.close());
-  restoreForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (restoreSubmit.disabled || !restoreForm.reportValidity()) return;
-    restoreSubmit.disabled = true;
-    restoreFeedback.textContent = "Submitting request...";
-    try {
-      await supporterPerformanceService.requestRestore(restoreHistoryId.value, restoreContent.value);
-      restoreDialog.close();
-      restoreOptionsFeedback.textContent = "Request submitted for review.";
-      await loadRestoreRequests();
-    } catch (error) {
-      restoreFeedback.textContent = error.message || "Could not send the restore request.";
-    } finally {
-      restoreSubmit.disabled = false;
     }
   });
 

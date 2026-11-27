@@ -33,6 +33,48 @@ public partial class ViolationRecord
 
     public DateTime? ResolvedAt { get; set; }
 
+    public const string AppealAnchorPrefix = "appealable:";
+    public const string SupporterAppealAnchorPrefix = "appealable:supporter:";
+    public const int SupporterSuspensionDays = 7;
+
+    public CredibilityHistory? AppealAnchor => CredibilityHistories.FirstOrDefault(
+        row => row.IdempotencyKey?.StartsWith(AppealAnchorPrefix, StringComparison.Ordinal) == true);
+
+    public PointRestoreRequest? Appeal => AppealAnchor?.PointRestoreRequests.SingleOrDefault();
+
+    public const int AppealWindowDays = 7;
+    public DateTime? AppealDeadline => AppealAnchor is null ? null : (ResolvedAt ?? CreatedAt).AddDays(AppealWindowDays);
+    public DateTime? SupporterSuspensionUntil => AppealAnchor is { } anchor &&
+        anchor.IdempotencyKey.StartsWith(SupporterAppealAnchorPrefix, StringComparison.Ordinal)
+        ? anchor.CreatedAt.AddDays(SupporterSuspensionDays) : null;
+
+    public DateTime? AccountSuspensionFrom
+    {
+        get
+        {
+            if ((!AppliedPermanentSuspension && AppliedSuspensionMinutes <= 0) || AppealDecision == "accepted")
+                return null;
+            if (AppealSubmittedAt is not { } submittedAt)
+                return AppealDeadline;
+
+            var scheduledStart = submittedAt.AddDays(AppealWindowDays);
+            return AppealDecision == "rejected" && AppealReviewedAt is { } reviewedAt && reviewedAt < scheduledStart
+                ? reviewedAt
+                : scheduledStart;
+        }
+    }
+
+    public string? AppealReason => Appeal?.RequestContent;
+    public DateTime? AppealSubmittedAt => Appeal?.CreatedAt;
+    public string? AppealDecision => Appeal?.Status switch
+    {
+        "approved" => "accepted",
+        "rejected" => "rejected",
+        _ => null
+    };
+    public string? AppealReviewNote => Appeal?.ReviewNote;
+    public DateTime? AppealReviewedAt => Appeal?.ReviewedAt;
+
     public virtual ViolationBehavior Behavior { get; set; } = null!;
 
     public virtual ICollection<CredibilityHistory> CredibilityHistories { get; set; } = new List<CredibilityHistory>();

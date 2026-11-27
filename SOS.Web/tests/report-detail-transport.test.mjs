@@ -26,3 +26,52 @@ test('View detail calls the report API using the selected report ID through the 
   expect(fetch.mock.calls[0][1].method).toBe('GET');
   expect(document.querySelector('dialog').textContent).toContain('checkpoint');
 });
+
+test.each([
+  [10.5, 106.5, true],
+  [null, 106.5, false],
+  [91, 106.5, false],
+])('SOS detail shows the map link only with valid coordinates (%s, %s)', async (latitude, longitude, visible) => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  const target = { type: 'sos', id: 'sos-1', isAvailable: true, latitude, longitude, content: 'SOS content' };
+  vi.stubGlobal('fetch', vi.fn(async input => {
+    const path = new URL(input).pathname;
+    const data = path.endsWith('/target') ? target : path.endsWith(id)
+      ? { report: { reportId: id, targetType: 'sos', status: 'valid' }, target, allowedNextStatuses: [], history: [] }
+      : { fullName: 'Participant', role: 'Customer', status: 'Active' };
+    return Response.json({ success: true, data });
+  }));
+
+  const dialog = openReportDetail(id, undefined, { readOnly: true });
+  await vi.waitFor(() => expect(dialog.textContent).toContain('SOS content'));
+  const link = [...dialog.querySelectorAll('a')].find(item => item.textContent === 'View SOS location on map');
+  if (!visible) {
+    expect(link).toBeUndefined();
+    return;
+  }
+  const url = new URL(link.href);
+  expect(url.pathname).toContain('/pages/map/map.html');
+  expect(url.searchParams.get('reportId')).toBe(id);
+  expect(url.hash).toBe(`#reportId=${id}`);
+});
+
+test.each([
+  { type: 'sos', id: 'sos-1', isAvailable: true },
+  { type: 'app_user', id: 'supporter-1', parentType: 'sos', parentId: 'sos-1', isAvailable: true },
+])('links $type report to the SOS detail', async target => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  vi.stubGlobal('fetch', vi.fn(async input => {
+    const path = new URL(input).pathname;
+    const data = path.endsWith('/target') ? target : path.endsWith(id)
+      ? { report: { reportId: id, targetType: target.type, status: 'valid' }, target, allowedNextStatuses: [], history: [] }
+      : { fullName: 'Participant', role: 'Customer', status: 'Active' };
+    return Response.json({ success: true, data });
+  }));
+  const dialog = openReportDetail(id, undefined, { readOnly: true });
+  const detailLink = () => [...dialog.querySelectorAll('a')].find(link => link.textContent === 'View SOS request detail');
+  await vi.waitFor(() => expect(detailLink()).toBeDefined());
+  const url = new URL(detailLink().href);
+  expect(url.pathname).toContain('/pages/sos/sos-monitoring.html');
+  expect(url.searchParams.get('id')).toBe('sos-1');
+  expect(url.hash).toBe('#id=sos-1');
+});

@@ -9,10 +9,45 @@ class SosUserProfilePopup extends StatefulWidget {
     required this.sosId,
     this.notificationId,
     this.compact = false,
-  });
+  }) : mapTargetType = null;
+
+  const SosUserProfilePopup.mapCreator({
+    super.key,
+    required String targetId,
+    required String targetType,
+  }) : sosId = targetId,
+       mapTargetType = targetType,
+       notificationId = null,
+       compact = false;
+
+  final String? mapTargetType;
   final String sosId;
   final String? notificationId;
   final bool compact;
+  static Future<void> showMapCreator(
+    BuildContext context, {
+    required String targetType,
+    required String targetId,
+  }) {
+    final provider = context.read<ProfileProvider>();
+    return showDialog<void>(
+      context: context,
+      builder: (_) => ChangeNotifierProvider.value(
+        value: provider,
+        child: Dialog(
+          insetPadding: const EdgeInsets.all(24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: SosUserProfilePopup.mapCreator(
+            targetType: targetType,
+            targetId: targetId,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   State<SosUserProfilePopup> createState() => _SosUserProfilePopupState();
 }
@@ -25,10 +60,14 @@ class _SosUserProfilePopupState extends State<SosUserProfilePopup> {
     _profile = _load();
   }
 
-  Future<SosUserProfile> _load() => context.read<ProfileProvider>().getSosUser(
-    widget.sosId,
-    widget.notificationId,
-  );
+  Future<SosUserProfile> _load() {
+    final provider = context.read<ProfileProvider>();
+    final targetType = widget.mapTargetType;
+    return targetType == null
+        ? provider.getSosUser(widget.sosId, widget.notificationId)
+        : provider.getMapCreator(targetType, widget.sosId);
+  }
+
   void _open() {
     final provider = context.read<ProfileProvider>();
     showDialog<void>(
@@ -101,6 +140,8 @@ class _SosUserProfilePopupState extends State<SosUserProfilePopup> {
                     padding: EdgeInsets.all(24),
                     child: CircularProgressIndicator(),
                   )
+                else if (widget.mapTargetType != null)
+                  _MapCreatorCard(profile: snapshot.data!)
                 else
                   SosUserProfileCard(profile: snapshot.data!),
               ],
@@ -133,6 +174,33 @@ Widget _avatar(SosUserProfile profile) {
             errorBuilder: (_, _, _) => fallback,
           )
         : fallback,
+  );
+}
+
+class _MapCreatorCard extends StatelessWidget {
+  const _MapCreatorCard({required this.profile});
+
+  final SosUserProfile profile;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox.square(dimension: 144, child: _avatar(profile)),
+      const SizedBox(height: 14),
+      Text(
+        profile.fullName,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
+      Chip(label: Text(profile.role, textAlign: TextAlign.center)),
+      Text(
+        profile.address?.trim().isNotEmpty == true
+            ? profile.address!
+            : 'Address not provided',
+        textAlign: TextAlign.center,
+      ),
+    ],
   );
 }
 

@@ -39,7 +39,7 @@ public sealed class AuthPersistenceTests
         await admin.OpenAsync();
         await using var create = new NpgsqlCommand($"CREATE SCHEMA {_schema}", admin);
         await create.ExecuteNonQueryAsync();
-        builder.SearchPath = _schema;
+        builder.SearchPath = _schema + ",public";
         _connection = builder.ConnectionString;
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "Database", "production_migration.sql"))) root = root.Parent;
@@ -51,6 +51,10 @@ public sealed class AuthPersistenceTests
             .Replace("uuidv7()", "gen_random_uuid()", StringComparison.Ordinal);
         sql += accountTables.Replace("uuidv7()", "gen_random_uuid()", StringComparison.Ordinal);
         sql += """
+            ALTER TABLE app_user ADD COLUMN province_code varchar(2), ADD COLUMN commune_code varchar(5);
+            ALTER TABLE login_device ADD COLUMN push_token varchar(4096), ADD COLUMN push_token_updated_at timestamptz;
+            ALTER TABLE supporter_performance ADD COLUMN lifecycle_data jsonb NOT NULL
+                DEFAULT '{"version":1,"events":[],"summary":{}}'::jsonb;
             ALTER TABLE auth_token ADD FOREIGN KEY (app_user_id) REFERENCES app_user(app_user_id);
             ALTER TABLE auth_token ADD FOREIGN KEY (staff_id) REFERENCES staff(staff_id);
             ALTER TABLE login_device ADD FOREIGN KEY (app_user_id) REFERENCES app_user(app_user_id);

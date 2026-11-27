@@ -25,13 +25,21 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        var databaseConnection = configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(databaseConnection))
+        {
+            throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection is required. " +
+                "Configure the new database with the ConnectionStrings__DefaultConnection environment variable.");
+        }
+
         services.AddScoped<ISupporterCoordinationRepository, SupporterCoordinationRepository>();
         services.TryAddScoped<IActivityContextAccessor, BackgroundActivityContextAccessor>();
         services.AddScoped<ActivityLogInterceptor>();
         services.AddScoped<ISystemLogRepository, SystemLogRepository>();
         services.AddDbContext<SosDbContext>((provider, options) =>
             options.AddInterceptors(provider.GetRequiredService<ActivityLogInterceptor>()).UseNpgsql(
-                configuration.GetConnectionString("DefaultConnection"),
+                databaseConnection,
                 npgsqlOptions => npgsqlOptions.UseNetTopologySuite()));
 
         services
@@ -203,6 +211,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IEkycRepository, EkycRepository>();
         services.AddScoped<ISupporterRegistrationRepository, SupporterRegistrationRepository>();
+        services.AddScoped<ISupporterLifecycleRepository, SupporterLifecycleRepository>();
         services.Configure<EkycOptions>(configuration.GetSection("Ekyc"));
         services.Configure<VnptEkycOptions>(configuration.GetSection("Vnpt"));
         services.AddHttpClient<VnptEkycProvider>(client => client.Timeout = TimeSpan.FromSeconds(20))
@@ -231,6 +240,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IViolationBehaviorRepository, ViolationBehaviorRepository>();
         services.AddScoped<IPenaltyRepository, PenaltyRepository>();
         services.AddScoped<IViolationEnforcementRepository, ViolationEnforcementRepository>();
+        services.AddScoped<IPenaltyAppealRepository, PenaltyAppealRepository>();
         services.AddScoped<ILoginDeviceRepository, LoginDeviceRepository>();
         services.AddScoped<IAuthUnitOfWork, AuthUnitOfWork>();
         services.AddSingleton<IVerificationTokenHasher, VerificationTokenHasher>();

@@ -110,8 +110,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 12),
             if (data.user != null) ...[
               if (data.user!.userType.toLowerCase() == 'supporter' ||
-                  (data.user!.supportPoints != null &&
-                      data.user!.supportPoints! > 0)) ...[
+                  data.user!.supportPoints != null) ...[
                 Row(
                   children: [
                     Expanded(

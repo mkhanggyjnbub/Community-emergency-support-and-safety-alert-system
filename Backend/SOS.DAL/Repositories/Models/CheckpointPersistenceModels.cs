@@ -20,7 +20,11 @@ public sealed record CheckpointData(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string Visibility = "public",
-    DateTime? ExpiresAt = null);
+    DateTime? ExpiresAt = null)
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record CreateCheckpointData(
     Guid CheckpointId,

@@ -1,10 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.Entities;
+using SOS.Shared.Constants;
 namespace SOS.DAL.Repositories.Implementations;
 
 internal static class PenaltyApplication
 {
+    private static readonly HashSet<string> HardDemotionBehaviorCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SUPPORTER_MONEY_EXTORTION",
+        "SUPPORTER_ABANDON_MISSION",
+        "SUPPORTER_UNSAFE_RESCUE_CONDUCT"
+    };
+
     internal static async Task<ViolationRecord> ApplyAsync(SosDbContext db, AppUser user, Penalty penalty,
         Guid? handledByStaffId, Guid? sourceReportId, string reason, string idempotencyKey, DateTime now, CancellationToken cancellationToken)
     {
@@ -13,7 +21,14 @@ internal static class PenaltyApplication
         // Share the row lock across report and direct enforcement paths.
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM app_user WHERE app_user_id = {user.AppUserId} FOR UPDATE", cancellationToken);
         await db.Entry(user).ReloadAsync(cancellationToken);
-        ViolationEnforcementRepository.ValidateTargetActor(penalty.Behavior, user);
+        try
+        {
+            ViolationEnforcementRepository.ValidateTargetActor(penalty.Behavior, user);
+        }
+        catch (InvalidOperationException exception) when (sourceReportId.HasValue)
+        {
+            throw new ArgumentException(exception.Message, exception);
+        }
         var userId = user.AppUserId;
         var penaltyId = penalty.PenaltyId;
 
@@ -64,7 +79,7 @@ internal static class PenaltyApplication
 
         // Keep one credibility history row as the idempotency anchor even for
         // support-point-only or suspension-only penalties.
-        await db.CredibilityHistories.AddAsync(new CredibilityHistory
+        var appealAnchor = new CredibilityHistory
         {
             HistoryId = Guid.NewGuid(),
             UserId = userId,
@@ -72,73 +87,100 @@ internal static class PenaltyApplication
             PointDelta = -appliedCredibilityDeduction,
             BalanceAfter = user.CredibilityScore,
             Reason = reason,
-            IdempotencyKey = idempotencyKey,
+            IdempotencyKey = ViolationRecord.AppealAnchorPrefix + idempotencyKey,
             CreatedAt = now
-        }, cancellationToken);
+        };
+        record.CredibilityHistories.Add(appealAnchor);
+        await db.CredibilityHistories.AddAsync(appealAnchor, cancellationToken);
 
         if (supporterPerformance is not null && appliedSupportPointDeduction > 0)
         {
             supporterPerformance.CurrentSupportPoints -= appliedSupportPointDeduction;
             supporterPerformance.UpdatedAt = now;
-            SupporterPointSuspension.ApplyAfterDeduction(user, supporterPerformance.CurrentSupportPoints, now);
-            await db.SupportPointHistories.AddAsync(new SupportPointHistory
+            var supportHistory = new SupportPointHistory
             {
                 SupportPointHistoryId = Guid.NewGuid(),
                 SupporterUserId = userId,
                 ViolationRecordId = record.ViolationRecordId,
                 PointDelta = -appliedSupportPointDeduction,
                 BalanceAfter = supporterPerformance.CurrentSupportPoints,
-                EventType = "violation_penalty",
+                EventType = SupportPointEventTypes.ViolationPenalty,
                 Reason = reason,
                 PerformedByStaffId = handledByStaffId,
                 IdempotencyKey = $"violation:{record.ViolationRecordId}:support-point",
                 CreatedAt = now
-            }, cancellationToken);
+            };
+            await db.SupportPointHistories.AddAsync(supportHistory, cancellationToken);
+            // Timed Supporter suspension uses the existing low-balance rule and leaves active missions intact.
+            if (!HardDemotionBehaviorCodes.Contains(penalty.Behavior.BehaviorCode))
+            {
+                var previousEnd = user.SupporterSuspendedUntil;
+                SupporterPointSuspension.ApplyAfterDeduction(user, supporterPerformance.CurrentSupportPoints, now);
+                if (user.SupporterSuspendedUntil != previousEnd)
+                {
+                    appealAnchor.IdempotencyKey = ViolationRecord.SupporterAppealAnchorPrefix + idempotencyKey;
+                    await NotifyDispatcherOfSuspendedSupporterAsync(db, user, record, now, cancellationToken);
+                }
+            }
+            if (record.SupporterSuspensionUntil is null && !(user.SupporterSuspendedUntil > now))
+                await SupporterLifecyclePersistence.ApplyPointThresholdAsync(
+                    db, user, supporterPerformance, reason, idempotencyKey, now,
+                    supportHistory.SupportPointHistoryId, record.ViolationRecordId,
+                    handledByStaffId, cancellationToken);
+        }
+
+        if (string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase) &&
+            HardDemotionBehaviorCodes.Contains(penalty.Behavior.BehaviorCode))
+        {
+            supporterPerformance ??= await db.SupporterPerformances
+                .FromSqlInterpolated(
+                    $"SELECT * FROM supporter_performance WHERE supporter_user_id = {userId} FOR UPDATE")
+                .SingleAsync(cancellationToken);
+            await SupporterLifecyclePersistence.DemoteAsync(
+                db, user, supporterPerformance, "hard_demotion", reason,
+                penalty.Behavior.BehaviorCode,
+                idempotencyKey + ":hard-demotion", now, null,
+                record.ViolationRecordId, null, handledByStaffId, cancellationToken);
         }
 
         user.UpdatedAt = now;
 
-        ApplySuspension(user, penalty, now);
-
-        if (penalty.IsPermanentSuspension || penalty.SuspensionMinutes > 0)
-        {
-            var activeDevices = await db.LoginDevices
-                .Where(item => item.AppUserId == userId && item.RevokedAt == null)
-                .ToListAsync(cancellationToken);
-            foreach (var device in activeDevices)
-            {
-                device.RevokedAt = now;
-            }
-        }
-
+        if (record.AccountSuspensionFrom is not null)
+            await PenaltyAppealSchedule.RefreshAsync(db, user, now, cancellationToken, record);
 
         return record;
     }
+    private static async Task NotifyDispatcherOfSuspendedSupporterAsync(SosDbContext db, AppUser user,
+        ViolationRecord violation, DateTime now, CancellationToken ct)
+    {
+        var hasOngoingRescue = await db.RescueRequests.AnyAsync(item => item.SupporterUserId == user.AppUserId &&
+            (item.Status == "accepted" || item.Status == "en_route" || item.Status == "arrived" ||
+             item.Status == "pending_review"), ct);
+        if (!hasOngoingRescue) return;
+
+        var dispatchers = await db.Staff.Where(staff => staff.Position == "Dispatcher" && staff.Status == "active")
+            .Select(staff => staff.StaffId).ToListAsync(ct);
+        if (dispatchers.Count == 0) return;
+        var id = Guid.NewGuid();
+        db.Notifications.Add(new Notification
+        {
+            NotificationId = id, NotificationType = "supporter_suspension_handover",
+            Title = "Active rescue needs dispatcher review",
+            Content = "A Supporter with an ongoing rescue has been suspended from taking new requests. Review the assignment and arrange support if needed.",
+            CreatedAt = now, SentAt = now, LifecycleStatus = "sent",
+            TargetType = "violation_record", TargetId = violation.ViolationRecordId,
+            NotificationRecipients = dispatchers.Select(staffId => new NotificationRecipient
+            {
+                RecipientId = Guid.NewGuid(), StaffId = staffId, DeliveryStatus = "pending"
+            }).ToList()
+        });
+    }
+
     internal static int CalculateAppliedSupportPointDeduction(
         AppUser user, Penalty penalty, int currentSupportPoints)
     {
         if (!string.Equals(user.UserType, "Supporter", StringComparison.OrdinalIgnoreCase)) return 0;
         return ViolationEnforcementRepository.CalculateAppliedDeduction(
             penalty.SupportPointDeduction, currentSupportPoints);
-    }
-
-    internal static void ApplySuspension(AppUser user, Penalty penalty, DateTime now)
-    {
-        if (penalty.IsPermanentSuspension)
-        {
-            user.Status = "suspended";
-            user.SuspensionIsPermanent = true;
-            user.SuspendedUntil = null;
-        }
-        else if (penalty.SuspensionMinutes > 0 && !user.SuspensionIsPermanent)
-        {
-            var newSuspensionEnd = now.AddMinutes(penalty.SuspensionMinutes);
-            user.Status = "suspended";
-            // A temporary penalty must never downgrade an existing permanent suspension.
-            user.SuspendedUntil = user.SuspendedUntil is { } currentEnd && currentEnd > newSuspensionEnd
-                ? currentEnd
-                : newSuspensionEnd;
-        }
-
     }
 }

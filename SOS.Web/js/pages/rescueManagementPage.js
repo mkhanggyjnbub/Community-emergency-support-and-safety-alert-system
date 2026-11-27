@@ -48,12 +48,16 @@ function assignmentRow(item, onRespond, canAccept = true, restrictionMessage = "
   copy.append(
     element("p", "rescue-item__eyebrow", `Requested ${formatDate(item.assignedAt)}`),
     element("h3", "", item.requesterName || "Community member"),
-    element("p", "", item.requestType === "REINFORCEMENT" ? "Reinforcement invitation" : "Dispatcher invitation"),
+    element("p", "", item.requestType === "RECOVERY_MISSION"
+      ? "Probation recovery mission"
+      : item.requestType === "REINFORCEMENT" ? "Reinforcement invitation" : "Dispatcher invitation"),
   );
   heading.append(copy, badge(item.status));
   article.append(
     heading,
-    element("p", "rescue-item__message", "Review this request from the Dispatcher and choose whether you can help."),
+    element("p", "rescue-item__message", item.requestType === "RECOVERY_MISSION"
+      ? "Complete this Dispatcher-assigned mission to recover Support Points. Ready mode remains locked during probation."
+      : "Review this request from the Dispatcher and choose whether you can help."),
   );
   const actions = element("div", "rescue-item__actions");
   const accept = element("button", "rescue-accept", "Accept");

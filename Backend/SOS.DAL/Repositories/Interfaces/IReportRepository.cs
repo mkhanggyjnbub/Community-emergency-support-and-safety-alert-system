@@ -18,6 +18,7 @@ public interface IReportRepository : IGenericRepository<Report>
     Task<ReportAiAnalysisData?> GetAiAnalysisAsync(Guid reportId, CancellationToken cancellationToken);
     Task<bool> SaveAiAnalysisAsync(Guid reportId, ReportModerationTarget expectedTarget,
         ReportAiAnalysisData assessment, CancellationToken cancellationToken);
+    Task<Guid?> GetSupporterReportSosIdAsync(Report report, CancellationToken cancellationToken);
     Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken);
     Task<IReadOnlyList<SystemActivityLog>> GetStatusHistoryAsync(Guid reportId, CancellationToken cancellationToken);
     Task<ReportPenaltyContext?> GetPenaltyContextAsync(Guid reportId, CancellationToken cancellationToken);

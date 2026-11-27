@@ -201,6 +201,11 @@ function dangerTag(value) {
 }
 
 function availabilityTag(candidate) {
+  if (candidate.isRecoveryCandidate) {
+    const tag = element("span", "supporter-availability", "Probation recovery");
+    tag.dataset.ready = "recovery";
+    return tag;
+  }
   const ready = candidate.isReadyToHelp;
   const tag = element("span", "supporter-availability", ready ? "Ready to help" : "Not ready");
   tag.dataset.ready = String(ready);
@@ -589,7 +594,9 @@ export function mountSosMonitoringPage(root, services = sosService) {
   };
   const filterButtons = [...root.querySelectorAll("[data-sos-filter]")];
   let requests = [];
-  let selectedId = new URLSearchParams(window.location.search).get("id");
+  let linkedId = new URLSearchParams(window.location.search).get("id")
+    || new URLSearchParams(window.location.hash.slice(1)).get("id");
+  let selectedId = linkedId;
   let activeFilter = "waiting";
   let disposed = false;
   let listGeneration = 0;
@@ -711,6 +718,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
       supporterAreaFilter.value !== candidateAreaKey(candidate)) return false;
     if (filter === "ready") return candidate.isReadyToHelp;
     if (filter === "not-ready") return !candidate.isReadyToHelp;
+    if (filter === "recovery") return candidate.isRecoveryCandidate;
     if (filter === "busy") return candidate.isBusy;
     return true;
   };
@@ -792,7 +800,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
       : "Choose Supporters";
     supporterPickerDescription.textContent = additionalRequests.length
       ? "Review the reinforcement request, then select available Supporters to invite for this SOS."
-      : "Select multiple Supporters to invite. Invitations may exceed available places; the first to accept fills each place. Only active, Ready to help Supporters who are not busy can receive an invitation.";
+      : "Select multiple Supporters to invite. Invitations may exceed available places; the first to accept fills each place. All Supporters are shown. Active Supporters must be Ready and not busy. Probation Supporters can only receive a Dispatcher-controlled recovery mission.";
     supporterSubmit.textContent = additionalRequests.length
       ? "Invite selected Supporters"
       : "Send invitations";
@@ -833,9 +841,11 @@ export function mountSosMonitoringPage(root, services = sosService) {
   };
 
   function selectRequest(id) {
+    linkedId = null;
     selectedId = id;
     const url = new URL(window.location.href);
     url.searchParams.set("id", id);
+    url.hash = "";
     window.history.replaceState({}, "", url);
     renderList();
     void loadDetail();
@@ -843,6 +853,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
 
   filterButtons.forEach((button) => {
     button.addEventListener("click", () => {
+      linkedId = null;
       activeFilter = button.dataset.sosFilter || "waiting";
       const visible = requests.filter((item) => inFilter(item, activeFilter));
       if (!visible.some((item) => item.sosRequestId === selectedId)) {
@@ -904,9 +915,16 @@ export function mountSosMonitoringPage(root, services = sosService) {
       const result = await services.listMonitoringRequests();
       if (disposed || generation !== listGeneration) return;
       requests = result;
-      const visible = requests.filter((item) => inFilter(item, activeFilter));
-      if (!selectedId || !visible.some((item) => item.sosRequestId === selectedId)) {
-        selectedId = visible[0]?.sosRequestId || null;
+      if (linkedId) {
+        selectedId = linkedId;
+        const linkedRequest = requests.find(item => item.sosRequestId === linkedId);
+        if (linkedRequest) {
+          activeFilter = ["waiting", "progress", "resolved"].find(filter => inFilter(linkedRequest, filter)) ?? activeFilter;
+        }
+      } else {
+        const visible = requests.filter((item) => inFilter(item, activeFilter));
+        if (!visible.some((item) => item.sosRequestId === selectedId))
+          selectedId = visible[0]?.sosRequestId || null;
       }
       renderList();
       if (selectedId) await loadDetail({ quiet });

@@ -86,10 +86,12 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICredibilityAccessRuleService, CredibilityAccessRuleService>();
         services.AddHostedService<FeatureUsageCleanupWorker>();
         services.AddHostedService<SupporterPointSuspensionWorker>();
+        services.AddHostedService<AccountSuspensionWorker>();
         services.AddScoped<ISupporterPerformanceService, SupporterPerformanceService>();
         services.AddScoped<IViolationBehaviorService, ViolationBehaviorService>();
         services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IViolationEnforcementService, ViolationEnforcementService>();
+        services.AddScoped<PenaltyAppealService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddSingleton<EkycJobQueue>();
         services.AddHostedService<EkycWorker>();
@@ -111,6 +113,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<SOS.BLL.DTOs.Profile.UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddScoped<IProfileService, ProfileService>();
         services.AddScoped<ISosProfileService, SosProfileService>();
+        services.AddScoped<IMapCreatorProfileService, MapCreatorProfileService>();
 
         return services;
     }

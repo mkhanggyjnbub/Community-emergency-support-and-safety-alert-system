@@ -37,6 +37,7 @@ import '../../components/main_bottom_navigation.dart';
 import '../../components/main_tabs.dart';
 import '../../components/notification_bell.dart';
 import '../../components/safety_verification_dialog.dart';
+import '../../components/sos_user_profile_popup.dart';
 import 'checkpoint_form_sheet.dart';
 import 'dangerous_route_form_sheet.dart';
 
@@ -51,6 +52,7 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   static const _safetyVerificationRadiusMeters = 10.0;
+  static const _safetyVerificationDelayAfterAlert = Duration(seconds: 15);
   static const _maritimeSourceId = 'vietnam-maritime-labels';
   static const _eastSeaLayerId = 'east-sea-label';
   static const _archipelagoLayerId = 'vietnam-archipelago-labels';
@@ -237,6 +239,9 @@ class _MapScreenState extends State<MapScreen> {
   final Set<String> _promptedSafetyTargets = {};
   bool _verificationPromptOpen = false;
   DateTime? _lastVerificationPromptAt;
+  Timer? _safetyVerificationTimer;
+  Timer? _delayedSafetyVerificationTimer;
+  DateTime? _safetyVerificationAvailableAt;
   bool _dangerAlertDialogOpen = false;
   bool _credibilityAccessRequested = false;
   bool? _wasMainMapTabActive;
@@ -257,6 +262,10 @@ class _MapScreenState extends State<MapScreen> {
       });
     }
     final provider = context.read<MapProvider>();
+    _safetyVerificationTimer ??= Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _checkNearbySafetyVerification(),
+    );
     if (!_credibilityAccessRequested) {
       _credibilityAccessRequested = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -314,6 +323,8 @@ class _MapScreenState extends State<MapScreen> {
     _dangerZoneTapListener?.cancel();
     _sosTapListener?.cancel();
     _searchDebounce?.cancel();
+    _safetyVerificationTimer?.cancel();
+    _delayedSafetyVerificationTimer?.cancel();
     _stopSosPulse();
     unawaited(_directionsPolylineManager?.deleteAll());
     unawaited(_directionsPointManager?.deleteAll());
@@ -381,10 +392,11 @@ class _MapScreenState extends State<MapScreen> {
     final dangerZones = _provider?.dangerZones;
     if (!identical(dangerZones, _renderedDangerZones) && dangerZones != null) {
       _renderedDangerZones = dangerZones;
+      shouldCheckSafetyVerification = true;
       unawaited(_renderDangerZones(dangerZones));
     }
     if (shouldCheckSafetyVerification && currentLocation != null) {
-      unawaited(_promptForNearbySafetyVerification(currentLocation));
+      _checkNearbySafetyVerification();
     }
     final dangerAlert = _provider?.nearbyDangerAlert;
     if (dangerAlert != null && !_dangerAlertDialogOpen) {
@@ -461,12 +473,41 @@ class _MapScreenState extends State<MapScreen> {
     if (provider != null) {
       await provider.acknowledgeNearbyDangerAlert(alert.key);
     }
+    _safetyVerificationAvailableAt = DateTime.now().add(
+      _safetyVerificationDelayAfterAlert,
+    );
+    _delayedSafetyVerificationTimer?.cancel();
+    _delayedSafetyVerificationTimer = Timer(
+      _safetyVerificationDelayAfterAlert,
+      _checkNearbySafetyVerification,
+    );
+  }
+
+  void _checkNearbySafetyVerification() {
+    if (!mounted ||
+        _verificationPromptOpen ||
+        _dangerAlertDialogOpen ||
+        _isSelectingCheckpointLocation ||
+        _isSelectingDangerousRoute ||
+        _isSelectingDirectionsOrigin ||
+        _provider?.directionsOpen == true ||
+        _provider?.nearbyDangerAlert != null) {
+      return;
+    }
+    final tabs = MainTabScope.maybeOf(context);
+    if (tabs != null && tabs.selectedIndex != 2) return;
+    final availableAt = _safetyVerificationAvailableAt;
+    if (availableAt != null && DateTime.now().isBefore(availableAt)) return;
+    final location = _provider?.currentMapLocation;
+    if (location != null) {
+      unawaited(_promptForNearbySafetyVerification(location));
+    }
   }
 
   Future<void> _promptForNearbySafetyVerification(
     DeviceLocation location,
   ) async {
-    if (!mounted || _verificationPromptOpen) return;
+    if (!mounted || _verificationPromptOpen || _dangerAlertDialogOpen) return;
     final userType = context.read<SessionProvider>().currentUser?.userType;
     if (userType != 'Customer' && userType != 'Supporter') return;
     final lastPromptAt = _lastVerificationPromptAt;
@@ -549,8 +590,12 @@ class _MapScreenState extends State<MapScreen> {
     _promptedSafetyTargets.add(targetKey);
     _verificationPromptOpen = true;
     _lastVerificationPromptAt = DateTime.now();
-    final answer = await showDialog<SafetyVerificationAnswer>(
+    final answer = await showModalBottomSheet<SafetyVerificationAnswer>(
       context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.transparent,
       builder: (_) => SafetyVerificationDialog(
         targetName: targetName ?? 'Nearby warning',
         targetType: targetType!,
@@ -566,6 +611,9 @@ class _MapScreenState extends State<MapScreen> {
       location: location,
     );
     if (!mounted) return;
+    if (result == null) {
+      _promptedSafetyTargets.remove(targetKey);
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -3091,6 +3139,10 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
   }
 }
 
+const _pendingMapReferenceNotice = Text(
+  'This item is awaiting moderation. For reference only. Reporting is available after approval.',
+);
+
 class _DangerousRouteDetailsSheet extends StatelessWidget {
   const _DangerousRouteDetailsSheet({
     required this.route,
@@ -3218,6 +3270,19 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                 ],
               ),
             ],
+            if (route.createdBy?.trim().isNotEmpty == true)
+              _DetailRow(
+                icon: Icons.person_outline,
+                title: 'Created by',
+                value: route.createdBy!,
+                onTap: () => SosUserProfilePopup.showMapCreator(
+                  context,
+                  targetType: 'dangerous_route',
+                  targetId: route.id,
+                ),
+              ),
+            if (route.status.toLowerCase() == 'pending')
+              _pendingMapReferenceNotice,
             if (route.status.toLowerCase() == 'approved')
               ReportEntryButton(
                 target: ReportTarget(
@@ -3312,6 +3377,19 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                       : 'Active until ${_formatMapExpiry(zone.expiresAt!)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (zone.createdBy?.trim().isNotEmpty == true)
+                  _DetailRow(
+                    icon: Icons.person_outline,
+                    title: 'Created by',
+                    value: zone.createdBy!,
+                    onTap: () => SosUserProfilePopup.showMapCreator(
+                      context,
+                      targetType: 'danger_zone',
+                      targetId: zone.id,
+                    ),
+                  ),
+                if (zone.status.toLowerCase() == 'pending')
+                  _pendingMapReferenceNotice,
                 if (zone.status.toLowerCase() == 'approved')
                   ReportEntryButton(
                     target: ReportTarget(
@@ -3480,6 +3558,11 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   icon: Icons.person_outline,
                   title: 'Created by',
                   value: checkpoint.createdBy!,
+                  onTap: () => SosUserProfilePopup.showMapCreator(
+                    context,
+                    targetType: 'checkpoint',
+                    targetId: checkpoint.id,
+                  ),
                 ),
               _DetailRow(
                 icon: Icons.schedule_outlined,
@@ -3545,6 +3628,8 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ],
                 ),
               ],
+              if (checkpoint.status.toLowerCase() == 'pending')
+                _pendingMapReferenceNotice,
               if (checkpoint.status.toLowerCase() == 'approved')
                 ReportEntryButton(
                   target: ReportTarget(
@@ -3633,11 +3718,13 @@ class _DetailRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.value,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -3658,7 +3745,18 @@ class _DetailRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 1),
-              Text(value, style: Theme.of(context).textTheme.bodyMedium),
+              if (onTap == null)
+                Text(value, style: Theme.of(context).textTheme.bodyMedium)
+              else
+                InkWell(
+                  onTap: onTap,
+                  child: Text(
+                    value,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

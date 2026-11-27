@@ -32,15 +32,10 @@ function supportPointUrl(parameters = {}) {
 }
 
 function restoreReviewUrl(detail, restoreType) {
-  if (!detail.senderActorCode) return null;
-  const url = new URL("../../pages/user/user-detail.html", import.meta.url);
-  url.hash = new URLSearchParams({
-    id: detail.senderActorCode,
-    type: "user",
-    section: "restore",
-    restore: restoreType,
-    request: detail.targetId ?? "",
-  }).toString();
+  if (!detail.targetId) return null;
+  const url = new URL("../../pages/credibility/restore-requests.html", import.meta.url);
+  url.searchParams.set("request", detail.targetId);
+  url.searchParams.set("type", restoreType);
   return url.href;
 }
 
@@ -58,6 +53,11 @@ function notificationAction(detail) {
       return { label: "View restore request", href: supportPointUrl({ tab: "restore" }) };
     case "violation_penalty_applied":
       return { label: "View point history", href: credibilityUrl({ tab: "history" }) };
+    case "penalty_appeal_submitted": {
+      const url = new URL("../../pages/credibility/restore-requests.html", import.meta.url);
+      if (detail.targetId) url.searchParams.set("appeal", detail.targetId);
+      return { label: "View appeal", href: url.href };
+    }
     case "credibility_restore_requested": {
       const href = restoreReviewUrl(detail, "credibility");
       return href ? { label: "Review request", href } : null;
@@ -593,13 +593,6 @@ export function mountNotificationPage(root, loginUrl, session) {
         const victim = await createSosProfileTrigger(detail.targetId, notificationId);
         if (!dialog.isConnected) return;
         content.prepend(victim);
-      }
-      if (detail.restorationHistory) {
-        const status = detail.restorationHistory.restoreRequestStatus;
-        const action = makeElement(status === 'pending' || status === 'approved' ? 'span' : 'a', 'btn-primary',
-          status === 'pending' ? 'Request pending' : status === 'approved' ? 'Points restored' : 'Request restoration');
-        if (action.tagName === 'A') action.href = `../profile/credibility_management.html?tab=restore&notification=${encodeURIComponent(notificationId)}`;
-        content.append(action);
       }
       if (detail.restorationHistory) {
         const status = detail.restorationHistory.restoreRequestStatus;

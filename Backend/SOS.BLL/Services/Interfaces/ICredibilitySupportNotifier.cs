@@ -10,6 +10,7 @@ public interface ICredibilitySupportNotifier
     Task NotifyCredibilityPointChangedAsync(
         Guid administratorId,
         Guid recipientUserId,
+        Guid historyId,
         int pointDelta,
         int balanceAfter,
         string reason,
@@ -26,7 +27,8 @@ public interface ICredibilitySupportNotifier
     Task NotifyCredibilityRestoreRequestedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string staffRole = "Administrator");
 
     Task NotifyCredibilityRestoreReviewedAsync(
         Guid reviewerStaffId,
@@ -47,7 +49,8 @@ public interface ICredibilitySupportNotifier
         int suspensionMinutes,
         bool permanentSuspension,
         string reason,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTime? appealDeadline = null, DateTime? supporterSuspendedUntil = null);
 
     Task NotifySupportPointChangedAsync(
         Guid administratorId,
@@ -61,7 +64,8 @@ public interface ICredibilitySupportNotifier
     Task NotifySupportRestoreRequestedAsync(
         Guid requesterUserId,
         Guid restoreRequestId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string staffRole = "Administrator");
 
     Task NotifySupportRestoreReviewedAsync(
         Guid reviewerStaffId,
@@ -70,5 +74,14 @@ public interface ICredibilitySupportNotifier
         string decision,
         int? restoredPoints,
         string reviewNote,
+        CancellationToken cancellationToken = default);
+
+    Task NotifySupporterLifecycleChangedAsync(
+        Guid recipientUserId,
+        string eventType,
+        string? supporterStatus,
+        int supportPoints,
+        string reason,
+        DateTime? cooldownUntil,
         CancellationToken cancellationToken = default);
 }

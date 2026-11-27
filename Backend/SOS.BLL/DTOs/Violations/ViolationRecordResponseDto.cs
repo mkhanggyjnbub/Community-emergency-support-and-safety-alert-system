@@ -13,4 +13,7 @@ public sealed record ViolationRecordResponseDto(
     DateTime? SuspendedUntil,
     string Status,
     string Reason,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    DateTime? AppealDeadline = null,
+    DateTime? SuspendedFrom = null,
+    DateTime? SupporterSuspendedUntil = null);

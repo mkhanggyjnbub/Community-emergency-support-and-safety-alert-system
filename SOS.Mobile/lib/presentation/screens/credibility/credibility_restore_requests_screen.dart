@@ -168,7 +168,9 @@ class _CredibilityRestoreRequestsScreenState
     return Consumer<CredibilityProvider>(
       builder: (context, provider, _) {
         final deductions = provider.historyItems
-            .where((item) => item.pointDelta < 0)
+            .where(
+              (item) => item.pointDelta < 0 && item.penaltyAppealId == null,
+            )
             .toList();
         Widget content;
         if (provider.isHistoryLoading && deductions.isEmpty) {
@@ -243,7 +245,9 @@ class _CredibilityRestoreRequestsScreenState
     return Consumer<SupporterPerformanceProvider>(
       builder: (context, provider, _) {
         final deductions = provider.history
-            .where((item) => item.pointDelta < 0)
+            .where(
+              (item) => item.pointDelta < 0 && item.penaltyAppealId == null,
+            )
             .toList();
         Widget content;
         if (provider.isLoading && deductions.isEmpty) {

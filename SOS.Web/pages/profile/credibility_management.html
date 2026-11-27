@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/profile.css?v=7">
+  <link rel="stylesheet" href="../../css/pages/profile.css?v=8">
   <link rel="stylesheet" href="../../css/components/ui.css">
   <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
@@ -99,11 +99,11 @@
                 <span class="credibility-access-track__mark" style="--position: 90%"><b>90</b><small>Excellent</small></span>
               </div>
               <div class="credibility-access-milestones" aria-label="Credibility access milestones">
-                <div data-access-range="critical"><span>0-19</span><strong>Safety access</strong><small>Community writes are locked; safety and recovery stay available.</small></div>
-                <div data-access-range="restricted"><span id="credibilityAccessRestrictedRange">20-49</span><strong>Restricted</strong><small>Low quotas, review, and no Supporter actions.</small></div>
-                <div data-access-range="warning"><span>50-79</span><strong>Warning</strong><small>Supporter access returns with moderate quotas and review.</small></div>
-                <div data-access-range="good"><span>80-89</span><strong>Good</strong><small>Light quotas or review apply to selected actions.</small></div>
-                <div data-access-range="full"><span id="credibilityAccessRequired">90+</span><strong>Full feature access</strong><small>Standard community actions are available.</small></div>
+                <button type="button" data-access-range="critical" aria-pressed="false" disabled><span>0-19</span><strong>Safety access</strong><small>Community writes are locked; safety and recovery stay available.</small></button>
+                <button type="button" data-access-range="restricted" aria-pressed="false" disabled><span id="credibilityAccessRestrictedRange">20-49</span><strong>Restricted</strong><small>Low quotas, review, and no Supporter actions.</small></button>
+                <button type="button" data-access-range="warning" aria-pressed="false" disabled><span>50-79</span><strong>Warning</strong><small>Supporter access returns with moderate quotas and review.</small></button>
+                <button type="button" data-access-range="good" aria-pressed="false" disabled><span>80-89</span><strong>Good</strong><small>Light quotas or review apply to selected actions.</small></button>
+                <button type="button" data-access-range="full" aria-pressed="false" disabled><span id="credibilityAccessRequired">90+</span><strong>Full feature access</strong><small>Standard community actions are available.</small></button>
               </div>
             </div>
             <p id="credibilityAccessFeedback" class="profile-credibility__feedback" role="status"></p>
@@ -113,7 +113,7 @@
             </div>
             <div class="credibility-access-groups" id="credibilityAccessGroups" hidden>
               <section id="credibilityAccessLimitedGroup" class="credibility-access-group" hidden>
-                <div class="credibility-access-group__heading"><div><h4>Available with conditions</h4><p>Usage limits and moderation rules for your current level.</p></div><span id="credibilityAccessLimitedCount"></span></div>
+                <div class="credibility-access-group__heading"><div><h4>Available with conditions</h4><p>Usage limits and moderation rules at this level.</p></div><span id="credibilityAccessLimitedCount"></span></div>
                 <div id="credibilityAccessLimitedFeatures" class="credibility-access-list"></div>
               </section>
               <section id="credibilityAccessLockedGroup" class="credibility-access-group" hidden>
@@ -171,7 +171,7 @@
 
   <script type="module" src="../../js/app.js?v=20261006.4"></script>
   <script type="module">
-    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=12";
+    import { mountProfileCredibility } from "../../js/pages/profileCredibilityPage.js?v=15";
     await mountProfileCredibility(document);
   </script>
 </body>

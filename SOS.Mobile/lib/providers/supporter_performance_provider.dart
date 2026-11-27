@@ -12,6 +12,9 @@ class SupporterPerformanceProvider extends ChangeNotifier {
         realtime.onSupportPointsChanged((_) => _refreshLoadedData()),
       );
       _realtimeSubscriptions.add(
+        realtime.onSupporterLifecycleChanged((_) => _refreshLoadedData()),
+      );
+      _realtimeSubscriptions.add(
         realtime.onSupporterPerformanceChanged((_) => _refreshLoadedData()),
       );
       _realtimeSubscriptions.add(

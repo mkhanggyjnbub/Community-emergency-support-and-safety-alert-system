@@ -641,7 +641,7 @@ class MapProvider extends ChangeNotifier {
       );
       _mapItemExpiryRefresh?.cancel();
       _mapItemExpiryRefresh = Timer.periodic(
-        const Duration(seconds: 30),
+        const Duration(seconds: 5),
         (_) => _removeExpiredMapItems(),
       );
     } on AppFailure catch (failure) {
@@ -1598,11 +1598,13 @@ class MapProvider extends ChangeNotifier {
         ..._submittedSafetyVerificationTargets,
         '$targetType:$targetId',
       };
-      if (result.targetArchived) {
+      if (result.targetArchived || result.targetExtended) {
         if (targetType == 'checkpoint') {
           await refreshCheckpoints();
-        } else {
+        } else if (targetType == 'dangerous_route') {
           await refreshDangerousRoutes();
+        } else {
+          await refreshDangerZones();
         }
       }
       return result;

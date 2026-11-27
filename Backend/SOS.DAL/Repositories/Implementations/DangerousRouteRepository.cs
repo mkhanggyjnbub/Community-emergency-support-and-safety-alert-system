@@ -294,7 +294,11 @@ public sealed class DangerousRouteRepository : IDangerousRouteRepository
             route.CreatedAt,
             route.UpdatedAt,
             route.ExpiresAt,
-            route.Visibility);
+            route.Visibility)
+        {
+            CreatorAvatarUrl = route.CreatedByAppUser?.AvatarUrl ?? route.CreatedByStaff?.AvatarUrl,
+            CreatorRole = route.CreatedByAppUser?.UserType ?? route.CreatedByStaff?.Position
+        };
     }
 
     private static DangerousRouteChangeRequestData ToChangeRequestData(Report request)

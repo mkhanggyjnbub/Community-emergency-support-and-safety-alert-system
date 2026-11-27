@@ -1,11 +1,13 @@
+import { attachBasicProfilePreview, mapCreatorProfileLoader } from "../components/sosUserProfile.js";
 import { reportContextId } from '../utils/reportNavigation.js';
 import { mapService } from "../services/mapService.js?v=20261111.3";
 import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
 import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261112.3";
-import { createMapComments } from "../components/mapComments.js?v=20261101.2";
-import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261105.1";
+import { createMapComments } from "../components/mapComments.js?v=20261127.3";
+import { mountMapDangerAlert } from "../components/mapDangerAlert.js?v=20261125.2";
+import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261125.5";
 import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.1";
 import { confirmAction, showNotice, showToast } from "../components/systemDialog.js";
 import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
@@ -15,6 +17,8 @@ import { avatarDataUrl } from "../utils/avatar.js";
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
 const LOCATION_ZOOM = 16;
+const LOCATION_REQUEST_TIMEOUT_MS = 8_000;
+const LOCATION_CACHE_MAX_AGE_MS = 5 * 60_000;
 const DEFAULT_SDK_VERSION = "3.30.0";
 const CHECKPOINT_MANAGER_ROLES = new Set(["MapModerator"]);
 const MAX_CHECKPOINT_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -124,8 +128,16 @@ export async function mountMap(root, session) {
     ensureMapboxSupport();
     let viewerLocation = null;
     let viewerLocationRequest = null;
+    let dangerAlert = null;
+    let safetyVerification = null;
+    let safetyVerificationAvailableAt = 0;
     const { map, geolocate } = createMap(elements.canvas, configuration, (position) => {
+      const latitude = Number(position?.coords?.latitude);
+      const longitude = Number(position?.coords?.longitude);
+      if (![latitude, longitude].every(Number.isFinite)) return;
       viewerLocation = position;
+      const dangerShown = dangerAlert?.checkPosition?.(viewerLocation) === true;
+      if (!dangerShown) safetyVerification?.checkPosition?.(viewerLocation);
     });
     await waitForMapLoad(map);
     applyVietnamLocalization(map);
@@ -167,6 +179,7 @@ export async function mountMap(root, session) {
       credibilityAccessLoaded: false,
       credibilityAccessError: null,
       resizeObserver: null,
+      safetyVerificationDelayTimer: null,
       session,
     };
     state.resizeObserver = observeMapResize(elements.canvas, map);
@@ -188,11 +201,62 @@ export async function mountMap(root, session) {
     if (session) await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
     if (["Customer", "Supporter"].includes(session?.role)) {
-      state.safetyVerification = await mountMapSafetyVerification(root, {
+      dangerAlert = mountMapDangerAlert(root, {
         getCheckpoints: () => state.checkpoints,
         getDangerousRoutes: () => state.dangerousRoutes,
         getDangerZones: () => state.dangerZones,
+        userId: session?.userId,
+        onOpened: () => {
+          safetyVerification?.suspend?.();
+        },
+        onAcknowledged: () => {
+          safetyVerificationAvailableAt = Date.now() + 15_000;
+          if (state.safetyVerificationDelayTimer !== null) {
+            window.clearTimeout(state.safetyVerificationDelayTimer);
+          }
+          state.safetyVerificationDelayTimer = window.setTimeout(() => {
+            state.safetyVerificationDelayTimer = null;
+            safetyVerification?.checkPosition?.(viewerLocation);
+          }, 15_000);
+        },
       });
+      state.dangerAlert = dangerAlert;
+      safetyVerification = await mountMapSafetyVerification(root, {
+        getCheckpoints: () => state.checkpoints,
+        getDangerousRoutes: () => state.dangerousRoutes,
+        getDangerZones: () => state.dangerZones,
+        onTargetChanged: (result) => refreshSafetyVerificationTarget(elements, state, result),
+        canPrompt: () => dangerAlert?.isOpen?.() !== true
+          && Date.now() >= safetyVerificationAvailableAt,
+      });
+      state.safetyVerification = safetyVerification;
+      const dangerShown = dangerAlert?.checkPosition?.(viewerLocation) === true;
+      if (!dangerShown) safetyVerification?.checkPosition?.(viewerLocation);
+      let safetyDataRefreshInFlight = false;
+      const refreshSafetyData = async () => {
+        if (safetyDataRefreshInFlight || state.lifecycle.signal.aborted) return;
+        safetyDataRefreshInFlight = true;
+        try {
+          await Promise.all([
+            loadLatestCheckpoints(elements, state),
+            loadLatestDangerousRoutes(elements, state),
+            loadLatestDangerZones(elements, state),
+          ]);
+          const dangerShownAfterRefresh = dangerAlert?.checkPosition?.(viewerLocation) === true;
+          if (!dangerShownAfterRefresh) safetyVerification?.checkPosition?.(viewerLocation);
+        } finally {
+          safetyDataRefreshInFlight = false;
+        }
+      };
+      state.intervalIds.push(window.setInterval(() => {
+        void refreshSafetyData();
+      }, 10_000));
+      window.addEventListener("focus", () => {
+        void refreshSafetyData();
+      }, { signal: state.lifecycle.signal });
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void refreshSafetyData();
+      }, { signal: state.lifecycle.signal });
     }
     if (!state.canManageCheckpoints) {
       state.intervalIds.push(
@@ -303,7 +367,11 @@ function disposeMapPage(state) {
   state.intervalIds.forEach((intervalId) => window.clearInterval(intervalId));
   state.intervalIds.length = 0;
   state.directionsPlanner?.dispose?.();
+  state.dangerAlert?.dispose?.();
   state.safetyVerification?.dispose?.();
+  if (state.safetyVerificationDelayTimer !== null) {
+    window.clearTimeout(state.safetyVerificationDelayTimer);
+  }
   state.safetyCircleOverlay?.dispose?.();
   state.checkpointMarkers.forEach((marker) => marker.remove());
   state.sosMarkers.forEach((marker) => marker.remove());
@@ -388,6 +456,36 @@ function removeExpiredMapItems(elements, state) {
   renderDangerousRoutes(elements, state);
   renderDangerZones(elements, state);
   closeDetailPanel(elements, state);
+}
+
+async function refreshSafetyVerificationTarget(elements, state, result) {
+  if (result?.targetArchived || result?.targetUnavailable) {
+    if (result.targetType === "checkpoint") {
+      state.checkpoints = state.checkpoints.filter(
+        (item) => item.checkpointId !== result.targetId,
+      );
+      renderCheckpointMarkers(elements, state, state.checkpoints);
+    } else if (result.targetType === "dangerous_route") {
+      state.dangerousRoutes = state.dangerousRoutes.filter(
+        (item) => item.routeId !== result.targetId,
+      );
+      renderDangerousRoutes(elements, state);
+    } else if (result.targetType === "danger_zone") {
+      state.dangerZones = state.dangerZones.filter(
+        (item) => item.zoneId !== result.targetId,
+      );
+      renderDangerZones(elements, state);
+    }
+    closeDetailPanel(elements, state);
+  }
+
+  if (result?.targetType === "checkpoint") {
+    await loadLatestCheckpoints(elements, state);
+  } else if (result?.targetType === "dangerous_route") {
+    await loadLatestDangerousRoutes(elements, state);
+  } else if (result?.targetType === "danger_zone") {
+    await loadLatestDangerZones(elements, state);
+  }
 }
 
 async function initializeActiveSos(state) {
@@ -675,11 +773,22 @@ function createCheckpointMarkerElement(checkpoint) {
   return marker;
 }
 
+export function appendMapReportAction(container, session, status, target) {
+  const normalizedStatus = status?.toLowerCase();
+  if (normalizedStatus === "pending") {
+    const notice = document.createElement("p");
+    notice.className = "map-detail-card__description";
+    notice.textContent = "This item is awaiting moderation. For reference only. Reporting is available after approval.";
+    container.append(notice);
+  } else if (normalizedStatus === "approved") {
+    const button = createReportButton(target, session, { sidebar: true });
+    if (button) container.append(button);
+  }
+}
+
 function showCheckpointDetails(elements, state, checkpoint) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
-  const reportButton = createReportButton({ targetType: "checkpoint", targetId: checkpoint.checkpointId, name: checkpoint.checkpointName }, state.session, { sidebar: true });
-  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Community checkpoint";
@@ -699,6 +808,9 @@ function showCheckpointDetails(elements, state, checkpoint) {
     ),
   );
   article.append(badges);
+  appendMapReportAction(article, state.session, checkpoint.status, {
+    targetType: "checkpoint", targetId: checkpoint.checkpointId, name: checkpoint.checkpointName,
+  });
 
   const media = document.createElement("div");
   media.className = "map-detail-card__media";
@@ -733,7 +845,7 @@ function showCheckpointDetails(elements, state, checkpoint) {
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", checkpoint.createdBy],
+    ["Created by", createMapCreatorPreview(checkpoint, "checkpoint", checkpoint.checkpointId, state.session)],
     ["Created", formatDetailDate(checkpoint.createdAt)],
     ["Last updated", formatDetailDate(checkpoint.updatedAt || checkpoint.createdAt)],
   ].forEach(([labelText, valueText]) => {
@@ -798,12 +910,25 @@ function createDetailBadge(text, modifier) {
   return badge;
 }
 
+function createMapCreatorPreview(item, type, id, session) {
+  if (!item.createdBy) return null;
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "basic-profile-name";
+  trigger.textContent = item.createdBy;
+  return attachBasicProfilePreview(trigger, {
+    fullName: item.createdBy,
+    avatarUrl: item.creatorAvatarUrl,
+    role: item.creatorRole,
+  }, mapCreatorProfileLoader(type, id, session));
+}
+
 function appendDetailRow(details, labelText, valueText) {
   const row = document.createElement("div");
   const label = document.createElement("dt");
   label.textContent = labelText;
   const value = document.createElement("dd");
-  value.textContent = valueText;
+  value.append(valueText ?? "");
   row.append(label, value);
   details.append(row);
 }
@@ -974,6 +1099,15 @@ async function initializeDangerZones(elements, state) {
   bindDangerZoneManagement(elements, state);
 }
 
+async function loadLatestDangerZones(elements, state) {
+  try {
+    state.dangerZones = await mapService.loadDangerZones(state.canManageCheckpoints);
+    renderDangerZones(elements, state);
+  } catch {
+    // Keep the last confirmed zones while REST synchronization is unavailable.
+  }
+}
+
 function renderDangerZones(elements, state) {
   const data = {
     type: "FeatureCollection",
@@ -1030,8 +1164,6 @@ function renderDangerZones(elements, state) {
 function showDangerZoneDetails(elements, state, zone) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
-  const reportButton = createReportButton({ targetType: "danger_zone", targetId: zone.zoneId, name: zone.zoneName }, state.session, { sidebar: true });
-  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Danger zone";
@@ -1050,7 +1182,7 @@ function showDangerZoneDetails(elements, state, zone) {
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", zone.createdBy],
+    ["Created by", createMapCreatorPreview(zone, "danger_zone", zone.zoneId, state.session)],
     ["Created", formatDetailDate(zone.createdAt)],
     ["Last updated", formatDetailDate(zone.updatedAt || zone.createdAt)],
     ["Active until", zone.expiresAt ? formatDetailDate(zone.expiresAt) : "Turned off manually"],
@@ -1059,6 +1191,9 @@ function showDangerZoneDetails(elements, state, zone) {
     appendDetailRow(details, labelText, valueText);
   });
   article.append(eyebrow, title, badges);
+  appendMapReportAction(article, state.session, zone.status, {
+    targetType: "danger_zone", targetId: zone.zoneId, name: zone.zoneName,
+  });
   const media = document.createElement("div");
   media.className = "map-detail-card__media";
   media.textContent = "Loading image...";
@@ -1606,8 +1741,6 @@ function showDangerousRoutePicker(elements, state, routes) {
 function showDangerousRouteDetails(elements, state, route) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
-  const reportButton = createReportButton({ targetType: "dangerous_route", targetId: route.routeId, name: route.routeName }, state.session, { sidebar: true });
-  if (reportButton) article.append(reportButton);
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Dangerous route";
@@ -1615,6 +1748,9 @@ function showDangerousRouteDetails(elements, state, route) {
   title.className = "map-detail-card__title";
   title.textContent = route.routeName || "Dangerous route";
   article.append(eyebrow, title);
+  appendMapReportAction(article, state.session, route.status, {
+    targetType: "dangerous_route", targetId: route.routeId, name: route.routeName,
+  });
   appendDangerousRouteDetailContent(article, elements, state, route);
   openDetailPanel(elements, article, state);
   focusDangerousRoute(state, route);
@@ -1634,7 +1770,7 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", route.createdBy],
+    ["Created by", createMapCreatorPreview(route, "dangerous_route", route.routeId, state.session)],
     ["Created", formatDetailDate(route.createdAt)],
     ["Last updated", formatDetailDate(route.updatedAt || route.createdAt)],
     ["Active until", route.expiresAt ? formatDetailDate(route.expiresAt) : "Turned off manually"],
@@ -1958,7 +2094,8 @@ async function deleteDangerousRoute(elements, state, route) {
 
 function mergeDangerousRoutes(publicRoutes, ownedRoutes) {
   const now = Date.now();
-  const isActive = (item) => !item.expiresAt || Date.parse(item.expiresAt) > now;
+  const isActive = (item) => item.status !== "archived"
+    && (!item.expiresAt || Date.parse(item.expiresAt) > now);
   const routes = new Map(publicRoutes.filter(isActive).map((item) => [item.routeId, item]));
   ownedRoutes.filter(isActive).forEach((item) => routes.set(item.routeId, item));
   return [...routes.values()];
@@ -2270,7 +2407,8 @@ function commentAccessOptions(state) {
 
 function mergeCheckpoints(publicCheckpoints, ownedCheckpoints) {
   const now = Date.now();
-  const isActive = (item) => !item.expiresAt || Date.parse(item.expiresAt) > now;
+  const isActive = (item) => item.status !== "archived"
+    && (!item.expiresAt || Date.parse(item.expiresAt) > now);
   const checkpoints = new Map(publicCheckpoints.filter(isActive).map((item) => [item.checkpointId, item]));
   ownedCheckpoints.filter(isActive).forEach((item) => checkpoints.set(item.checkpointId, item));
   return [...checkpoints.values()];
@@ -2341,7 +2479,13 @@ function createMap(canvas, configuration, onGeolocate) {
   });
   map.addControl(new window.mapboxgl.NavigationControl(), "top-right");
   const geolocate = new window.mapboxgl.GeolocateControl({
-    positionOptions: { enableHighAccuracy: true },
+    // A cached/network position is usually available immediately and is accurate enough
+    // to center the map. Requiring GPS here can leave desktop browsers waiting indefinitely.
+    positionOptions: {
+      enableHighAccuracy: false,
+      timeout: LOCATION_REQUEST_TIMEOUT_MS,
+      maximumAge: LOCATION_CACHE_MAX_AGE_MS,
+    },
     trackUserLocation: true,
     showUserHeading: true,
     showAccuracyCircle: true,

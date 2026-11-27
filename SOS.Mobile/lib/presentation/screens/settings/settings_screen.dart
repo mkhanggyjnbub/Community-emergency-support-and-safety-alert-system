@@ -391,9 +391,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   if (user?.userType == 'Customer')
                     ProfileActionTile(
-                      icon: Icons.volunteer_activism_outlined,
-                      title: 'Register as Supporter',
-                      subtitle: 'Verified identity required',
+                      icon: user?.supporterStatus?.toLowerCase() == 'demoted'
+                          ? Icons.lock_clock_outlined
+                          : Icons.volunteer_activism_outlined,
+                      title: user?.supporterStatus?.toLowerCase() == 'demoted'
+                          ? 'Supporter reinstatement'
+                          : 'Register as Supporter',
+                      subtitle:
+                          user?.supporterStatus?.toLowerCase() == 'demoted'
+                          ? 'View reinstatement eligibility and cooldown'
+                          : 'Verified identity required',
                       onTap: () => Navigator.pushNamed(
                         context,
                         AppRoutes.supporterRegistration,

@@ -453,15 +453,16 @@
              document.getElementById('modalFgDob').style.display = 'none';
              document.getElementById('modalFgAddress').style.display = 'none';
           } else {
-             const isSupporter = profile.role === 'Supporter' || profile.supporterStatus === 'active';
-             document.getElementById('profileRoleBadge').textContent = isSupporter ? 'Supporter' : 'Customer';
+             const isCurrentSupporter = profile.role === 'Supporter';
+             const canViewSupportPoints = isCurrentSupporter || profile.supportPoints != null;
+             document.getElementById('profileRoleBadge').textContent = isCurrentSupporter ? 'Supporter' : 'Customer';
 
              document.getElementById('profileCredibilityScore').textContent = profile.credibilityScore ?? 0;
              document.getElementById('itemCredibilityScore').style.display = 'flex';
 
              const itemSupport = document.getElementById('itemSupportPoints');
              if (itemSupport) {
-               if (isSupporter) {
+               if (canViewSupportPoints) {
                  document.getElementById('profileSupportPoints').textContent = profile.supportPoints ?? 0;
                  itemSupport.style.display = 'flex';
                } else {
