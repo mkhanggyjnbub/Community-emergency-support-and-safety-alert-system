@@ -56,14 +56,14 @@ test("Dispatcher can view account history but cannot use administrative account 
   expect(byId("btnEditProfile").hidden).toBe(true);
   expect(byId("btnDeleteAccount").hidden).toBe(true);
   expect(byId("credibilityHistorySection").style.display).not.toBe("none");
-  expect(byId("restoreRequestsSection").style.display).toBe("none");
+  expect(byId("accountRestoreRequestsLink").hidden).toBe(true);
   expect(credibilityService.fetchCredibilityHistory).toHaveBeenCalledWith(
     expect.objectContaining({ targetUserId: "account-1" }),
   );
   expect(credibilityService.fetchRestoreRequests).not.toHaveBeenCalled();
 });
 
-test("Administrator views former Supporter performance and the scoped restoration queue", async () => {
+test("Administrator views former Supporter performance and can open the account's restoration queue", async () => {
   accountService.requireAccess.mockResolvedValue({ role: "Administrator", userId: "admin" });
   accountService.getAccountDetail.mockResolvedValue({
     ...account, supportPoints: 27, supporterLifecycle: { supporterStatus: "demoted" },
@@ -78,11 +78,13 @@ test("Administrator views former Supporter performance and the scoped restoratio
   expect(byId("ekycStatusValue").textContent).toBe("approved");
   expect(byId("statSupportPoints").textContent).toBe("27 / 100");
   expect(byId("statAssigned").textContent).toBe("4");
-  expect(byId("restoreRequestsSection").style.display).not.toBe("none");
+  const restoreLink = byId("accountRestoreRequestsLink");
+  expect(restoreLink.hidden).toBe(false);
+  const restoreUrl = new URL(restoreLink.href);
+  expect(restoreUrl.pathname).toBe("/pages/credibility/restore-requests.html");
+  expect(restoreUrl.searchParams.get("user")).toBe("account-1");
   expect(supporterPerformanceService.getPerformance).toHaveBeenCalledWith("account-1");
-  expect(credibilityService.fetchRestoreRequests).toHaveBeenCalledWith(
-    expect.objectContaining({ targetUserId: "account-1" }),
-  );
+  expect(credibilityService.fetchRestoreRequests).not.toHaveBeenCalled();
 });
 
 test("account page rejects denied verification before requesting any profile data", async () => {
