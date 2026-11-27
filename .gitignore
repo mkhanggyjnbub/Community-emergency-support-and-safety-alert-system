@@ -99,6 +99,9 @@ SOS.Mobile/README.md
 # Local project documents
 !/Documents/
 /Documents/*
+!/Documents/ScreenFlows/
+/Documents/ScreenFlows/*
+!/Documents/ScreenFlows/*.drawio.xml
 !/Documents/gemini-comment-moderation.md
 !/Documents/sos-shortcut-0[1-4]-*.mmd
 !/Documents/sos-evidence-list.mmd

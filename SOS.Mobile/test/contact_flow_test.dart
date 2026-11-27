@@ -299,6 +299,127 @@ void main() {
     );
   });
 
+  test('BR090-01 rejects invalid and duplicate contact edits', () async {
+    final repository = CachedContactRepository(
+      ContactDao(LocalDatabase.shared),
+    );
+    bool sessionIsCurrent() => true;
+    final target = await repository.createContact(
+      alice,
+      'Family',
+      '0901234567',
+      isCurrentSession: sessionIsCurrent,
+    );
+    await repository.createContact(
+      alice,
+      'Neighbor',
+      '0912345678',
+      isCurrentSession: sessionIsCurrent,
+    );
+    for (final (name, phone) in [
+      ('   ', '0901234567'),
+      ('Family', '12345'),
+      ('Family', '+84912345678'),
+    ]) {
+      await expectLater(
+        repository.updateContact(
+          alice,
+          target.contactId,
+          name,
+          phone,
+          isCurrentSession: sessionIsCurrent,
+        ),
+        throwsA(
+          isA<AppFailure>().having(
+            (error) => error.kind,
+            'kind',
+            FailureKind.validation,
+          ),
+        ),
+      );
+      final contacts = await repository.getContacts(
+        alice,
+        isCurrentSession: sessionIsCurrent,
+      );
+      expect(contacts, hasLength(2));
+      final unchanged = contacts.singleWhere(
+        (contact) => contact.contactId == target.contactId,
+      );
+      expect(unchanged.contactName, 'Family');
+      expect(unchanged.phoneNumber, target.phoneNumber);
+    }
+  });
+
+  test('BR091-01 preserves contact identity and options on edit', () async {
+    final dao = ContactDao(LocalDatabase.shared);
+    final repository = CachedContactRepository(dao);
+    final seeded = ContactModel(
+      contactId: aliceContact.contactId,
+      contactName: 'Family',
+      phoneNumber: '0901234567',
+      notifyOnSos: true,
+      smsEnabled: false,
+      callEnabled: true,
+      shareLocation: true,
+      priorityOrder: 1,
+      updatedAt: DateTime.utc(2026),
+    );
+    await dao.replaceForOwner(alice, [seeded]);
+
+    final updated = await repository.updateContact(
+      alice,
+      seeded.contactId,
+      '  Updated Family  ',
+      '0912345678',
+      isCurrentSession: () => true,
+    );
+    expect(updated.contactName, 'Updated Family');
+    expect(updated.phoneNumber, '0912345678');
+    expect(updated.contactId, seeded.contactId);
+    expect(updated.smsEnabled, seeded.smsEnabled);
+    expect(updated.callEnabled, seeded.callEnabled);
+    expect(updated.shareLocation, seeded.shareLocation);
+    expect(updated.priorityOrder, seeded.priorityOrder);
+  });
+
+  test(
+    'BR092-01 limits deletion to the owner and preserves local accounts',
+    () async {
+      final dao = ContactDao(LocalDatabase.shared);
+      final accounts = AppUserCacheDao(LocalDatabase.shared);
+      final repository = CachedContactRepository(dao);
+      await accounts.upsert(bob);
+      await dao.replaceForOwner(alice, [aliceContact]);
+
+      await expectLater(
+        repository.deleteContact(
+          bob,
+          aliceContact.contactId,
+          isCurrentSession: () => true,
+        ),
+        throwsA(
+          isA<AppFailure>().having(
+            (error) => error.kind,
+            'kind',
+            FailureKind.notFound,
+          ),
+        ),
+      );
+      expect(
+        (await dao.getByOwner(alice.id)).single.contactId,
+        aliceContact.contactId,
+      );
+      await repository.deleteContact(
+        alice,
+        aliceContact.contactId,
+        isCurrentSession: () => true,
+      );
+      expect(await dao.getByOwner(alice.id), isEmpty);
+      expect((await accounts.getById(alice.id))?.id, alice.id);
+      expect((await accounts.getById(bob.id))?.id, bob.id);
+    },
+  );
+
   test('provider can save an explicit resubmission after reloading', () async {
     final firstRevision = DateTime.utc(2026, 1, 1);
     final latestRevision = DateTime.utc(2026, 1, 2);
