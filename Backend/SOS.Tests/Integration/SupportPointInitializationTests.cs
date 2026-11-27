@@ -32,8 +32,13 @@ public sealed class SupportPointInitializationTests
 
         await using (var transaction = await db.Database.BeginTransactionAsync())
         {
+            var connectionCode = $"fixture-{userId:N}";
+            var email = $"fixture-{userId:N}@example.test";
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"INSERT INTO public.app_user (app_user_id, user_type) VALUES ({userId}, 'Customer')");
+                $"""
+                INSERT INTO public.app_user (app_user_id, user_type, connection_code, email, full_name, google_sub)
+                VALUES ({userId}, 'Customer', {connectionCode}, {email}, 'Fixture customer', {connectionCode})
+                """);
 
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE public.app_user SET user_type = 'Supporter', supporter_status = 'active'

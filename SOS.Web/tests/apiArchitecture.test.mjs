@@ -95,7 +95,10 @@ test("UT072-02 apiClient.request aborts requests after the configured timeout", 
   });
 
   const client = new ApiClient("http://localhost:5080/api", 5);
-  await assert.rejects(client.get("/slow"), (error) => error?.name === "TimeoutError");
+  await assert.rejects(client.get("/slow"), {
+    status: 408,
+    code: "REQUEST_TIMEOUT",
+  });
 });
 
 test("UT072-03 apiClient.request returns null for a 204 response", async () => {

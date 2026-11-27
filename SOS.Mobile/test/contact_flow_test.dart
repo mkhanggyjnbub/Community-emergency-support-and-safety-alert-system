@@ -131,14 +131,20 @@ void main() {
 
   test('provider clears old contact state when account changes', () async {
     final session = _SessionFake()..setUser(alice);
-    final repository = _ContactRepositoryFake([aliceContact]);
+    final repository = _ContactRepositoryFake({
+      alice.id: [aliceContact],
+      bob.id: [],
+    });
     final provider = ContactProvider(repository, session);
 
     await provider.load(alice);
     expect(provider.contacts, hasLength(1));
     session.setUser(bob);
     expect(provider.contacts, isEmpty);
-    expect(provider.state, ContactLoadState.idle);
+    expect(provider.state, ContactLoadState.loading);
+    await provider.load(bob);
+    expect(provider.state, ContactLoadState.loaded);
+    expect(provider.contacts, isEmpty);
     provider.dispose();
     session.dispose();
   });
@@ -153,11 +159,12 @@ void main() {
     addTearDown(session.dispose);
 
     await provider.load(alice);
+    final readsBeforeSave = repository.settingsReads;
     final save = provider.save(const []);
     await repository.saveStarted.future;
 
     await provider.load(alice);
-    expect(repository.settingsReads, 1);
+    expect(repository.settingsReads, readsBeforeSave);
 
     repository.saved.complete(
       ContactSettings(const [], 'SOS', DateTime.utc(2026, 1, 2)),
@@ -229,7 +236,8 @@ void main() {
       expect((await dao.getSettings(bob)).smsContent, 'Bob SOS');
       final db = await LocalDatabase.shared.instance;
       final states = await db.query('contact_cache_state');
-      expect(states.every((row) => row['pending_sync'] == 1), isTrue);
+      expect(states, hasLength(2));
+      expect(states.map((row) => row['pending_sync']), everyElement(0));
     },
   );
 
@@ -291,7 +299,7 @@ void main() {
     );
   });
 
-  test('provider retries a conflict only when keeping local changes', () async {
+  test('provider can save an explicit resubmission after reloading', () async {
     final firstRevision = DateTime.utc(2026, 1, 1);
     final latestRevision = DateTime.utc(2026, 1, 2);
     final savedRevision = DateTime.utc(2026, 1, 3);
@@ -314,10 +322,23 @@ void main() {
         'priorityOrder': 0,
       },
     ];
-    await provider.save(
-      draft,
-      conflictResolution: ContactConflictResolution.keepLocal,
+    await expectLater(
+      provider.save(draft),
+      throwsA(
+        isA<AppFailure>().having(
+          (error) => error.kind,
+          'kind',
+          FailureKind.conflict,
+        ),
+      ),
     );
+    expect(repository.submittedRevisions, [firstRevision]);
+
+    repository.useLatestRevision = true;
+    await provider.load(alice);
+    await provider.save([
+      {...draft.single, 'contactId': null},
+    ]);
 
     expect(repository.submittedRevisions, [firstRevision, latestRevision]);
     expect(repository.submittedBodies.last['contacts'], [
@@ -377,13 +398,13 @@ class _SessionFake extends SessionProvider {
 class _ContactRepositoryFake implements ContactRepository {
   _ContactRepositoryFake(this.result);
 
-  final List<ContactModel> result;
+  final Map<String, List<ContactModel>> result;
 
   @override
   Future<List<ContactModel>> getContacts(
     UserModel user, {
     required bool Function() isCurrentSession,
-  }) async => result;
+  }) async => result[user.id] ?? [];
 }
 
 class _BlockingContactRepository
@@ -434,7 +455,7 @@ class _ConflictContactRepository
   final ContactSettings saved;
   final List<DateTime> submittedRevisions = [];
   final List<Map<String, dynamic>> submittedBodies = [];
-  var _settingsReads = 0;
+  bool useLatestRevision = false;
 
   @override
   Future<List<ContactModel>> getContacts(
@@ -446,7 +467,7 @@ class _ConflictContactRepository
   Future<ContactSettings> getSettings(
     UserModel user, {
     required bool Function() isCurrentSession,
-  }) async => _settingsReads++ == 0 ? initial : latest;
+  }) async => useLatestRevision ? latest : initial;
 
   @override
   Future<ContactSettings> saveSettings(

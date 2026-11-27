@@ -286,16 +286,14 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         if (notificationId == Guid.Empty)
             throw new ArgumentException(null, nameof(notificationId));
         await GetManagedNotificationActorAsync(staffId, cancellationToken);
-        if (await _notificationRepository.CancelScheduledNotificationAsync(
+        if (await _notificationRepository.DeleteCreatedNotificationAsync(
                 notificationId, staffId, cancellationToken) > 0)
             return;
-        var notification = await _notificationRepository.GetCreatedNotificationAsync(
-            notificationId, staffId, true, cancellationToken)
-            ?? throw new KeyNotFoundException("Notification not found.");
-        if (notification.LifecycleStatus == NotificationConstants.ProcessingStatus)
-            throw new ConflictException("Notification delivery has already started.");
-        notification.IsHiddenByCreator = true;
-        await _notificationRepository.SaveChangesAsync(cancellationToken);
+        if (await _notificationRepository.GetCreatedNotificationAsync(
+                notificationId, staffId, false, cancellationToken) is null)
+            throw new KeyNotFoundException("Notification not found.");
+
+        throw new ConflictException("Notification delivery has already started.");
     }
 
     public async Task<CreatedNotificationResponse> UpdateScheduledNotificationAsync(
@@ -327,7 +325,7 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new ConflictException("Notification delivery has already started.");
+            throw new ConflictException("The scheduled notification has changed. Refresh the list and try again.");
         }
         return notification.ToCreatedResponse();
     }
