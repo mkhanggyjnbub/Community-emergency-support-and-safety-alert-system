@@ -26,7 +26,7 @@ public sealed class ReportRoleAccessTests
         var query = (IQueryable<ReportSubjectData>)method.Invoke(repository, new object?[] { null, null, "reviewed" })!;
         var sql = query.ToQueryString();
         StringAssert.Contains(sql, "comment_id IS NOT NULL");
-        StringAssert.Contains(sql, "reported_app_user_id IS NOT NULL");
+        Assert.IsFalse(sql.Contains("reported_app_user_id IS NOT NULL"));
         StringAssert.Contains(sql, "'valid'");
         StringAssert.Contains(sql, "'invalid'");
         Assert.IsFalse(sql.Contains(">= 10"));
@@ -34,6 +34,7 @@ public sealed class ReportRoleAccessTests
 
     [TestMethod]
     [DataRow("Dispatcher", "sos_request_id")]
+    [DataRow("Dispatcher", "reported_app_user_id")]
     [DataRow("MapModerator", "checkpoint_id")]
     public void SubjectCountsAreScopedInSqlBeforeGrouping(string role, string column)
     {
@@ -52,13 +53,16 @@ public sealed class ReportRoleAccessTests
     [TestMethod]
     [DataRow("Administrator", "checkpoint")]
     [DataRow("Administrator", "sos")]
+    [DataRow("Administrator", "app_user")]
+    [DataRow("Administrator", "staff")]
     [DataRow("Dispatcher", "comment")]
     [DataRow("MapModerator", "comment")]
     public async Task ReviewOutsideRoleIsRejectedBeforeWriting(string role, string type)
     {
         var id = Guid.NewGuid();
         var report = new Report { ReportId = id, CheckpointId = type == "checkpoint" ? Guid.NewGuid() : null,
-            SosRequestId = type == "sos" ? Guid.NewGuid() : null, CommentId = type == "comment" ? Guid.NewGuid() : null };
+            SosRequestId = type == "sos" ? Guid.NewGuid() : null, CommentId = type == "comment" ? Guid.NewGuid() : null,
+            ReportedAppUserId = type == "app_user" ? Guid.NewGuid() : null, ReportedStaffId = type == "staff" ? Guid.NewGuid() : null };
         var reports = new Mock<IReportRepository>();
         reports.Setup(r => r.GetDetailAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(report);
         var access = new Mock<IReportAccessContext>(); access.SetupGet(a => a.StaffRole).Returns(role);

@@ -1,3 +1,4 @@
+import { bindRestoreDialog } from "../components/restoreDialog.js";
 import { notificationService } from '../services/notificationService.js';
 import { credibilityService } from "../services/credibilityService.js";
 import { penaltyService } from "../services/penaltyService.js";
@@ -32,7 +33,7 @@ function showMessage(body, columns, message) {
 }
 
 export function restoreStatus(item) {
-  if (item.penaltyAppealId) return { status: "appeal", label: "Use Penalty Appeals on mobile", blocksRequest: true };
+  if (item.penaltyAppealId) return { status: "appeal", label: "View penalty appeal", blocksRequest: false };
   const status = (item.restoreRequestStatus || "").toLowerCase();
   if (status === "pending") return { status, label: "Pending review", blocksRequest: true };
   if (status === "approved") {
@@ -134,7 +135,6 @@ export async function mountProfileCredibility(root = document) {
   const pageLabel = root.getElementById("credibilityHistoryPageLabel");
   const restoreDialog = root.getElementById("credibilityRestoreDialog");
   const restoreForm = root.getElementById("credibilityRestoreForm");
-  const restoreHistoryId = root.getElementById("restoreHistoryId");
   const restoreContext = root.getElementById("restoreHistoryContext");
   const restoreContent = root.getElementById("restoreRequestContent");
   const restoreFeedback = root.getElementById("restoreRequestFeedback");
@@ -498,14 +498,13 @@ export async function mountProfileCredibility(root = document) {
     }
   }
 
-  function openRestore(item) {
-    restoreHistoryId.value = item.historyId;
-    restoreContext.textContent = `${item.pointDelta} points · ${item.reason}`;
-    restoreContent.value = "";
-    restoreFeedback.textContent = "";
-    restoreDialog.showModal();
-    restoreContent.focus();
-  }
+  const openRestore = bindRestoreDialog({
+    dialog: restoreDialog, form: restoreForm, title: root.getElementById("credibilityRestoreTitle"),
+    context: restoreContext, reason: restoreContent, feedback: restoreFeedback, submit: restoreSubmit,
+    cancel: root.getElementById("cancelRestoreRequest"),
+    requestRestore: (item, reason) => credibilityService.requestRestore(item.historyId, reason),
+    onRestored: () => loadRestoreOptions(true),
+  });
 
   async function loadHistory() {
     showMessage(historyBody, 5, "Loading history...");
@@ -623,8 +622,25 @@ export async function mountProfileCredibility(root = document) {
     }
   }
 
-  async function loadRestoreOptions() {
-    showMessage(restoreOptionsBody, 4, "Loading deductions...");
+  let restoreLoad;
+  let restoreRefreshPending = false;
+  function loadRestoreOptions(refresh = false) {
+    if (restoreLoad) {
+      restoreRefreshPending ||= refresh;
+      return restoreLoad;
+    }
+    restoreLoad = fetchRestoreRows(refresh).finally(() => {
+      restoreLoad = null;
+      if (restoreRefreshPending) {
+        restoreRefreshPending = false;
+        void loadRestoreOptions(true);
+      }
+    });
+    return restoreLoad;
+  }
+
+  async function fetchRestoreRows(background) {
+    if (!background) showMessage(restoreOptionsBody, 4, "Loading deductions...");
     restoreOptionsFeedback.textContent = "";
     try {
       const data = await credibilityService.getHistory({ pageNumber: 1, pageSize: 100 });
@@ -651,7 +667,7 @@ export async function mountProfileCredibility(root = document) {
             ? "Request restoration"
             : state.label;
         if (item.restoreReviewNote) button.title = item.restoreReviewNote;
-        button.addEventListener("click", () => openRestore(item));
+        button.addEventListener("click", () => void openRestore(item));
         action.append(button);
         restoreOptionsBody.append(row);
       }
@@ -697,9 +713,15 @@ export async function mountProfileCredibility(root = document) {
     currentDataRequest = null;
     const activePanel = tabs.find((tab) => tab.getAttribute("aria-selected") === "true")
       ?.dataset.credibilityTab;
-    if (activePanel) void ensureTabLoaded(activePanel);
+    if (activePanel === "credibilityRestoreRequests") void loadRestoreOptions(true);
+    else if (activePanel) void ensureTabLoaded(activePanel);
   };
-  const scheduleRealtimeRefresh = () => {
+  const scheduleRealtimeRefresh = (event) => {
+    const active = tabs.find(tab => tab.getAttribute("aria-selected") === "true");
+    if (active?.dataset.credibilityTab === "credibilityRestoreRequests" &&
+        !["sos:restore-request-changed", "sos:credibility-support-sync", "sos:credibility-changed"].includes(event.type)) return;
+    const pointType = event.detail?.pointType;
+    if (event.type === "sos:restore-request-changed" && pointType && !["penalty_appeal", "credibility"].includes(pointType)) return;
     if (realtimeRefreshTimer !== null) window.clearTimeout(realtimeRefreshTimer);
     realtimeRefreshTimer = window.setTimeout(refreshActiveTab, 150);
   };
@@ -786,24 +808,6 @@ export async function mountProfileCredibility(root = document) {
       if (event.target === credibilityDialog) credibilityDialog.close();
     });
   }
-  root.getElementById("cancelRestoreRequest").addEventListener("click", () => restoreDialog.close());
-  restoreForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (restoreSubmit.disabled || !restoreForm.reportValidity()) return;
-    restoreSubmit.disabled = true;
-    restoreFeedback.textContent = "Submitting request...";
-    try {
-      const historyId = restoreHistoryId.value;
-      await credibilityService.requestRestore(historyId, restoreContent.value);
-      restoreDialog.close();
-      restoreOptionsFeedback.textContent = "Request submitted for review.";
-      await loadRestoreOptions();
-    } catch (error) {
-      restoreFeedback.textContent = error.message || "Unable to submit the restore request.";
-    } finally {
-      restoreSubmit.disabled = false;
-    }
-  });
 
   const params = new URLSearchParams(window.location.search);
   const initialTab = {

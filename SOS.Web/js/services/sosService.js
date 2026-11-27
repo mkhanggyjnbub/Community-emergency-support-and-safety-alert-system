@@ -6,6 +6,14 @@ export const sosService = {
     if (!Array.isArray(result)) throw new Error("The SOS request list is unavailable.");
     return result;
   },
+  async getMapDetails(id, options) {
+    if (!id) throw new Error("An SOS request is required.");
+    const result = await sosApi.getMapDetails(id, options);
+    if (!result?.sosRequestId || !result?.requesterName) {
+      throw new Error("The SOS map detail response is invalid.");
+    }
+    return result;
+  },
   async listMonitoringRequests(options) {
     const result = await sosApi.getMonitoring(options);
     if (!Array.isArray(result)) throw new Error("The SOS request list is unavailable.");

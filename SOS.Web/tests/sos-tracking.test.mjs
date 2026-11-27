@@ -70,6 +70,26 @@ test("dispatcher tracking uses the protected SOS tracking endpoint", async () =>
   assert.equal(result.requesterName, "Nguyen An");
 });
 
+test("SOS map details load contact data from the protected detail endpoint", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({
+      sosRequestId: "sos-1",
+      requesterName: "Nguyen An",
+      requesterPhoneNumber: "0909123456",
+      requesterAvatarUrl: "https://example.test/avatar.jpg",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  const result = await sosService.getMapDetails("sos-1");
+
+  assert.equal(request.url, "http://localhost:5080/api/sosrequest/sos-1/map-details");
+  assert.equal(request.options.method, "GET");
+  assert.equal(request.options.headers.Authorization, "Bearer dispatcher-token");
+  assert.equal(result.requesterPhoneNumber, "0909123456");
+});
+
 test("dispatcher can list every Supporter and send a targeted invitation", async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {

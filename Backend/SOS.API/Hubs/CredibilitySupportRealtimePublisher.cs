@@ -47,15 +47,16 @@ public sealed class CredibilitySupportRealtimePublisher(
     public Task PublishRestoreRequestChangedAsync(
         RestoreRequestChangedDto change,
         CancellationToken cancellationToken = default) =>
-        hubContext.Clients
-            .Groups(
+        (change.StaffRole.Length == 0
+            ? hubContext.Clients.Group(SafetyAlertHub.UserGroup(change.RequesterUserId))
+            : hubContext.Clients.Groups(
                 SafetyAlertHub.UserGroup(change.RequesterUserId),
                 change.StaffRole switch
                 {
                     "Dispatcher" => SafetyAlertHub.SupporterDispatchersGroup,
                     "MapModerator" => SafetyAlertHub.MapManagersGroup,
                     _ => SafetyAlertHub.AdministratorsGroup
-                })
+                }))
             .SendAsync(
                 CredibilityRealtimeConstants.RestoreRequestChangedEvent,
                 change,

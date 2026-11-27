@@ -95,6 +95,9 @@ import '../services/sos_evidence_recorder.dart';
 import '../services/sos_alert_sound_service.dart';
 import '../services/storage_service.dart';
 import '../services/sync_service.dart';
+import '../services/iot_ble_gateway.dart';
+import '../services/iot_sos_coordinator.dart';
+import '../presentation/components/sos_close_dialog.dart';
 import 'routes.dart';
 import 'theme.dart';
 
@@ -131,6 +134,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
   late final RemoteProfileRepository _profileRepository;
   late final RescueProvider _rescueProvider;
   late final SosProvider _sosProvider;
+  late final IotSosCoordinator _iotSosCoordinator;
   late final CachedContactRepository _contactRepository;
   late final CachedSafetyCircleRepository _safetyCircleRepository;
   int? _boundSessionVersion;
@@ -355,11 +359,34 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       _apiClient.setBackgroundPaused,
       const LocalSosCountdownTimerRepository(),
     );
+    _iotSosCoordinator = IotSosCoordinator(
+      gateway: AndroidIotBleGateway(),
+      sos: _sosProvider,
+      confirmStop: () async {
+        final context = _navigatorKey.currentContext;
+        if (!mounted || context == null) return null;
+        return showSosCloseReasonDialog(context);
+      },
+    );
+    _iotSosCoordinator.start();
+    _iotSosCoordinator.bindSession(null, null);
+    _iotSosCoordinator.setForeground(
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
     _sessionProvider.addListener(_syncLiveSharingSession);
     WidgetsBinding.instance.addObserver(this);
   }
 
   void _syncLiveSharingSession() {
+    final iotUser = _sessionProvider.hasAuthenticatedSession
+        ? _sessionProvider.currentUser
+        : null;
+    final iotAllowed =
+        iotUser != null && isSupportedSosRequesterRole(iotUser.userType);
+    _iotSosCoordinator.bindSession(
+      iotAllowed ? '${iotUser.id}:${_sessionProvider.sessionVersion}' : null,
+      iotAllowed ? iotUser.id : null,
+    );
     final boundUserId = _sessionProvider.hasAuthenticatedSession
         ? _sessionProvider.currentUser?.id
         : null;
@@ -446,6 +473,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _iotSosCoordinator.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       _syncSupporterPresence();
       if (_sessionProvider.canUseRemoteServices) {
@@ -601,6 +629,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
     _safetyCircleProvider.dispose();
     _notificationProvider.dispose();
     _rescueProvider.dispose();
+    _iotSosCoordinator.dispose();
     _sosProvider.dispose();
     unawaited(_deviceNotificationService.stop());
     unawaited(_sosAlertSound.dispose());

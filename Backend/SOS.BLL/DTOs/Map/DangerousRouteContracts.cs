@@ -62,7 +62,11 @@ public sealed record DangerousRouteResponse(
     DateTime UpdatedAt,
     DateTime? ExpiresAt = null,
     string Visibility = "public",
-    DateTime? VerificationEligibleAt = null);
+    DateTime? VerificationEligibleAt = null)
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record CreateDangerousRouteChangeRequest(
     string RequestType,

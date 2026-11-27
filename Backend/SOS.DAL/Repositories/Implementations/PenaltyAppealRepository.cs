@@ -9,13 +9,19 @@ namespace SOS.DAL.Repositories.Implementations;
 
 public sealed class PenaltyAppealRepository(SosDbContext db, TimeProvider clock) : IPenaltyAppealRepository
 {
+    internal static IQueryable<ViolationRecord> WithAppeals(IQueryable<ViolationRecord> query) =>
+        query.Include(item => item.CredibilityHistories.Where(row =>
+                row.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix)))
+            .ThenInclude(row => row.PointRestoreRequests);
+
     private IQueryable<ViolationRecord> Visible(Guid? userId, string? role)
     {
-        var query = db.ViolationRecords.Where(item => item.AppealDeadline != null);
+        var query = db.ViolationRecords.Where(item => item.CredibilityHistories.Any(row =>
+            row.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix)));
         if (userId.HasValue) return query.Where(item => item.UserId == userId);
         if (role is not ("Administrator" or "Dispatcher" or "MapModerator")) return query.Where(item => false);
         var visibleReports = ReportRepository.ForStaffRole(db.Reports, role).Select(report => (Guid?)report.ReportId);
-        return query.Where(item => item.AppealSubmittedAt != null &&
+        return query.Where(item => item.CredibilityHistories.Any(row => row.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix) && row.PointRestoreRequests.Any()) &&
             (item.SourceReportId == null ? role == "Administrator" : visibleReports.Contains(item.SourceReportId)));
     }
 
@@ -23,12 +29,17 @@ public sealed class PenaltyAppealRepository(SosDbContext db, TimeProvider clock)
         string? status, string? scope, string? severity, string? search, int page, int pageSize, CancellationToken ct)
     {
         var query = Visible(userId, role).AsNoTracking();
-        if (status == "pending") query = query.Where(item => item.AppealSubmittedAt != null && item.AppealDecision == null);
-        else if (status is not null) query = query.Where(item => item.AppealDecision == status);
+        if (status is not null)
+        {
+            var stored = status == "accepted" ? "approved" : status;
+            query = query.Where(item => item.CredibilityHistories.Any(row =>
+                row.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix) &&
+                row.PointRestoreRequests.Any(request => request.Status == stored)));
+        }
         if (scope == "account") query = query.Where(item => item.AppliedPermanentSuspension || item.AppliedSuspensionMinutes > 0);
-        if (scope == "supporter") query = query.Where(item => item.SupporterSuspensionUntil != null);
+        if (scope == "supporter") query = query.Where(item => item.CredibilityHistories.Any(row => row.IdempotencyKey.StartsWith(ViolationRecord.SupporterAppealAnchorPrefix)));
         if (scope == "points") query = query.Where(item => !item.AppliedPermanentSuspension &&
-            item.AppliedSuspensionMinutes == 0 && item.SupporterSuspensionUntil == null);
+            item.AppliedSuspensionMinutes == 0 && !item.CredibilityHistories.Any(row => row.IdempotencyKey.StartsWith(ViolationRecord.SupporterAppealAnchorPrefix)));
         if (severity is not null) query = query.Where(item => item.Behavior.Severity == severity);
         if (search is not null)
         {
@@ -37,31 +48,41 @@ public sealed class PenaltyAppealRepository(SosDbContext db, TimeProvider clock)
                 item.User.FullName.ToLower().Contains(term));
         }
         var total = await query.CountAsync(ct);
-        var items = await query.Include(item => item.Behavior).Include(item => item.User)
-            .OrderByDescending(item => item.AppealSubmittedAt ?? item.CreatedAt)
+        var items = await WithAppeals(query).Include(item => item.Behavior).Include(item => item.User)
+            .OrderByDescending(item => item.CredibilityHistories
+                .Where(row => row.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix))
+                .SelectMany(row => row.PointRestoreRequests).Max(request => (DateTime?)request.CreatedAt) ?? item.CreatedAt)
             .ThenByDescending(item => item.ViolationRecordId)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         return (items, total);
     }
 
     public Task<ViolationRecord?> GetAsync(Guid id, Guid? userId, string? role, CancellationToken ct) =>
-        Visible(userId, role).AsNoTracking().Include(item => item.Behavior).Include(item => item.User)
+        WithAppeals(Visible(userId, role).AsNoTracking()).Include(item => item.Behavior).Include(item => item.User)
             .SingleOrDefaultAsync(item => item.ViolationRecordId == id, ct);
 
-    public async Task<ViolationRecord> SubmitAsync(Guid id, Guid userId, string reason, CancellationToken ct)
+    public async Task<(ViolationRecord Item, string ReviewerRole)> SubmitAsync(Guid id, Guid userId, string reason, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var user = await LockUserAsync(userId, ct);
         var item = await LoadTrackedAsync(id, userId, null, ct);
         var now = clock.GetUtcNow().UtcDateTime;
+        now = now.AddTicks(-(now.Ticks % 10)); // Match the timestamp persisted by PostgreSQL.
         if (item.AppealSubmittedAt is not null)
             throw new InvalidOperationException("This decision has already been appealed.");
         if (now >= item.AppealDeadline)
             throw new InvalidOperationException("The appeal period has expired.");
-        item.AppealReason = reason;
-        item.AppealSubmittedAt = now;
+        var anchor = item.AppealAnchor!;
+        var appeal = new PointRestoreRequest
+        {
+            RestoreRequestId = Guid.NewGuid(), RequesterUserId = userId,
+            CredibilityHistoryId = anchor.HistoryId, RequestContent = reason,
+            Status = "pending", CreatedAt = now
+        };
+        anchor.PointRestoreRequests.Add(appeal);
+        db.PointRestoreRequests.Add(appeal);
         if (item.AccountSuspensionFrom is not null)
-            await PenaltyAppealSchedule.RefreshAsync(db, user, now, ct);
+            await PenaltyAppealSchedule.RefreshAsync(db, user, now, ct, item);
 
         var role = await ReviewerRoleAsync(item.SourceReportId, ct);
         var reviewers = await db.Staff.Where(staff => staff.Position == role && staff.Status == "active")
@@ -70,11 +91,12 @@ public sealed class PenaltyAppealRepository(SosDbContext db, TimeProvider clock)
             AddNotice(item, null, "penalty_appeal_submitted", "Penalty appeal submitted",
                 "A user has appealed a penalty decision.", now, reviewers);
         AddNotice(item, null, "penalty_appeal_received", "Penalty appeal received",
-            item.AccountSuspensionFrom.HasValue ? "Your contested account suspension is on hold while the appeal is reviewed." :
+            item.AccountSuspensionFrom is { } start
+                ? $"Your account suspension is scheduled for {start:O} if the appeal is still pending." :
             "Your appeal is pending. Existing Supporter restrictions remain in effect during review.", now, []);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return item;
+        return (item, role);
     }
 
     public async Task<ViolationRecord> ReviewAsync(Guid id, Guid staffId, string role, string decision, string note,
@@ -86,28 +108,24 @@ public sealed class PenaltyAppealRepository(SosDbContext db, TimeProvider clock)
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var user = await LockUserAsync(userId, ct);
         var item = await LoadTrackedAsync(id, null, role, ct);
-        if (item.AppealDecision is not null)
+        var appeal = item.Appeal!;
+        if (appeal.Status != "pending")
             throw new InvalidOperationException("This appeal has already been reviewed.");
 
         var now = clock.GetUtcNow().UtcDateTime;
         now = now.AddTicks(-(now.Ticks % 10)); // PostgreSQL stores microseconds.
-        item.AppealDecision = decision;
-        item.AppealReviewedByStaffId = staffId;
-        item.AppealReviewNote = note;
-        item.AppealReviewedAt = now;
+        appeal.Status = decision == "accepted" ? "approved" : "rejected";
+        appeal.ReviewedByStaffId = staffId;
+        appeal.ReviewNote = note;
+        appeal.ReviewedAt = now;
         var refund = (Credibility: 0, Support: 0);
         if (decision == "accepted")
-            refund = await RefundAsync(user, item, staffId, now, ct);
-        else
         {
-            PenaltyAppealSchedule.RebaseAtRejection(item, now);
-            if (item.AccountSuspensionFrom is not null)
-                await db.LoginDevices.Where(device => device.AppUserId == userId && device.RevokedAt == null)
-                    .ExecuteUpdateAsync(update => update.SetProperty(device => device.RevokedAt, now), ct);
+            refund = await RefundAsync(user, item, staffId, now, ct);
+            appeal.RestoredPoints = refund.Credibility;
         }
-
-        if (item.AccountSuspensionFrom is not null)
-            await PenaltyAppealSchedule.RefreshAsync(db, user, now, ct);
+        if (item.AppliedPermanentSuspension || item.AppliedSuspensionMinutes > 0)
+            await PenaltyAppealSchedule.RefreshAsync(db, user, now, ct, item);
         user.UpdatedAt = now;
         var suspension = decision == "rejected" && item.AccountSuspensionFrom is { } start
             ? item.AppliedPermanentSuspension
@@ -125,15 +143,27 @@ public sealed class PenaltyAppealRepository(SosDbContext db, TimeProvider clock)
 
     public async Task AdvanceWindowsAsync(DateTime now, CancellationToken ct)
     {
+        // Pending appeals created before the review deadline rule may have no stored window.
+        var pendingWindows = db.PointRestoreRequests.Where(appeal => appeal.Status == "pending" &&
+            appeal.CredibilityHistoryId != null &&
+            appeal.CredibilityHistory!.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix) &&
+            appeal.CredibilityHistory.ViolationRecord != null &&
+            (appeal.CredibilityHistory.ViolationRecord.AppliedPermanentSuspension ||
+             (appeal.CredibilityHistory.ViolationRecord.AppliedSuspensionMinutes > 0 &&
+              appeal.CreatedAt.AddDays(ViolationRecord.AppealWindowDays)
+                  .AddMinutes(appeal.CredibilityHistory.ViolationRecord.AppliedSuspensionMinutes) > now)))
+            .Select(appeal => appeal.RequesterUserId);
+
         var ids = await db.AppUsers.AsNoTracking()
-            .Where(user => !user.SuspensionIsPermanent && user.SuspendedUntil <= now)
-            .OrderBy(user => user.SuspendedUntil).Select(user => user.AppUserId)
+            .Where(user => !user.SuspensionIsPermanent && (user.SuspendedUntil <= now ||
+                (user.SuspendedUntil == null && pendingWindows.Contains(user.AppUserId))))
+            .OrderBy(user => user.SuspendedUntil).ThenBy(user => user.AppUserId).Select(user => user.AppUserId)
             .Take(100).ToListAsync(ct);
         foreach (var id in ids)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var user = await LockUserAsync(id, ct);
-            if (!user.SuspensionIsPermanent && user.SuspendedUntil <= now)
+            if (!user.SuspensionIsPermanent && (user.SuspendedUntil == null || user.SuspendedUntil <= now))
             {
                 await PenaltyAppealSchedule.RefreshAsync(db, user, now, ct);
                 await db.SaveChangesAsync(ct);
@@ -152,7 +182,7 @@ public sealed class PenaltyAppealRepository(SosDbContext db, TimeProvider clock)
     }
 
     private async Task<ViolationRecord> LoadTrackedAsync(Guid id, Guid? userId, string? role, CancellationToken ct) =>
-        await Visible(userId, role).Include(item => item.Behavior).Include(item => item.User)
+        await WithAppeals(Visible(userId, role)).Include(item => item.Behavior).Include(item => item.User)
             .SingleOrDefaultAsync(item => item.ViolationRecordId == id, ct)
             ?? throw new KeyNotFoundException("Penalty decision not found.");
 

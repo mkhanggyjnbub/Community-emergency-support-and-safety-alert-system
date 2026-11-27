@@ -5,7 +5,8 @@ public sealed record CommentTargetData(
     Guid TargetId,
     string Status,
     string? Name = null,
-    string? Description = null);
+    string? Description = null,
+    Guid? OwnerUserId = null);
 
 public sealed record CommentData(
     Guid CommentId,

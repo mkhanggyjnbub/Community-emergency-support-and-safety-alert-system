@@ -32,7 +32,7 @@ public sealed partial class ReportRepository
         }
         if (penalty?.ViolationRecordId is { } id)
         {
-            var decision = await _dbContext.ViolationRecords.AsNoTracking()
+            var decision = await PenaltyAppealRepository.WithAppeals(_dbContext.ViolationRecords.AsNoTracking())
                 .SingleOrDefaultAsync(record => record.ViolationRecordId == id, cancellationToken);
             if (decision?.AppealDeadline is not null)
             {
@@ -91,6 +91,7 @@ public sealed partial class ReportRepository
                 suspensionMinutes = applied.SuspensionMinutes, permanentSuspension = applied.PermanentSuspension, suspendedUntil = applied.SuspendedUntil,
                 balanceAfter = applied.BalanceAfter, alreadyApplied = applied.AlreadyApplied, skippedReason = applied.SkippedReason })
         });
+        await HideReportedContentAsync(target.Type, target.Id, reviewedAt, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(ReportStatusWriteOutcome.Updated, report, applied);
@@ -128,7 +129,9 @@ public sealed partial class ReportRepository
             var targetId = report.CheckpointId ?? report.RouteId ?? report.ZoneId ?? report.CommentId ?? report.SosRequestId ?? report.ReportId;
             var key = $"report-penalty:{subject.SubjectId:N}:{targetType}:{targetId:N}:{behaviorId.Value:N}";
             await _dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
-            var existing = await _dbContext.CredibilityHistories.AsNoTracking().SingleOrDefaultAsync(h => h.IdempotencyKey == key, cancellationToken);
+            var existing = await _dbContext.CredibilityHistories.AsNoTracking().SingleOrDefaultAsync(h => h.IdempotencyKey == key ||
+                    h.IdempotencyKey == ViolationRecord.AppealAnchorPrefix + key ||
+                    h.IdempotencyKey == ViolationRecord.SupporterAppealAnchorPrefix + key, cancellationToken);
             if (existing is not null)
                 applied = new(existing.ViolationRecordId, 0, null, true);
             else

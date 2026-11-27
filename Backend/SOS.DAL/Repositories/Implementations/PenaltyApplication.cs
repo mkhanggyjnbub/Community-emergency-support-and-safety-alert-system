@@ -6,8 +6,6 @@ namespace SOS.DAL.Repositories.Implementations;
 
 internal static class PenaltyApplication
 {
-    internal static readonly TimeSpan AppealPeriod = TimeSpan.FromDays(7);
-
     private static readonly HashSet<string> HardDemotionBehaviorCodes = new(StringComparer.OrdinalIgnoreCase)
     {
         "SUPPORTER_MONEY_EXTORTION",
@@ -70,8 +68,6 @@ internal static class PenaltyApplication
             AppliedPermanentSuspension = penalty.IsPermanentSuspension,
             Reason = reason,
             CreatedAt = now,
-            AppealDeadline = now + AppealPeriod,
-            AccountSuspensionFrom = penalty.IsPermanentSuspension || penalty.SuspensionMinutes > 0 ? now + AppealPeriod : null,
             ResolvedAt = now
         };
         await db.ViolationRecords.AddAsync(record, cancellationToken);
@@ -83,7 +79,7 @@ internal static class PenaltyApplication
 
         // Keep one credibility history row as the idempotency anchor even for
         // support-point-only or suspension-only penalties.
-        await db.CredibilityHistories.AddAsync(new CredibilityHistory
+        var appealAnchor = new CredibilityHistory
         {
             HistoryId = Guid.NewGuid(),
             UserId = userId,
@@ -91,9 +87,11 @@ internal static class PenaltyApplication
             PointDelta = -appliedCredibilityDeduction,
             BalanceAfter = user.CredibilityScore,
             Reason = reason,
-            IdempotencyKey = idempotencyKey,
+            IdempotencyKey = ViolationRecord.AppealAnchorPrefix + idempotencyKey,
             CreatedAt = now
-        }, cancellationToken);
+        };
+        record.CredibilityHistories.Add(appealAnchor);
+        await db.CredibilityHistories.AddAsync(appealAnchor, cancellationToken);
 
         if (supporterPerformance is not null && appliedSupportPointDeduction > 0)
         {
@@ -120,7 +118,7 @@ internal static class PenaltyApplication
                 SupporterPointSuspension.ApplyAfterDeduction(user, supporterPerformance.CurrentSupportPoints, now);
                 if (user.SupporterSuspendedUntil != previousEnd)
                 {
-                    record.SupporterSuspensionUntil = user.SupporterSuspendedUntil;
+                    appealAnchor.IdempotencyKey = ViolationRecord.SupporterAppealAnchorPrefix + idempotencyKey;
                     await NotifyDispatcherOfSuspendedSupporterAsync(db, user, record, now, cancellationToken);
                 }
             }
@@ -148,7 +146,7 @@ internal static class PenaltyApplication
         user.UpdatedAt = now;
 
         if (record.AccountSuspensionFrom is not null)
-            await PenaltyAppealSchedule.RefreshAsync(db, user, now, cancellationToken);
+            await PenaltyAppealSchedule.RefreshAsync(db, user, now, cancellationToken, record);
 
         return record;
     }

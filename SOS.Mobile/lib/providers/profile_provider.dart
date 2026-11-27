@@ -62,12 +62,17 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
-  Future<SosUserProfile> getSosUser(
-    String sosId,
-    String? notificationId,
+  Future<SosUserProfile> getSosUser(String sosId, String? notificationId) =>
+      _getMiniProfile(() => _repository.getSosUser(sosId, notificationId));
+
+  Future<SosUserProfile> getMapCreator(String type, String id) =>
+      _getMiniProfile(() => _repository.getMapCreator(type, id));
+
+  Future<SosUserProfile> _getMiniProfile(
+    Future<SosUserProfile> Function() load,
   ) async {
     final version = _sessionProvider.sessionVersion;
-    final result = await _repository.getSosUser(sosId, notificationId);
+    final result = await load();
     if (_disposed || version != _sessionProvider.sessionVersion) {
       throw const AppFailure(
         FailureKind.unauthorized,

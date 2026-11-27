@@ -35,6 +35,9 @@ export function renderSubjectReports(body, items, open) {
 }
 export function reportTargetUrl(id, target) {
   if (!target.isAvailable || !['checkpoint', 'dangerous_route', 'danger_zone', 'comment', 'sos'].includes(target.type)) return null;
+  if (target.type === 'sos' &&
+      (!Number.isFinite(target.latitude) || Math.abs(target.latitude) > 90 ||
+       !Number.isFinite(target.longitude) || Math.abs(target.longitude) > 180)) return null;
   const url = new URL('../../pages/map/map.html', import.meta.url);
   url.searchParams.set('reportId', id);
   url.hash = new URLSearchParams({ reportId: id }).toString();
@@ -90,6 +93,7 @@ export function openReportDetail(id, onSaved = () => {}, { readOnly = false } = 
       const sections = renderReportDetailContent(content, detail, {
         id, dialog, signal, live: () => current === generation && dialog.isConnected,
         onCleanup: run => cleanups.push(run),
+        sosMapUrl: target => target.type === "sos" ? reportTargetUrl(id, target) : null,
       });
       let aiNote;
       if (detail.aiAnalysis) {
@@ -113,7 +117,6 @@ export function openReportDetail(id, onSaved = () => {}, { readOnly = false } = 
       if (detail.penalty) {
         const p = detail.penalty;
         const suspension = p.appealStatus === "accepted" ? " Penalty reversed after appeal."
-          : p.appealStatus === "pending" && p.suspendedFrom ? " Account suspension is on hold pending appeal."
           : p.suspendedFrom ? ` Account suspension starts ${date(p.suspendedFrom)}${p.permanentSuspension ? " (permanent)" : ` and ends ${date(p.suspendedUntil)}`}.`
           : p.permanentSuspension ? " Account permanently suspended." : p.suspensionMinutes ? ` Account suspended until ${date(p.suspendedUntil)}.` : "";
         const text = p.skippedReason || (p.alreadyApplied ? 'This incident was already penalized. No additional points were deducted.'

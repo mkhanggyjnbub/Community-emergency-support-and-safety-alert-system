@@ -37,6 +37,7 @@ import '../../components/main_bottom_navigation.dart';
 import '../../components/main_tabs.dart';
 import '../../components/notification_bell.dart';
 import '../../components/safety_verification_dialog.dart';
+import '../../components/sos_user_profile_popup.dart';
 import 'checkpoint_form_sheet.dart';
 import 'dangerous_route_form_sheet.dart';
 
@@ -1877,13 +1878,16 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _openSosRequestDetails(ActiveSosMapItem request) {
-    if (!mounted) return;
+    final provider = _provider;
+    if (!mounted || provider == null) return;
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => SosRequestDetailsSheet(request: request),
+      builder: (_) => SosRequestDetailsSheet(
+        details: provider.getSosMapDetails(request.id),
+      ),
     );
   }
 
@@ -3135,6 +3139,10 @@ class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
   }
 }
 
+const _pendingMapReferenceNotice = Text(
+  'This item is awaiting moderation. For reference only. Reporting is available after approval.',
+);
+
 class _DangerousRouteDetailsSheet extends StatelessWidget {
   const _DangerousRouteDetailsSheet({
     required this.route,
@@ -3262,6 +3270,19 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
                 ],
               ),
             ],
+            if (route.createdBy?.trim().isNotEmpty == true)
+              _DetailRow(
+                icon: Icons.person_outline,
+                title: 'Created by',
+                value: route.createdBy!,
+                onTap: () => SosUserProfilePopup.showMapCreator(
+                  context,
+                  targetType: 'dangerous_route',
+                  targetId: route.id,
+                ),
+              ),
+            if (route.status.toLowerCase() == 'pending')
+              _pendingMapReferenceNotice,
             if (route.status.toLowerCase() == 'approved')
               ReportEntryButton(
                 target: ReportTarget(
@@ -3356,6 +3377,19 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
                       : 'Active until ${_formatMapExpiry(zone.expiresAt!)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (zone.createdBy?.trim().isNotEmpty == true)
+                  _DetailRow(
+                    icon: Icons.person_outline,
+                    title: 'Created by',
+                    value: zone.createdBy!,
+                    onTap: () => SosUserProfilePopup.showMapCreator(
+                      context,
+                      targetType: 'danger_zone',
+                      targetId: zone.id,
+                    ),
+                  ),
+                if (zone.status.toLowerCase() == 'pending')
+                  _pendingMapReferenceNotice,
                 if (zone.status.toLowerCase() == 'approved')
                   ReportEntryButton(
                     target: ReportTarget(
@@ -3524,6 +3558,11 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   icon: Icons.person_outline,
                   title: 'Created by',
                   value: checkpoint.createdBy!,
+                  onTap: () => SosUserProfilePopup.showMapCreator(
+                    context,
+                    targetType: 'checkpoint',
+                    targetId: checkpoint.id,
+                  ),
                 ),
               _DetailRow(
                 icon: Icons.schedule_outlined,
@@ -3589,6 +3628,8 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ],
                 ),
               ],
+              if (checkpoint.status.toLowerCase() == 'pending')
+                _pendingMapReferenceNotice,
               if (checkpoint.status.toLowerCase() == 'approved')
                 ReportEntryButton(
                   target: ReportTarget(
@@ -3677,11 +3718,13 @@ class _DetailRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.value,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -3702,7 +3745,18 @@ class _DetailRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 1),
-              Text(value, style: Theme.of(context).textTheme.bodyMedium),
+              if (onTap == null)
+                Text(value, style: Theme.of(context).textTheme.bodyMedium)
+              else
+                InkWell(
+                  onTap: onTap,
+                  child: Text(
+                    value,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

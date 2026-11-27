@@ -33,23 +33,47 @@ public partial class ViolationRecord
 
     public DateTime? ResolvedAt { get; set; }
 
-    public DateTime? SupporterSuspensionUntil { get; set; }
+    public const string AppealAnchorPrefix = "appealable:";
+    public const string SupporterAppealAnchorPrefix = "appealable:supporter:";
+    public const int SupporterSuspensionDays = 7;
 
-    public DateTime? AppealDeadline { get; set; }
+    public CredibilityHistory? AppealAnchor => CredibilityHistories.FirstOrDefault(
+        row => row.IdempotencyKey?.StartsWith(AppealAnchorPrefix, StringComparison.Ordinal) == true);
 
-    public DateTime? AccountSuspensionFrom { get; set; }
+    public PointRestoreRequest? Appeal => AppealAnchor?.PointRestoreRequests.SingleOrDefault();
 
-    public string? AppealReason { get; set; }
+    public const int AppealWindowDays = 7;
+    public DateTime? AppealDeadline => AppealAnchor is null ? null : (ResolvedAt ?? CreatedAt).AddDays(AppealWindowDays);
+    public DateTime? SupporterSuspensionUntil => AppealAnchor is { } anchor &&
+        anchor.IdempotencyKey.StartsWith(SupporterAppealAnchorPrefix, StringComparison.Ordinal)
+        ? anchor.CreatedAt.AddDays(SupporterSuspensionDays) : null;
 
-    public DateTime? AppealSubmittedAt { get; set; }
+    public DateTime? AccountSuspensionFrom
+    {
+        get
+        {
+            if ((!AppliedPermanentSuspension && AppliedSuspensionMinutes <= 0) || AppealDecision == "accepted")
+                return null;
+            if (AppealSubmittedAt is not { } submittedAt)
+                return AppealDeadline;
 
-    public string? AppealDecision { get; set; }
+            var scheduledStart = submittedAt.AddDays(AppealWindowDays);
+            return AppealDecision == "rejected" && AppealReviewedAt is { } reviewedAt && reviewedAt < scheduledStart
+                ? reviewedAt
+                : scheduledStart;
+        }
+    }
 
-    public string? AppealReviewNote { get; set; }
-
-    public DateTime? AppealReviewedAt { get; set; }
-
-    public Guid? AppealReviewedByStaffId { get; set; }
+    public string? AppealReason => Appeal?.RequestContent;
+    public DateTime? AppealSubmittedAt => Appeal?.CreatedAt;
+    public string? AppealDecision => Appeal?.Status switch
+    {
+        "approved" => "accepted",
+        "rejected" => "rejected",
+        _ => null
+    };
+    public string? AppealReviewNote => Appeal?.ReviewNote;
+    public DateTime? AppealReviewedAt => Appeal?.ReviewedAt;
 
     public virtual ViolationBehavior Behavior { get; set; } = null!;
 

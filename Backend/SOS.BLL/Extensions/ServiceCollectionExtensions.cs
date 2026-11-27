@@ -113,6 +113,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRequestValidator<SOS.BLL.DTOs.Profile.UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddScoped<IProfileService, ProfileService>();
         services.AddScoped<ISosProfileService, SosProfileService>();
+        services.AddScoped<IMapCreatorProfileService, MapCreatorProfileService>();
 
         return services;
     }

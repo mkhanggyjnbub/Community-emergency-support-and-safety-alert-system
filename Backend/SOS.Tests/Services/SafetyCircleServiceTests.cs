@@ -356,6 +356,8 @@ public sealed class SafetyCircleServiceTests
             repository.OwnerId, repository.Member.CircleMemberId, approve);
 
         Assert.AreEqual(expectedStatus, repository.Member.Status);
+        Assert.IsFalse(repository.Member.LocationSharingConsent);
+        Assert.AreEqual(approve, repository.Member.JoinedAt.HasValue);
         Assert.AreEqual(approve ? 0 : 1, notifications.ResultQueued);
         Assert.AreEqual(approve ? 1 : 0, notifications.JoinedQueued);
         if (approve)

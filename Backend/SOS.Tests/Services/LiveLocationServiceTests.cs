@@ -298,6 +298,7 @@ public sealed class LiveLocationServiceTests
         Assert.IsTrue(result.Active);
         Assert.AreEqual(Now, result.StartedAt);
         Assert.AreEqual(Now.AddMinutes(15), result.ExpiresAt);
+        Assert.AreEqual(Now, result.LastCapturedAt);
     }
 
     [TestMethod]
@@ -310,6 +311,7 @@ public sealed class LiveLocationServiceTests
         Assert.IsFalse(result.Active);
         Assert.IsNull(result.StartedAt);
         Assert.IsNull(result.ExpiresAt);
+        Assert.IsNull(result.LastCapturedAt);
     }
 
     [TestMethod]
@@ -351,6 +353,7 @@ public sealed class LiveLocationServiceTests
 
         Assert.IsTrue(result.LocationSharingConsent);
         Assert.IsTrue(context.Repository.Member!.LocationSharingConsent);
+        Assert.AreEqual(Now.UtcDateTime, context.Repository.Member.UpdatedAt);
         Assert.AreEqual(1, context.Repository.SaveCount);
         Assert.AreEqual("LocationSharingStarted", context.Publisher.LastEventName);
     }
@@ -392,10 +395,12 @@ public sealed class LiveLocationServiceTests
 
         Assert.IsFalse(result.LocationSharingConsent);
         Assert.IsFalse(context.Repository.Member!.LocationSharingConsent);
+        Assert.AreEqual(Now.UtcDateTime, context.Repository.Member.UpdatedAt);
         Assert.AreEqual(1, context.Repository.SaveCount);
         Assert.AreEqual(1, context.Publisher.StoppedPublishCount);
-        CollectionAssert.Contains(
-            context.Publisher.LastStoppedRecipients.ToArray(), context.UserId);
+        CollectionAssert.AreEquivalent(
+            new[] { context.UserId, context.Circle.OwnerUserId },
+            context.Publisher.LastStoppedRecipients.ToArray());
         Assert.IsNotNull(context.Store.Get(context.UserId, Now));
     }
 

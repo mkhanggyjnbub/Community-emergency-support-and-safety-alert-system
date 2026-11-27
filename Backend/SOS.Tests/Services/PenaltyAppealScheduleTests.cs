@@ -17,10 +17,11 @@ public sealed class PenaltyAppealScheduleTests
     {
         var record = new ViolationRecord
         {
-            AccountSuspensionFrom = IssuedAt.AddDays(7), AppliedSuspensionMinutes = 7 * 24 * 60
+            CreatedAt = IssuedAt, AppliedSuspensionMinutes = 7 * 24 * 60
         };
         var reviewedAt = IssuedAt.AddDays(days).AddHours(hours).AddMinutes(minutes);
-        PenaltyAppealSchedule.RebaseAtRejection(record, reviewedAt);
+        var appeal = EnableAppeal(record);
+        appeal.PointRestoreRequests.Add(new PointRestoreRequest { CreatedAt = IssuedAt, Status = "rejected", ReviewedAt = reviewedAt });
 
         var window = PenaltyAppealSchedule.ToWindow(record);
         Assert.AreEqual(reviewedAt, window!.From);
@@ -31,26 +32,55 @@ public sealed class PenaltyAppealScheduleTests
     }
 
     [TestMethod]
-    public void PendingAndAcceptedAppealsDoNotProduceAccountWindows()
+    public void PendingAppealSchedulesPermanentSuspensionAndAcceptanceClearsIt()
     {
         var record = new ViolationRecord
         {
-            AccountSuspensionFrom = IssuedAt.AddDays(7), AppliedPermanentSuspension = true
+            CreatedAt = IssuedAt, AppliedPermanentSuspension = true
         };
+        var anchor = EnableAppeal(record);
         Assert.IsNull(PenaltyAppealSchedule.ToWindow(record)!.Until);
-        record.AppealSubmittedAt = IssuedAt;
+        var appeal = new PointRestoreRequest { CreatedAt = IssuedAt, Status = "pending" };
+        anchor.PointRestoreRequests.Add(appeal);
+        var window = PenaltyAppealSchedule.ToWindow(record)!;
+        Assert.AreEqual(IssuedAt.AddDays(7), window.From);
+        Assert.IsNull(window.Until);
+        appeal.Status = "approved";
         Assert.IsNull(PenaltyAppealSchedule.ToWindow(record));
-        record.AppealDecision = "accepted";
-        Assert.IsNull(PenaltyAppealSchedule.ToWindow(record));
+    }
+
+    [TestMethod]
+    public void PendingAppealStartsSevenDaysAfterSubmissionAndLateRejectionDoesNotRestartIt()
+    {
+        var record = new ViolationRecord { CreatedAt = IssuedAt, AppliedSuspensionMinutes = 1440 };
+        var submittedAt = IssuedAt.AddDays(5);
+        var appeal = new PointRestoreRequest { CreatedAt = submittedAt, Status = "pending" };
+        EnableAppeal(record).PointRestoreRequests.Add(appeal);
+
+        var window = PenaltyAppealSchedule.ToWindow(record)!;
+        Assert.AreEqual(IssuedAt.AddDays(12), window.From);
+        Assert.AreEqual(window.From.AddDays(1), window.Until);
+        Assert.IsFalse(window.IsEffective(window.From.AddTicks(-1)));
+        Assert.IsTrue(window.IsEffective(window.From));
+        Assert.IsFalse(window.IsEffective(window.Until!.Value));
+
+        appeal.Status = "rejected";
+        appeal.ReviewedAt = window.From.AddHours(3);
+        Assert.AreEqual(window, PenaltyAppealSchedule.ToWindow(record));
+
+        appeal.ReviewedAt = window.Until.Value.AddDays(2);
+        Assert.AreEqual(window, PenaltyAppealSchedule.ToWindow(record));
     }
 
     [TestMethod]
     public void SeparateWindowsKeepGapOpenAndInvalidateOlderSessions()
     {
-        var windows = PenaltyAppealSchedule.Windows([
-            new ViolationRecord { AccountSuspensionFrom = IssuedAt, AppliedSuspensionMinutes = 1440 },
-            new ViolationRecord { AccountSuspensionFrom = IssuedAt.AddDays(3), AppliedSuspensionMinutes = 1440 }
-        ]);
+        ViolationRecord[] decisions = [
+            new ViolationRecord { CreatedAt = IssuedAt.AddDays(-7), AppliedSuspensionMinutes = 1440 },
+            new ViolationRecord { CreatedAt = IssuedAt.AddDays(-4), AppliedSuspensionMinutes = 1440 }
+        ];
+        foreach (var record in decisions) EnableAppeal(record);
+        var windows = PenaltyAppealSchedule.Windows(decisions);
         Assert.HasCount(2, windows);
         var user = new AppUser { Status = "active", SuspendedFrom = windows[0].From, SuspendedUntil = windows[0].Until };
         Assert.IsFalse(AccountSuspensionState.IsActive(user, IssuedAt));
@@ -71,5 +101,11 @@ public sealed class PenaltyAppealScheduleTests
         user.Status = "pending";
         user.SuspensionIsPermanent = false;
         Assert.IsFalse(AccountSuspensionState.IsActive(user, IssuedAt));
+    }
+    private static CredibilityHistory EnableAppeal(ViolationRecord record)
+    {
+        var anchor = new CredibilityHistory { IdempotencyKey = ViolationRecord.AppealAnchorPrefix + "fixture" };
+        record.CredibilityHistories.Add(anchor);
+        return anchor;
     }
 }

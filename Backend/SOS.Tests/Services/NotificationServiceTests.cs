@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
@@ -221,14 +222,42 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task DeleteCreatedNotificationAsync_ForStaff_SoftDeletesOwnedNotification()
+    [DataRow(NotificationConstants.SentStatus)]
+    [DataRow(NotificationConstants.FailedStatus)]
+    [DataRow(NotificationConstants.ScheduledStatus)]
+    public async Task DeleteCreatedNotificationAsync_ForStaff_HidesOwnedNotification(string status)
+    {
+        var notification = MakeNotification();
+        notification.LifecycleStatus = status;
+        var service = CreateServiceForManagedDeletion(notification);
+
+        await service.DeleteCreatedNotificationAsync(notification.NotificationId, notification.CreatedByStaffId!.Value);
+
+        Assert.IsTrue(notification.IsHiddenByCreator);
+        Assert.AreEqual(status, notification.LifecycleStatus);
+    }
+
+    [TestMethod]
+    public async Task DeleteCreatedNotificationAsync_WhenDeliveryStarted_ReportsConflict()
+    {
+        var notification = MakeNotification();
+        notification.LifecycleStatus = NotificationConstants.ProcessingStatus;
+        var service = CreateServiceForManagedDeletion(notification);
+
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.DeleteCreatedNotificationAsync(
+            notification.NotificationId, notification.CreatedByStaffId!.Value));
+
+        Assert.IsFalse(notification.IsHiddenByCreator);
+    }
+
+    private static NotificationService CreateServiceForManagedDeletion(Notification notification)
     {
         var staffId = Guid.NewGuid();
-        var notification = MakeNotification();
         notification.CreatedByStaffId = staffId;
+        notification.NotificationType = NotificationConstants.NormalType;
         var repository = new NotificationRepositoryStub();
         repository.AddedEntities.Add(notification);
-        var service = new NotificationService(
+        return new NotificationService(
             repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
             new StaffRepositoryStub
             {
@@ -244,11 +273,6 @@ public sealed class NotificationServiceTests
                 ]
             },
             new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
-
-        await service.DeleteCreatedNotificationAsync(notification.NotificationId, staffId);
-
-        Assert.IsTrue(notification.IsHiddenByCreator);
-        Assert.AreEqual(1, repository.SaveCount);
     }
 
     [TestMethod]
@@ -1523,11 +1547,20 @@ public sealed class NotificationServiceTests
             Guid notificationId, Guid staffId, bool tracking,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(AddedEntities.FirstOrDefault(notification =>
-                notification.NotificationId == notificationId && notification.CreatedByStaffId == staffId));
+                notification.NotificationId == notificationId && notification.CreatedByStaffId == staffId &&
+                !notification.IsHiddenByCreator));
 
-        public Task<int> CancelScheduledNotificationAsync(
+        public async Task<int> DeleteCreatedNotificationAsync(
             Guid notificationId, Guid staffId,
-            CancellationToken cancellationToken = default) => Task.FromResult(0);
+            CancellationToken cancellationToken = default)
+        {
+            var notification = await GetCreatedNotificationAsync(notificationId, staffId, false, cancellationToken);
+            if (notification is null || notification.LifecycleStatus == NotificationConstants.ProcessingStatus)
+                return 0;
+
+            notification.IsHiddenByCreator = true;
+            return 1;
+        }
 
         public void DeleteRecipient(NotificationRecipient recipient) => DeletedRecipient = recipient;
 

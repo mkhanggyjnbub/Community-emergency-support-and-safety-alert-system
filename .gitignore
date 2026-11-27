@@ -92,6 +92,7 @@ Web_Architecture_Structure_Description_Vietnamese.docx
 AGENTS.md.txt
 
 SOS.Mobile/README.md
+/SOS.Mobile/docs/IOT_BLUETOOTH.md
 
 # Local sequence diagrams
 /Documents/*-sequence.mmd
@@ -99,6 +100,9 @@ SOS.Mobile/README.md
 # Local project documents
 !/Documents/
 /Documents/*
+!/Documents/ScreenFlows/
+/Documents/ScreenFlows/*
+!/Documents/ScreenFlows/*.drawio.xml
 !/Documents/gemini-comment-moderation.md
 !/Documents/sos-shortcut-0[1-4]-*.mmd
 !/Documents/sos-evidence-list.mmd

@@ -1,0 +1,27 @@
+GOI FIRMWARE ESP32-S3 SOS
+
+Mang nguyen thu muc sketch_aug23a nay sang may khac, gom:
+  sketch_aug23a.ino
+  fall_detection.h
+  libraries/khangkieuhoang-project-1_inferencing/  (Edge Impulse 1.0.2)
+
+THIET LAP ARDUINO IDE TREN MAY MOI
+1. Cai ho tro board ESP32, chon ESP32S3 Dev Module va dung cong COM.
+2. Cai thu vien NimBLE-Arduino tu Library Manager (API 2.x nhu firmware hien tai).
+3. Mo File > Preferences, xem duong dan Sketchbook location.
+4. Chep NGUYEN thu muc khangkieuhoang-project-1_inferencing trong libraries
+   cua goi nay vao thu muc libraries cua Sketchbook tren may moi.
+   Vi du:
+     Documents/Arduino/libraries/khangkieuhoang-project-1_inferencing/
+   Ben trong phai co library.properties va thu muc src.
+5. Mo sketch_aug23a.ino, Verify roi Upload.
+
+LUU Y
+- Thu muc libraries trong goi la ban mang theo. Arduino IDE khong tu dong coi
+  no la thu vien da cai chi vi no nam canh file .ino; can lam buoc 3-4.
+- Khong doi ten folder sketch_aug23a neu van giu ten sketch_aug23a.ino.
+- Neu dung Arduino CLI, co the chi dinh --libraries toi thu muc libraries cua
+  goi nay thay vi chep thu vien vao Sketchbook.
+- File .ino giu nguyen cach include mo hinh nhu ban da bien dich thanh cong.
+- Cac file *_before_restore.txt va before_hardware_battery.txt chi la ban sao
+  luu cac phien ban cu, khong phai file can nap len ESP32.

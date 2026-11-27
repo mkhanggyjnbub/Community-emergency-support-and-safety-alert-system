@@ -143,7 +143,7 @@ function requestRow(item, onAccept, onAdditionalRequest, onViewDetail, actionSta
     const additional = element(
       "button",
       "rescue-additional",
-      actionState?.additionalBusy ? "Sending request..." : "Request reinforcement",
+      actionState?.additionalBusy ? "Sending request..." : "Additional Rescue Requests",
     );
     additional.type = "button";
     additional.disabled = actionState?.additionalBusy === true;
@@ -164,7 +164,7 @@ function createAdditionalRequestDialog() {
   const dialog = element("dialog", "rescue-additional-dialog");
   dialog.setAttribute("aria-labelledby", "rescueAdditionalTitle");
   const form = element("form", "rescue-additional-dialog__form");
-  const title = element("h2", "", "Request reinforcement");
+  const title = element("h2", "", "Additional Rescue Requests");
   title.id = "rescueAdditionalTitle";
   const context = element("p", "rescue-additional-dialog__context");
   const reasonLabel = element("label", "rescue-additional-dialog__label", "Why is reinforcement needed?");

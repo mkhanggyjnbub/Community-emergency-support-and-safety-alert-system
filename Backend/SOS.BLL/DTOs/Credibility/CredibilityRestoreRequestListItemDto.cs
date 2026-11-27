@@ -16,4 +16,7 @@ public sealed record CredibilityRestoreRequestListItemDto(
     string? ReviewNote,
     DateTime CreatedAt,
     DateTime? ReviewedAt,
-    Guid? SourceReportId = null);
+    Guid? SourceReportId = null,
+    Guid? PenaltyAppealId = null,
+    bool HasAccountSuspension = false,
+    int DeductedSupportPoints = 0);

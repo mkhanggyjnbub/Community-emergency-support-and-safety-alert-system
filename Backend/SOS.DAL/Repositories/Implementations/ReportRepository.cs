@@ -29,11 +29,34 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
 
     internal static IQueryable<Report> ForStaffRole(IQueryable<Report> reports, string? role) => role switch
     {
-        "Administrator" => reports.Where(r => r.CommentId != null || r.ReportedAppUserId != null || r.ReportedStaffId != null),
+        "Administrator" => reports.Where(r => r.CommentId != null),
         "MapModerator" => reports.Where(r => r.CommentId == null && r.SosRequestId == null && (r.CheckpointId != null || r.RouteId != null || r.ZoneId != null)),
-        "Dispatcher" => reports.Where(r => r.SosRequestId != null && r.CommentId == null),
+        "Dispatcher" => reports.Where(r => (r.SosRequestId != null || r.ReportedAppUserId != null) && r.CommentId == null),
         _ => reports
     };
+    public async Task<Guid?> GetSupporterReportSosIdAsync(Report report, CancellationToken cancellationToken)
+    {
+        var metadata = await _dbContext.SystemActivityLogs.AsNoTracking()
+            .Where(log => log.EntityType == "report" && log.ActionCode == "REPORT_CREATED" &&
+                log.Result == "success" && log.EntityId == report.ReportId)
+            .OrderByDescending(log => log.CreatedAt)
+            .Select(log => log.Metadata)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (metadata is null) return null;
+
+        using var document = JsonDocument.Parse(metadata);
+        if (document.RootElement.ValueKind != JsonValueKind.Object ||
+            ReadGuid(document.RootElement, "rescueRequestId") is not Guid rescueId)
+            return null;
+
+        return await _dbContext.RescueRequests.AsNoTracking()
+            .Where(rescue => rescue.RescueRequestId == rescueId &&
+                rescue.SupporterUserId == report.ReportedAppUserId &&
+                rescue.SosRequest.RequesterUserId == report.ReporterUserId)
+            .Select(rescue => (Guid?)rescue.SosRequestId)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
     public Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken) =>
         VisibleReports().AsNoTracking()
             .Include(r => r.ReporterUser).Include(r => r.ReviewedByStaff)

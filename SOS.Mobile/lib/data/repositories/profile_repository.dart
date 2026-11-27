@@ -16,6 +16,7 @@ abstract final class ProfileCachePolicy {
 abstract interface class ProfileRepository {
   Future<List<ProvinceAddressOption>> getAddressOptions();
   Future<SosUserProfile> getSosUser(String sosId, String? notificationId);
+  Future<SosUserProfile> getMapCreator(String type, String id);
   Future<UserModel> getProfile();
   Future<UserModel> updateProfile(
     Map<String, String> data, {
@@ -77,13 +78,17 @@ class RemoteProfileRepository implements ProfileRepository {
   }
 
   @override
-  Future<SosUserProfile> getSosUser(
-    String sosId,
-    String? notificationId,
+  Future<SosUserProfile> getSosUser(String sosId, String? notificationId) =>
+      _getMiniProfile(() => _api.getSosUser(sosId, notificationId));
+
+  @override
+  Future<SosUserProfile> getMapCreator(String type, String id) =>
+      _getMiniProfile(() => _api.getMapCreator(type, id));
+
+  Future<SosUserProfile> _getMiniProfile(
+    Future<Object?> Function() load,
   ) async {
-    final response = await _request(
-      () => _api.getSosUser(sosId, notificationId),
-    );
+    final response = await _request(load);
     if (response is! Map<String, dynamic> ||
         response['success'] != true ||
         response['data'] is! Map<String, dynamic>) {

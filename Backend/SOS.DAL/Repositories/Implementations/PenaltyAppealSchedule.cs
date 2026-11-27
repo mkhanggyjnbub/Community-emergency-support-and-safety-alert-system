@@ -6,25 +6,19 @@ namespace SOS.DAL.Repositories.Implementations;
 
 internal static class PenaltyAppealSchedule
 {
-    internal static void RebaseAtRejection(ViolationRecord item, DateTime reviewedAt)
-    {
-        if (item.AccountSuspensionFrom.HasValue) item.AccountSuspensionFrom = reviewedAt;
-    }
-
     internal static AccountSuspensionWindow? ToWindow(ViolationRecord item) =>
-        item.AccountSuspensionFrom is { } start && (item.AppealSubmittedAt is null || item.AppealDecision == "rejected")
+        item.AccountSuspensionFrom is { } start
             ? new(start, item.AppliedPermanentSuspension ? null : start.AddMinutes(item.AppliedSuspensionMinutes))
             : null;
 
-    internal static async Task RefreshAsync(SosDbContext db, AppUser user, DateTime now, CancellationToken ct)
+    internal static async Task RefreshAsync(SosDbContext db, AppUser user, DateTime now, CancellationToken ct, ViolationRecord? changed = null)
     {
-        var decisions = await db.ViolationRecords.AsNoTracking()
-            .Where(item => item.UserId == user.AppUserId && item.AccountSuspensionFrom != null)
+        var decisions = await PenaltyAppealRepository.WithAppeals(db.ViolationRecords.AsNoTracking())
+            .Where(item => item.UserId == user.AppUserId && item.CredibilityHistories.Any(row => row.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix)) &&
+                (item.AppliedPermanentSuspension || item.AppliedSuspensionMinutes > 0))
             .ToDictionaryAsync(item => item.ViolationRecordId, ct);
         var previous = Windows(decisions.Values);
-        foreach (var entry in db.ChangeTracker.Entries<ViolationRecord>().Where(entry =>
-            entry.Entity.UserId == user.AppUserId && entry.State is EntityState.Added or EntityState.Modified))
-            decisions[entry.Entity.ViolationRecordId] = entry.Entity;
+        if (changed is not null) decisions[changed.ViolationRecordId] = changed;
 
         var current = AccountSuspensionWindow.Read(user);
         var legacy = current is not null && !previous.Contains(current) ? current : null;

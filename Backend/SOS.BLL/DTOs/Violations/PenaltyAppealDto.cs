@@ -5,7 +5,7 @@ public sealed record PenaltyAppealDto(
     string Severity, int DeductedPoints, int DeductedSupportPoints, int DurationMinutes, string Scope,
     DateTime IssuedAt, DateTime AppealDeadline, bool CanAppeal, string Status,
     DateTime? SuspendedFrom, DateTime? SuspendedUntil, bool Permanent, DateTime? SupporterSuspendedUntil,
-    string? AppealReason, DateTime? SubmittedAt, string? ReviewNote, DateTime? ReviewedAt);
+    string? AppealReason, DateTime? SubmittedAt, string? ReviewNote, DateTime? ReviewedAt, Guid? RestoreRequestId = null);
 
 public sealed record PenaltyAppealPage(IReadOnlyList<PenaltyAppealDto> Items, int TotalItems, int Page, int PageSize);
 public sealed record SubmitPenaltyAppealRequest(string Reason);

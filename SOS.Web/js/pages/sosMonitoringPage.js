@@ -594,7 +594,9 @@ export function mountSosMonitoringPage(root, services = sosService) {
   };
   const filterButtons = [...root.querySelectorAll("[data-sos-filter]")];
   let requests = [];
-  let selectedId = new URLSearchParams(window.location.search).get("id");
+  let linkedId = new URLSearchParams(window.location.search).get("id")
+    || new URLSearchParams(window.location.hash.slice(1)).get("id");
+  let selectedId = linkedId;
   let activeFilter = "waiting";
   let disposed = false;
   let listGeneration = 0;
@@ -839,9 +841,11 @@ export function mountSosMonitoringPage(root, services = sosService) {
   };
 
   function selectRequest(id) {
+    linkedId = null;
     selectedId = id;
     const url = new URL(window.location.href);
     url.searchParams.set("id", id);
+    url.hash = "";
     window.history.replaceState({}, "", url);
     renderList();
     void loadDetail();
@@ -849,6 +853,7 @@ export function mountSosMonitoringPage(root, services = sosService) {
 
   filterButtons.forEach((button) => {
     button.addEventListener("click", () => {
+      linkedId = null;
       activeFilter = button.dataset.sosFilter || "waiting";
       const visible = requests.filter((item) => inFilter(item, activeFilter));
       if (!visible.some((item) => item.sosRequestId === selectedId)) {
@@ -910,9 +915,16 @@ export function mountSosMonitoringPage(root, services = sosService) {
       const result = await services.listMonitoringRequests();
       if (disposed || generation !== listGeneration) return;
       requests = result;
-      const visible = requests.filter((item) => inFilter(item, activeFilter));
-      if (!selectedId || !visible.some((item) => item.sosRequestId === selectedId)) {
-        selectedId = visible[0]?.sosRequestId || null;
+      if (linkedId) {
+        selectedId = linkedId;
+        const linkedRequest = requests.find(item => item.sosRequestId === linkedId);
+        if (linkedRequest) {
+          activeFilter = ["waiting", "progress", "resolved"].find(filter => inFilter(linkedRequest, filter)) ?? activeFilter;
+        }
+      } else {
+        const visible = requests.filter((item) => inFilter(item, activeFilter));
+        if (!visible.some((item) => item.sosRequestId === selectedId))
+          selectedId = visible[0]?.sosRequestId || null;
       }
       renderList();
       if (selectedId) await loadDetail({ quiet });

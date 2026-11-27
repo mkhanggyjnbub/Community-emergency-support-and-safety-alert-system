@@ -6,6 +6,8 @@ function data(response) {
 }
 
 export const penaltyAppealService = {
+  mineDetail: async id => data(await penaltyAppealApi.mineDetail(id)),
+  submitMine: async (id, reason) => data(await penaltyAppealApi.submitMine(id, reason)),
   list: async filters => data(await penaltyAppealApi.list(
     Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '')))),
   detail: async id => data(await penaltyAppealApi.detail(id)),
