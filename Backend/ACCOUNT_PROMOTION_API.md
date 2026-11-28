@@ -19,9 +19,9 @@ The backend grants 80 Support Points and records `account_initialization` in the
 transaction as role promotion or application approval when the account has no
 Supporter performance record. Existing balances are preserved.
 
-Before deploying this implementation, apply
-`Database/migrations/20261125_align_support_point_history_constraints.sql`.
-The Backend is the sole owner of initial Support Point creation; the migration removes
+Before deploying this implementation, apply the consolidated
+`Database/production_migration.sql` to a new database.
+The Backend is the sole owner of initial Support Point creation; the schema excludes
 the legacy database trigger so a role change cannot create a second history entry.
 This API does not run SQL migrations.
 The service serializes promotion using the same owner lock as authentication

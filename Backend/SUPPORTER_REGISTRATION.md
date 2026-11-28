@@ -1,6 +1,6 @@
 # Supporter registration: customer submission
 
-Uses the manually applied Database/migrations/20261105_create_supporter_registration.sql. No automatic migration or database script execution is added.
+The required table and indexes are included in `Database/production_migration.sql`. No automatic database script execution is added.
 
 GET /api/supporter-registrations/me returns isEkycVerified, canApply, role and the latest application (owner only).
 POST /api/supporter-registrations accepts {reason: null | string}, optional trimmed text up to 1000 characters; returns HTTP 201 with a pending application.
