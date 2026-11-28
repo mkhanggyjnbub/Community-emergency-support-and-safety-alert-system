@@ -1,10 +1,10 @@
 # Report API
 
 This module implements report list, detail, creation and status updates using the
-`report` table. Apply the prepared SQL scripts manually; the API does not run migrations.
-Required: `20261102_add_sos_report_target.sql`, then `20261102_add_report_image.sql`.
+`report` table. The API does not run database scripts automatically.
+For a new database, apply the consolidated `Database/production_migration.sql`.
 The backend initializes first-time Supporters at 80 Support Points during promotion.
-Apply `20261125_align_support_point_history.sql` before deploying this implementation.
+The consolidated production schema includes the canonical Support Point history constraints.
 All routes require an active SOS application session; a Google ID token alone
 cannot authorize these requests.
 
@@ -326,7 +326,7 @@ Checkpoint, dangerous_route and danger_zone are archived; comments are hidden. E
 
 SOS is a separate immediate path: an active Supporter with an accepted/en_route/arrived/completed rescue request for that SOS may report it once it is resolved or at least 15 minutes after TriggeredAt. This automatically concludes matching reports and applies the unique behavior penalty without waiting for three reporters. Both service validation and transactional persistence recheck eligibility. Merely being assigned pending, or declining, is insufficient.
 
-`Database/migrations/20261103_report_automation_prerequisites.sql` only makes violation_record.handled_by_staff_id nullable for system decisions. The user ran this script and read-only verification confirmed nullable=YES. No SOS column or penalty index was added. Admin retains manual review permissions.
+`Database/production_migration.sql` makes `violation_record.handled_by_staff_id` nullable for system decisions. No SOS column or penalty index is required for this behavior. Admin retains manual review permissions.
 
 ### Realtime report lists
 

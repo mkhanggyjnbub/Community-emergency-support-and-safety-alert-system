@@ -31,7 +31,6 @@ public sealed class SupportPointSchemaContractTests
         var paths = new[]
         {
             Path.Combine(root, "Database", "production_migration.sql"),
-            Path.Combine(root, "Database", "migrations", "20261125_align_support_point_history_constraints.sql"),
             Path.Combine(root, "Backend", "Database", "20261123_supporter_lifecycle_json.sql")
         };
 
@@ -53,37 +52,31 @@ public sealed class SupportPointSchemaContractTests
     public async Task DatabaseScripts_DoNotCreateTheLegacyInitializationTrigger()
     {
         var root = FindRepositoryRoot();
-        foreach (var path in new[]
-        {
-            Path.Combine(root, "Database", "migrations", "20261125_align_support_point_history_constraints.sql"),
-            Path.Combine(root, "Backend", "Database", "20261123_supporter_lifecycle_json.sql")
-        })
-        {
-            var sql = await File.ReadAllTextAsync(path);
-            StringAssert.Contains(sql, "DROP TRIGGER IF EXISTS trg_initialize_supporter_points", path);
-            Assert.IsFalse(
-                sql.Contains("CREATE TRIGGER trg_initialize_supporter_points", StringComparison.OrdinalIgnoreCase),
-                path);
-        }
+        var productionPath = Path.Combine(root, "Database", "production_migration.sql");
+        var productionSql = await File.ReadAllTextAsync(productionPath);
+        Assert.IsFalse(
+            productionSql.Contains("CREATE TRIGGER trg_initialize_supporter_points", StringComparison.OrdinalIgnoreCase),
+            productionPath);
+
+        var upgradePath = Path.Combine(root, "Backend", "Database", "20261123_supporter_lifecycle_json.sql");
+        var upgradeSql = await File.ReadAllTextAsync(upgradePath);
+        StringAssert.Contains(upgradeSql, "DROP TRIGGER IF EXISTS trg_initialize_supporter_points", upgradePath);
+        Assert.IsFalse(
+            upgradeSql.Contains("CREATE TRIGGER trg_initialize_supporter_points", StringComparison.OrdinalIgnoreCase),
+            upgradePath);
     }
 
     [TestMethod]
     public async Task DatabaseScripts_RestrictTheRescueSourceIndexToRescueRewards()
     {
         var root = FindRepositoryRoot();
-        foreach (var path in new[]
-        {
-            Path.Combine(root, "Database", "production_migration.sql"),
-            Path.Combine(root, "Database", "migrations", "20261125_align_support_point_history_constraints.sql")
-        })
-        {
-            var sql = await File.ReadAllTextAsync(path);
-            var index = DefinitionFrom(
-                sql,
-                "CREATE UNIQUE INDEX ux_support_history_rescue_event");
-            StringAssert.Contains(index, "WHERE event_type = 'rescue_reward'", path);
-            Assert.IsFalse(index.Contains("performance_bonus", StringComparison.OrdinalIgnoreCase), path);
-        }
+        var path = Path.Combine(root, "Database", "production_migration.sql");
+        var sql = await File.ReadAllTextAsync(path);
+        var index = DefinitionFrom(
+            sql,
+            "CREATE UNIQUE INDEX ux_support_history_rescue_event");
+        StringAssert.Contains(index, "WHERE event_type = 'rescue_reward'", path);
+        Assert.IsFalse(index.Contains("performance_bonus", StringComparison.OrdinalIgnoreCase), path);
     }
 
     private static string ConstraintDefinition(string sql, string name)
