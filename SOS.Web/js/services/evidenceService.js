@@ -14,8 +14,35 @@ function requirePin(pin) {
   return pin;
 }
 
+function requireMatchingPins(pin, confirmation) {
+  const validatedPin = requirePin(pin);
+  if (validatedPin !== requirePin(confirmation)) throw new Error("The PIN confirmation does not match.");
+  return validatedPin;
+}
+
 export const evidenceService = {
   getAccess: async (userId) => dataOf(await evidenceApi.getAccess(userId), "loading Evidence access"),
+  createPin: async (userId, pin, confirmation) => dataOf(
+    await evidenceApi.createPin({
+      userId,
+      pin: requireMatchingPins(pin, confirmation),
+      confirmPin: confirmation,
+    }),
+    "creating Evidence PIN",
+  ),
+  changePin: async (userId, currentPin, newPin, confirmation) => {
+    const validatedCurrentPin = requirePin(currentPin);
+    const validatedNewPin = requireMatchingPins(newPin, confirmation);
+    if (validatedCurrentPin === validatedNewPin) {
+      throw new Error("The new PIN must be different from the current PIN.");
+    }
+    return dataOf(await evidenceApi.changePin({
+      userId,
+      currentPin: validatedCurrentPin,
+      newPin: validatedNewPin,
+      confirmNewPin: confirmation,
+    }), "changing Evidence PIN");
+  },
   getAll: async (userId) => {
     const items = dataOf(await evidenceApi.getAll(userId), "loading Evidence");
     if (!Array.isArray(items)) throw new Error("Unexpected Evidence list response.");

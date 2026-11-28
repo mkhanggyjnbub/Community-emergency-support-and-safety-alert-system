@@ -1,4 +1,8 @@
+import { attachBasicProfilePreview, mapCreatorProfileLoader } from './sosUserProfile.js';
+import { openReportForm } from "./reportForm.js?v=20261119.2";
 import { commentService } from "../services/commentService.js";
+import { confirmAction, promptAction, showToast } from "./systemDialog.js";
+import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 
 const PAGE_SIZE = 10;
 
@@ -8,6 +12,39 @@ function element(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+
+function svgIcon(pathData) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(namespace, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  icon.setAttribute("focusable", "false");
+  const path = document.createElementNS(namespace, "path");
+  path.setAttribute("d", pathData);
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("stroke-width", "2");
+  icon.append(path);
+  return icon;
+}
+
+function iconButton(label, pathData, className) {
+  const button = element("button", className);
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.append(svgIcon(pathData));
+  return button;
+}
+
+const ICON_PATHS = {
+  chevron: "m6 9 6 6 6-6",
+  send: "m22 2-7 20-4-9-9-4Zm0 0L11 13",
+  trash: "M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6",
+  flag: "M5 21V4m0 0c5-3 9 3 14 0v10c-5 3-9-3-14 0",
+};
 
 function formatTime(value) {
   const date = new Date(value);
@@ -24,12 +61,15 @@ function requestCommentRealtime(action, targetType, targetId) {
   });
 }
 
-export function createMapComments(targetType, targetId, session) {
+export function createMapComments(targetType, targetId, session, access = {}) {
   const section = element("section", "map-comments");
   const disclosure = element("details", "map-comments__disclosure");
-  const summary = element("summary", "map-comments__summary", "Comments");
+  const summary = element("summary", "map-comments__summary");
+  const summaryLabel = element("span", "map-comments__summary-label", "Comments");
   const count = element("span", "map-comments__count", "");
-  summary.append(count);
+  const chevron = element("span", "map-comments__chevron");
+  chevron.append(svgIcon(ICON_PATHS.chevron));
+  summary.append(summaryLabel, count, chevron);
   disclosure.append(summary);
   section.append(disclosure);
 
@@ -63,55 +103,169 @@ export function createMapComments(targetType, targetId, session) {
   controls.append(sortLabel);
   const status = element("p", "map-comments__status");
   status.setAttribute("role", "status");
-  const newComments = element("button", "map-button map-button--secondary map-comments__new");
-  newComments.type = "button";
-  newComments.hidden = true;
+  const accessHint = element("p", "map-comments__access");
+  const renderAccessHint = (decision) => {
+    const maximum = Number(decision?.maxUsage);
+    const remaining = Number(decision?.remainingUsage);
+    const windowMinutes = Number(decision?.windowMinutes);
+    if (decision?.isAllowed !== true
+        || !Number.isFinite(maximum) || maximum <= 0
+        || !Number.isFinite(remaining) || remaining < 0
+        || !Number.isFinite(windowMinutes) || windowMinutes <= 0) {
+      accessHint.hidden = true;
+      accessHint.textContent = "";
+      return;
+    }
+    const reset = decision.resetAt
+      ? ` Resets ${new Date(decision.resetAt).toLocaleString()}.`
+      : "";
+    accessHint.textContent = `${remaining} of ${maximum} comments remain in the current quota window.${reset}`;
+    accessHint.hidden = false;
+  };
   const list = element("div", "map-comments__list");
   const more = element("button", "map-button map-button--secondary map-comments__more", "View more comments");
   more.type = "button";
   more.hidden = true;
-  disclosure.append(controls, status, newComments, list, more);
+  renderAccessHint(access.accessDecision);
+  disclosure.append(controls, accessHint, status, list, more);
 
   const canCreate = session?.loginType === "USER" && ["Customer", "Supporter"].includes(session?.role);
+  const commentAccess = access.accessDecision;
+  const commentRestricted = commentAccess?.isAllowed === false;
+  const restrictionMessage = commentRestricted
+    ? commentAccess.message || (`Creating comments requires at least ${commentAccess.requiredScore || 20} credibility points.`
+      + (Number.isFinite(Number(access.currentScore)) ? ` Current score: ${Number(access.currentScore)}.` : ""))
+    : "";
   const canUseRealtime = ["Customer", "Supporter", "MapModerator"].includes(session?.role);
+  let composerForm = null;
+  let composerPanel = null;
+  let stopComposerCountdown = () => {};
+  let refreshComposerSubmit = () => {};
   if (canCreate) {
     const form = element("form", "map-comments__form");
+    composerForm = form;
+    const inputShell = element("div", "map-comments__input-shell");
     const input = document.createElement("textarea");
     input.name = "comment";
     input.maxLength = 1000;
-    input.rows = 3;
+    input.rows = 2;
     input.placeholder = "Write a comment";
     input.setAttribute("aria-label", "Comment content");
-    const footer = element("div", "map-comments__form-footer");
-    const remaining = element("small", "", "1000 characters remaining");
-    const submit = element("button", "map-button", "Post comment");
+    input.readOnly = commentRestricted;
+    if (commentRestricted) {
+      input.placeholder = "Comments are locked by your credibility score";
+      input.addEventListener("focus", () => { status.textContent = restrictionMessage; });
+    }
+    const remaining = element("small", "map-comments__counter", "0/1000");
+    const submit = iconButton("Post comment", ICON_PATHS.send, "map-comments__send");
     submit.type = "submit";
     submit.disabled = true;
+    let posting = false;
+    let cooldownUntil = 0;
+    let cooldownTimer = null;
+
+    const updateSubmitState = () => {
+      const seconds = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      const coolingDown = seconds > 0;
+      submit.disabled = commentRestricted || posting || loading || coolingDown || !input.value.trim() || input.value.length > 1000;
+      submit.classList.toggle("map-comments__send--countdown", coolingDown);
+      submit.replaceChildren(coolingDown
+        ? document.createTextNode(`Wait ${seconds}s`)
+        : svgIcon(ICON_PATHS.send));
+      submit.title = coolingDown ? `Please wait ${seconds} seconds` : "Post comment";
+      submit.setAttribute("aria-label", submit.title);
+      if (!coolingDown && cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+    };
+    refreshComposerSubmit = updateSubmitState;
+
+    const startCooldown = (seconds) => {
+      const duration = Math.max(1, Math.ceil(Number(seconds) || 10));
+      cooldownUntil = Math.max(cooldownUntil, Date.now() + duration * 1000);
+      if (!cooldownTimer) cooldownTimer = setInterval(updateSubmitState, 250);
+      updateSubmitState();
+    };
+    stopComposerCountdown = () => {
+      if (cooldownTimer) clearInterval(cooldownTimer);
+      cooldownTimer = null;
+    };
     input.addEventListener("input", () => {
       const length = input.value.length;
-      remaining.textContent = `${1000 - length} characters remaining`;
-      submit.disabled = loading || !input.value.trim() || length > 1000;
+      remaining.textContent = `${length}/1000`;
+      updateSubmitState();
     });
-    footer.append(remaining, submit);
-    form.append(input, footer);
+    inputShell.append(input, remaining, submit);
+    form.append(inputShell);
+    if (commentRestricted) status.textContent = restrictionMessage;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
+      if (submit.disabled || posting) return;
+      posting = true;
+      updateSubmitState();
       status.textContent = "Posting comment...";
       try {
-        await commentService.create(targetType, targetId, input.value);
+        const created = await commentService.create(targetType, targetId, input.value);
+        const updatedAccess = await access.onUsageRecorded?.();
+        if (updatedAccess) renderAccessHint(updatedAccess);
+        startCooldown(created?.cooldownSeconds || 3);
         input.value = "";
         input.dispatchEvent(new Event("input"));
         await syncLoadedPages();
-        status.textContent = "Comment posted.";
+        status.textContent = created?.status === "hidden"
+          ? "Your comment was saved but hidden for violating community guidelines."
+          : "Comment posted.";
       } catch (error) {
-        status.textContent = error.message || "Unable to post the comment.";
+        const credibilityMessage = credibilityAccessErrorMessage(error);
+        if (credibilityMessage) {
+          status.textContent = credibilityMessage;
+        } else if (error.status === 429) {
+          const seconds = error.retryAfter || 1;
+          startCooldown(seconds);
+          status.textContent = `You are posting comments too quickly. Please try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+        } else if (error.status === 409 && error.code === "DUPLICATE_COMMENT") {
+          status.textContent = "You already submitted this comment at this location. Please edit it before trying again.";
+        } else {
+          status.textContent = error.message || "Unable to post the comment.";
+        }
       } finally {
-        submit.disabled = !input.value.trim();
+        posting = false;
+        updateSubmitState();
       }
     });
     disclosure.append(form);
+  }
+
+  function positionComposer() {
+    if (!composerForm || !composerPanel || !composerForm.isConnected) return;
+    const bounds = composerPanel.getBoundingClientRect();
+    const horizontalInset = Math.min(16, Math.max(8, bounds.width * 0.04));
+    composerForm.style.left = `${Math.max(0, bounds.left + horizontalInset)}px`;
+    composerForm.style.width = `${Math.max(0, bounds.width - horizontalInset * 2)}px`;
+  }
+
+  function mountComposer() {
+    if (!composerForm) return;
+    composerPanel = section.closest(".map-detail-panel");
+    if (!composerPanel) return;
+    document.body.append(composerForm);
+    positionComposer();
+    window.addEventListener("resize", positionComposer);
+    requestAnimationFrame(positionComposer);
+  }
+
+  function unmountComposer({ remove = false } = {}) {
+    if (!composerForm) return;
+    window.removeEventListener("resize", positionComposer);
+    composerPanel = null;
+    composerForm.style.removeProperty("left");
+    composerForm.style.removeProperty("width");
+    if (remove || !section.isConnected) {
+      stopComposerCountdown();
+      composerForm.remove();
+    }
+    else disclosure.append(composerForm);
   }
 
   function render() {
@@ -124,7 +278,16 @@ export function createMapComments(targetType, targetId, session) {
     }
     comments.forEach((comment) => {
       const item = element("article", "map-comment");
-      const avatar = element("div", "map-comment__avatar", (comment.author?.fullName || "U").charAt(0).toUpperCase());
+      const isOwnComment = session?.loginType === "USER"
+        && String(comment.author?.userId || "").toLowerCase() === String(session?.userId || "").toLowerCase();
+      if (isOwnComment) item.classList.add("map-comment--mine");
+      const profile = { ...comment.author, role: comment.author?.userType };
+      const loadProfile = mapCreatorProfileLoader("comment", comment.commentId, session);
+      const avatar = element(profile.fullName ? "button" : "div", "map-comment__avatar", (profile.fullName || "U").charAt(0).toUpperCase());
+      if (profile.fullName) {
+        avatar.type = "button";
+        avatar.setAttribute("aria-label", `View profile of ${profile.fullName}`);
+      }
       if (comment.author?.avatarUrl) {
         const image = document.createElement("img");
         image.src = comment.author.avatarUrl;
@@ -134,87 +297,85 @@ export function createMapComments(targetType, targetId, session) {
       }
       const body = element("div", "map-comment__body");
       const header = element("div", "map-comment__header");
-      header.append(
-        element("strong", "", comment.author?.fullName || "Community member"),
-        element("time", "", formatTime(comment.createdAt)),
-      );
+      const author = element("div", "map-comment__author");
+      if (profile.fullName) {
+        const authorButton = element("button", "basic-profile-name", profile.fullName);
+        authorButton.type = "button";
+        author.append(attachBasicProfilePreview(authorButton, profile, loadProfile));
+      } else {
+        author.append(element("strong", "", "Community member"));
+      }
+      const metadata = element("div", "map-comment__metadata");
+      metadata.append(element("time", "", formatTime(comment.createdAt)));
+      const inlineActions = element("div", "map-comment__inline-actions");
       const content = element("p", "map-comment__content", comment.content);
-      body.append(header, content);
       const actions = element("div", "map-comment__actions");
+      const remove = isOwnComment
+        ? iconButton("Delete comment", ICON_PATHS.trash, "map-comment__icon-action map-comment__icon-action--delete")
+        : element("button", "map-comment__action", "Delete");
       if (comment.canDelete) {
-        const remove = element("button", "map-comment__action", "Delete");
         remove.type = "button";
         remove.addEventListener("click", async () => {
           const moderator = session?.role === "MapModerator";
           let reason = null;
           if (moderator) {
-            reason = window.prompt("Reason for removing this comment:")?.trim();
+            reason = await promptAction({
+              title: "Remove this community comment?",
+              message: "Explain why this comment should no longer appear on the map.",
+              label: "Removal reason",
+              placeholder: "For example: personal information, harassment, or unrelated content",
+              confirmLabel: "Remove comment",
+              tone: "danger",
+            });
             if (!reason) return;
-          } else if (!window.confirm("Delete your comment?")) return;
+          } else if (!await confirmAction({
+            title: "Delete your comment?",
+            message: "This comment will be removed from the community map discussion.",
+            detail: "This action cannot be undone.",
+            confirmLabel: "Delete comment",
+          })) return;
           remove.disabled = true;
           try {
             await commentService.remove(comment.commentId, reason);
             applyDeletedComment(comment.commentId);
             status.textContent = "Comment deleted.";
+            showToast({
+              title: moderator ? "Comment removed" : "Comment deleted",
+              message: moderator
+                ? "The comment is no longer visible in the map discussion."
+                : "Your comment has been removed from the map discussion.",
+            });
           } catch (error) {
             status.textContent = error.message || "Unable to delete the comment.";
             remove.disabled = false;
           }
         });
-        actions.append(remove);
+        if (isOwnComment) inlineActions.append(remove);
+        else actions.append(remove);
       }
       if (comment.canReport && canCreate) {
-        const report = element("button", "map-comment__action", "Report");
-        report.type = "button";
-        report.addEventListener("click", async () => {
-          const reason = window.prompt("Why are you reporting this comment?")?.trim();
-          if (!reason) return;
-          report.disabled = true;
-          try {
-            await commentService.report(comment.commentId, reason);
-            status.textContent = "Report submitted for moderator review.";
-          } catch (error) {
-            status.textContent = error.message || "Unable to report the comment.";
-            report.disabled = false;
-          }
-        });
-        actions.append(report);
+        const report = iconButton("Report comment", ICON_PATHS.flag, "map-comment__icon-action");
+        report.addEventListener("click", () => openReportForm({ targetType: "comment", targetId: comment.commentId, name: "Comment" }, report));
+        inlineActions.append(report);
       }
-      if (session?.role === "MapModerator" && Number(comment.pendingReportCount) > 0) {
+      if (inlineActions.hasChildNodes()) metadata.append(inlineActions);
+      author.append(metadata);
+      header.append(author);
+      body.append(header, content);
+      if (['Administrator', 'Dispatcher', 'MapModerator'].includes(session?.role) && Number(comment.pendingReportCount) > 0) {
         const review = element(
           "button",
           "map-comment__action",
           `Review reports (${comment.pendingReportCount})`,
         );
         review.type = "button";
-        review.addEventListener("click", async () => {
-          review.disabled = true;
-          try {
-            const response = await commentService.listPendingReports(comment.commentId);
-            const reports = Array.isArray(response?.items) ? response.items : [];
-            for (const pending of reports) {
-              const decision = window.prompt(
-                `Report by ${pending.reporterName || "community member"}:\n${pending.reason}\n\nEnter valid or invalid:`,
-              )?.trim().toLowerCase();
-              if (!decision) continue;
-              if (!["valid", "invalid"].includes(decision)) {
-                status.textContent = "A report decision must be valid or invalid.";
-                continue;
-              }
-              const note = window.prompt("Optional moderator review note:")?.trim() || null;
-              await commentService.reviewReport(pending.reportId, decision, note);
-            }
-            await load(1, false);
-            status.textContent = "Report review updated. Delete the comment separately if it violates policy.";
-          } catch (error) {
-            status.textContent = error.message || "Unable to review comment reports.";
-            review.disabled = false;
-          }
+        review.addEventListener("click", () => {
+          window.open(new URL('../../pages/report/report-management.html', import.meta.url).href, '_blank', 'noopener');
         });
         actions.append(review);
       }
       if (actions.hasChildNodes()) body.append(actions);
-      item.append(avatar, body);
+      item.append(attachBasicProfilePreview(avatar, profile, loadProfile), body);
       list.append(item);
     });
     more.hidden = page >= totalPages;
@@ -223,6 +384,8 @@ export function createMapComments(targetType, targetId, session) {
   async function load(requestedPage, append) {
     if (loading) return;
     loading = true;
+    const pendingRealtimeAtStart = newCommentCount;
+    let requestSucceeded = false;
     const requestGeneration = ++generation;
     status.textContent = requestedPage === 1 ? "Loading comments..." : "Loading more comments...";
     more.disabled = true;
@@ -238,8 +401,11 @@ export function createMapComments(targetType, targetId, session) {
       page = response?.page || requestedPage;
       totalPages = response?.totalPages || 0;
       totalCount = Number(response?.totalCount ?? comments.length);
-      if (!append) newCommentCount = 0;
+      if (!append) {
+        newCommentCount = Math.max(0, newCommentCount - pendingRealtimeAtStart);
+      }
       loaded = true;
+      requestSucceeded = true;
       status.textContent = "";
       render();
     } catch (error) {
@@ -254,16 +420,14 @@ export function createMapComments(targetType, targetId, session) {
       if (requestGeneration === generation) {
         loading = false;
         more.disabled = false;
+        refreshComposerSubmit();
+        if (requestSucceeded && newCommentCount > 0) void syncLoadedPages();
       }
     }
   }
 
   function updateRealtimeSummary() {
     count.textContent = loaded ? ` (${totalCount})` : "";
-    newComments.hidden = newCommentCount < 1;
-    newComments.textContent = newCommentCount === 1
-      ? "1 new comment – click to view"
-      : `${newCommentCount} new comments – click to view`;
   }
 
   function deduplicateComments(values) {
@@ -303,8 +467,9 @@ export function createMapComments(targetType, targetId, session) {
         || comments.some((comment) => comment.commentId === change.commentId)) return;
     totalCount += 1;
     totalPages = Math.ceil(totalCount / PAGE_SIZE);
-    if (sort === "newest") newCommentCount += 1;
+    newCommentCount += 1;
     updateRealtimeSummary();
+    void syncLoadedPages();
   }
 
   function handleCommentDeleted(event) {
@@ -333,9 +498,18 @@ export function createMapComments(targetType, targetId, session) {
     document.addEventListener("sos:comment-deleted", handleCommentDeleted);
     document.addEventListener("sos:comment-reconnected", handleRealtimeReconnect);
     removalObserver = new MutationObserver(() => {
-      if (!section.isConnected) stopWatchingRealtime();
+      if (!section.isConnected) {
+        unmountComposer({ remove: true });
+        stopWatchingRealtime();
+      } else if (composerPanel && !composerPanel.classList.contains("is-open")) {
+        unmountComposer();
+        stopWatchingRealtime();
+      }
     });
     removalObserver.observe(document.documentElement, { childList: true, subtree: true });
+    if (composerPanel) {
+      removalObserver.observe(composerPanel, { attributes: true, attributeFilter: ["class"] });
+    }
     void joinRealtime();
   }
 
@@ -361,6 +535,8 @@ export function createMapComments(targetType, targetId, session) {
     if (realtimeSyncPromise) return realtimeSyncPromise;
     if (!loaded || loading) return Promise.resolve();
     const pagesToLoad = Math.max(1, page);
+    const pendingRealtimeAtStart = newCommentCount;
+    let synchronized = false;
     const requestGeneration = ++generation;
     realtimeSyncPromise = (async () => {
       const merged = [];
@@ -383,7 +559,8 @@ export function createMapComments(targetType, targetId, session) {
         page = Number(latest.page || pagesToLoad);
         totalPages = Number(latest.totalPages || 0);
         totalCount = Number(latest.totalCount ?? comments.length);
-        newCommentCount = 0;
+        newCommentCount = Math.max(0, newCommentCount - pendingRealtimeAtStart);
+        synchronized = true;
         render();
         window.scrollTo(0, scrollY);
       } catch (error) {
@@ -391,15 +568,20 @@ export function createMapComments(targetType, targetId, session) {
           status.textContent = error.message || "Unable to synchronize comments.";
         }
       }
-    })().finally(() => { realtimeSyncPromise = null; });
+    })().finally(() => {
+      realtimeSyncPromise = null;
+      if (synchronized && newCommentCount > 0) void syncLoadedPages();
+    });
     return realtimeSyncPromise;
   }
 
   disclosure.addEventListener("toggle", () => {
     if (disclosure.open) {
+      mountComposer();
       if (canUseRealtime) startWatchingRealtime();
       if (!loaded) void load(1, false);
     } else {
+      unmountComposer();
       stopWatchingRealtime();
     }
   });
@@ -409,7 +591,9 @@ export function createMapComments(targetType, targetId, session) {
     void load(1, false);
   });
   more.addEventListener("click", () => void load(page + 1, true));
-  newComments.addEventListener("click", () => void syncLoadedPages());
-  section.destroy = stopWatchingRealtime;
+  section.destroy = () => {
+    stopComposerCountdown();
+    stopWatchingRealtime();
+  };
   return section;
 }

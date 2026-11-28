@@ -9,8 +9,8 @@ import 'package:community_emergency_sos/providers/notification_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -90,6 +90,9 @@ void main() {
 
 class _FakeNotificationRepository implements NotificationRepository {
   @override
+  Future<void> deleteNotification(String id) => throw UnimplementedError();
+
+  @override
   Future<NotificationDetail> getDetail(String id) => throw UnimplementedError();
 
   @override
@@ -146,7 +149,15 @@ class _FakeSessionRepository implements SessionRepository {
 
 class _UnusedSosRepository implements SosRepository {
   @override
-  Future<void> enqueueClose(String sosId, DateTime closedAt) async {}
+  Future<void> markCompletedByServer(String sosId) async {}
+
+  @override
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {}
 
   @override
   Future<void> enqueueOfflineRequest(SosModel request) async {}

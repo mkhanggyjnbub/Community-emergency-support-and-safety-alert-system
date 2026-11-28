@@ -199,6 +199,29 @@ void main() {
     },
   );
 
+  test('failed join request preserves verified overview state', () async {
+    repository.overview.complete(own);
+    repository.members.complete([joined]);
+    await provider.load();
+    repository.joinFailure = const AppFailure(
+      FailureKind.conflict,
+      'You have already joined this Safety Circle.',
+      statusCode: 409,
+    );
+
+    await expectLater(
+      provider.requestToJoin('OWNER'),
+      throwsA(isA<AppFailure>()),
+    );
+
+    expect(provider.verified, true);
+    expect(provider.error, isNull);
+    expect(provider.ownCircle, own);
+    expect(provider.memberships, [joined]);
+    expect(provider.busy, false);
+    expect(repository.invalidations, 0);
+  });
+
   test('dispose suppresses late reads and notifications', () async {
     var notifications = 0;
     provider.addListener(() => notifications++);
@@ -220,6 +243,7 @@ class Circles implements SafetyCircleRepository, SafetyCircleDisplayCache {
   Completer<OwnSafetyCircle> overview = Completer();
   Completer<List<SafetyCircleMembership>> members = Completer();
   SafetyCircleSnapshot? snapshot;
+  Object? joinFailure;
   int reads = 0, writes = 0, invalidations = 0;
   @override
   Future<OwnSafetyCircle> getOwnCircle() {
@@ -252,6 +276,12 @@ class Circles implements SafetyCircleRepository, SafetyCircleDisplayCache {
 
   @override
   Future<void> deleteMember(String memberId) async {}
+  @override
+  Future<void> requestToJoin(String code) async {
+    final failure = joinFailure;
+    if (failure != null) throw failure;
+  }
+
   @override
   Future<bool> updateConsent(String id, bool value) async => value;
   @override

@@ -1,16 +1,64 @@
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
+import 'package:community_emergency_sos/data/repositories/sos_countdown_timer_repository.dart';
 import 'package:community_emergency_sos/data/repositories/sos_shortcut_repository.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/models/sos_shortcut_model.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
+import 'package:community_emergency_sos/presentation/screens/sos/sos_tracking_screen.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:community_emergency_sos/services/emergency_contact_dispatcher.dart';
 import 'package:community_emergency_sos/services/sos_evidence_recorder.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
 
 void main() {
+  test(
+    'initialize restores and updates the current user countdown timer',
+    () async {
+      final countdownTimers = _FakeCountdownTimerRepository()
+        ..durations['user-1'] = 45;
+      final provider = SosProvider(
+        _FakeSosRepository(),
+        _FakeLocationService(),
+        null,
+        null,
+        null,
+        null,
+        null,
+        countdownTimers,
+      );
+
+      await provider.initialize();
+
+      expect(provider.countdownTimerLoaded, isTrue);
+      expect(provider.savedCountdownTimerSeconds, 45);
+
+      await provider.saveCountdownTimerDuration(120);
+      expect(countdownTimers.durations['user-1'], 120);
+      expect(provider.savedCountdownTimerSeconds, 120);
+
+      await provider.deleteCountdownTimer();
+      expect(countdownTimers.durations['user-1'], isNull);
+      expect(provider.savedCountdownTimerSeconds, isNull);
+      provider.dispose();
+    },
+  );
+
+  test('tracking waits for acknowledgement of the active SOS', () async {
+    final repository = _FakeSosRepository()
+      ..requests.add(_FakeSosRepository.sos(acknowledged: false));
+    final provider = SosProvider(repository, _FakeLocationService());
+    await provider.initialize();
+    await provider.refreshSupportStatus();
+    // A sync count for other outbox operations is not acknowledgement of this SOS.
+    expect(provider.syncState, SosSyncState.success);
+    expect(provider.activeSos?.serverSosId, isNull);
+    expect(repository.trackingCalls, 0);
+    provider.dispose();
+  });
   test('initialize restores shortcuts saved for the current user', () async {
     final shortcuts = _FakeShortcutRepository(
       saved: const [
@@ -189,6 +237,172 @@ void main() {
     expect(repository.requests.single.messageSnapshot, 'Please help me now');
     expect(repository.requests.single.settingsSnapshot['shortcut'], 'Medical');
     expect(provider.triggerState, SosTriggerState.saved);
+    expect(provider.activationSerial, 1);
+    expect(provider.activeSos?.id, repository.requests.single.id);
+    provider.dispose();
+  });
+
+  testWidgets('countdown override triggers immediately with SOS settings', (
+    tester,
+  ) async {
+    final repository = _FakeSosRepository(sosMessage: 'Please help me now');
+    final provider = SosProvider(repository, _FakeLocationService());
+
+    await provider.startTrigger(countdownSecondsOverride: 0);
+
+    expect(repository.requests, hasLength(1));
+    expect(repository.requests.single.messageSnapshot, 'Please help me now');
+    expect(repository.requests.single.settingsSnapshot['countdownSeconds'], 0);
+    provider.dispose();
+  });
+
+  test(
+    'support acceptance updates the active customer SOS immediately',
+    () async {
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final provider = SosProvider(repository, _FakeLocationService());
+      await provider.initialize();
+
+      provider.receiveSupporterAccepted(
+        notificationId: 'notification-1',
+        sosRequestId: repository.requests.single.id,
+        supporterName: 'Nguyen Van An',
+      );
+      provider.receiveSupporterAccepted(
+        notificationId: 'notification-1',
+        sosRequestId: repository.requests.single.id,
+        supporterName: 'Nguyen Van An',
+      );
+
+      expect(provider.activeSosAccepted, isTrue);
+      expect(provider.activeSupporterCount, 1);
+      expect(provider.latestSupporterName, 'Nguyen Van An');
+      provider.dispose();
+    },
+  );
+
+  test('support status is restored from the active SOS API', () async {
+    final request = _FakeSosRepository.sos();
+    final repository = _FakeSosRepository()
+      ..requests.add(request)
+      ..visibleRequests = [
+        ActiveSosMapItem(
+          id: request.id,
+          requesterUserId: request.ownerUserId,
+          requesterName: 'Test User',
+          latitude: request.latitude,
+          longitude: request.longitude,
+          locationCapturedAt: request.locationCapturedAt,
+          dangerLevel: request.dangerLevel,
+          status: 'active',
+          triggeredAt: request.createdAt,
+          acceptedSupporterCount: 2,
+        ),
+      ]
+      ..tracking = SosTrackingSnapshot(
+        sosRequestId: request.id,
+        acceptedSupporterCount: 2,
+        supporters: const [],
+      );
+    final provider = SosProvider(repository, _FakeLocationService());
+
+    await provider.initialize();
+
+    expect(provider.activeSosAccepted, isTrue);
+    expect(provider.activeSupporterCount, 2);
+    provider.dispose();
+  });
+
+  test(
+    'supporter contact and progress are restored from tracking API',
+    () async {
+      final request = _FakeSosRepository.sos();
+      final repository = _FakeSosRepository()
+        ..requests.add(request)
+        ..tracking = SosTrackingSnapshot(
+          sosRequestId: '018f47a0-7b7c-7000-8000-000000000001',
+          acceptedSupporterCount: 1,
+          supporters: const [
+            SosTrackingSupporter(
+              rescueRequestId: 'rescue-1',
+              supporterUserId: 'supporter-1',
+              supporterName: 'Tran Minh',
+              supporterAvatarUrl: 'https://example.test/supporter.jpg',
+              supporterPhoneNumber: '0909123456',
+              status: 'arrived',
+            ),
+          ],
+          additionalRescueRequests: [
+            SosTrackingAdditionalRescueRequest(
+              id: 'additional-1',
+              requestingRescueRequestId: 'rescue-1',
+              requestingSupporterUserId: 'supporter-1',
+              reason: 'Need medical assistance',
+              requestedSupporterCount: 2,
+              acceptedSupporterCount: 1,
+              status: 'active',
+              createdAt: DateTime.utc(2026, 11, 14, 2),
+              expiresAt: DateTime.utc(2026, 11, 14, 2, 15),
+            ),
+          ],
+        );
+      final provider = SosProvider(repository, _FakeLocationService());
+
+      await provider.initialize();
+
+      expect(provider.activeSupporters, hasLength(1));
+      expect(
+        provider.activeSupporters.single.supporterPhoneNumber,
+        '0909123456',
+      );
+      expect(provider.activeSupporters.single.status, 'arrived');
+      expect(provider.activeSupporterCount, 1);
+      expect(provider.activeAdditionalRescueRequests, hasLength(1));
+      expect(
+        provider.activeAdditionalRescueRequests.single.requestedSupporterCount,
+        2,
+      );
+      expect(repository.trackingCalls, 1);
+      await provider.refreshSupportStatus();
+      expect(repository.trackingCalls, 2);
+      expect(provider.supportTrackingError, isNull);
+      provider.dispose();
+    },
+  );
+
+  testWidgets('SOS Tracking refreshes supporter data when opened', (
+    tester,
+  ) async {
+    final request = _FakeSosRepository.sos();
+    final repository = _FakeSosRepository()
+      ..requests.add(request)
+      ..tracking = SosTrackingSnapshot(
+        sosRequestId: request.id,
+        acceptedSupporterCount: 1,
+        supporters: const [
+          SosTrackingSupporter(
+            rescueRequestId: 'rescue-1',
+            supporterUserId: 'supporter-1',
+            supporterName: 'Tran Minh',
+            status: 'accepted',
+          ),
+        ],
+      );
+    final provider = SosProvider(repository, _FakeLocationService());
+    await provider.initialize();
+    final initialCalls = repository.trackingCalls;
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SosProvider>.value(
+        value: provider,
+        child: const MaterialApp(home: SosTrackingScreen()),
+      ),
+    );
+    await tester.pump();
+    expect(repository.trackingCalls, initialCalls + 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
     provider.dispose();
   });
 
@@ -224,12 +438,17 @@ void main() {
     expect(provider.isSosActive, isTrue);
     expect(provider.isRecordingEvidence, isTrue);
 
-    await provider.stopActiveSos();
+    await provider.stopActiveSos(
+      reasonCode: 'other',
+      reasonDetail: 'A family member arrived.',
+    );
     expect(provider.isSosActive, isFalse);
     expect(provider.isRecordingEvidence, isFalse);
     expect(recorder.savedOwnerUserId, 'user-1');
     expect(recorder.savedSosRequestId, repository.requests.single.id);
     expect(repository.closedSosId, repository.requests.single.id);
+    expect(repository.closeReasonCode, 'other');
+    expect(repository.closeReasonDetail, 'A family member arrived.');
     provider.dispose();
   });
 
@@ -395,6 +614,34 @@ void main() {
     provider.dispose();
   });
 
+  test(
+    'loads requester completion confirmation despite stale local SOS identity',
+    () async {
+      final confirmation = SosCompletionConfirmation(
+        id: 'confirmation-1',
+        initiatedByRescueRequestId: 'rescue-1',
+        attemptNumber: 1,
+        status: 'pending',
+        startedAt: DateTime.utc(2026, 11, 23, 12),
+        expiresAt: DateTime.utc(2026, 11, 23, 12, 5),
+      );
+      final repository = _FakeSosRepository()
+        ..requests.add(_FakeSosRepository.sos())
+        ..tracking = SosTrackingSnapshot(
+          sosRequestId: 'server-sos-2',
+          supporters: const [],
+          completionConfirmation: confirmation,
+        );
+      final provider = SosProvider(repository, _FakeLocationService());
+      addTearDown(provider.dispose);
+      await provider.initialize();
+
+      final result = await provider.loadCompletionConfirmation('server-sos-2');
+
+      expect(result, same(confirmation));
+    },
+  );
+
   testWidgets('dispatches emergency contacts after SOS is saved locally', (
     tester,
   ) async {
@@ -450,7 +697,7 @@ void main() {
   });
 }
 
-class _FakeSosRepository implements SosRepository {
+class _FakeSosRepository implements SosRepository, SosTrackingRepository {
   _FakeSosRepository({
     this.sosMessage = 'I am in danger',
     this.autoRecordEvidence = false,
@@ -461,14 +708,21 @@ class _FakeSosRepository implements SosRepository {
   final bool autoRecordEvidence;
   final Object? currentUserError;
   final List<SosModel> requests = [];
+  List<ActiveSosMapItem> visibleRequests = const [];
+  SosTrackingSnapshot? tracking;
+  int trackingCalls = 0;
   String? closedSosId;
+  String? closeReasonCode;
+  String? closeReasonDetail;
+  String? serverCompletedSosId;
   int synchronizeCalls = 0;
   int activeRequestCalls = 0;
   bool authenticated = true;
   String userId = 'user-1';
 
-  static SosModel sos() => SosModel(
+  static SosModel sos({bool acknowledged = true}) => SosModel(
     id: '018f47a0-7b7c-7000-8000-000000000001',
+    serverSosId: acknowledged ? '018f47a0-7b7c-7000-8000-000000000001' : null,
     ownerUserId: 'user-1',
     status: SosStatus.open,
     messageSnapshot: 'Help',
@@ -499,8 +753,15 @@ class _FakeSosRepository implements SosRepository {
       requests.add(request);
 
   @override
-  Future<void> enqueueClose(String sosId, DateTime closedAt) async {
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {
     closedSosId = sosId;
+    closeReasonCode = reasonCode;
+    closeReasonDetail = reasonDetail;
   }
 
   @override
@@ -510,7 +771,45 @@ class _FakeSosRepository implements SosRepository {
   }
 
   @override
-  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async => const [];
+  Future<List<ActiveSosMapItem>> getVisibleActiveRequests() async =>
+      visibleRequests;
+
+  @override
+  Future<SosTrackingSnapshot> getTracking(String sosRequestId) async {
+    trackingCalls++;
+    return tracking ?? (throw StateError('Tracking unavailable'));
+  }
+
+  @override
+  Future<SosCompletionDecision> confirmCompletion(String sosRequestId) async =>
+      SosCompletionDecision(
+        confirmationId: 'confirmation-1',
+        sosRequestId: sosRequestId,
+        sosStatus: 'resolved',
+        outcome: 'customer_confirmed',
+        respondedAt: DateTime.utc(2026, 11, 15),
+        autoClosed: false,
+      );
+
+  @override
+  Future<SosCompletionDecision> continueSupport(
+    String sosRequestId, {
+    required String reason,
+    String? description,
+    String? imagePath,
+  }) async => SosCompletionDecision(
+    confirmationId: 'confirmation-1',
+    sosRequestId: sosRequestId,
+    sosStatus: 'active',
+    outcome: 'continued',
+    respondedAt: DateTime.utc(2026, 11, 15),
+    autoClosed: false,
+  );
+
+  @override
+  Future<void> markCompletedByServer(String sosId) async {
+    serverCompletedSosId = sosId;
+  }
 
   @override
   Future<String?> getLastSyncError(String sosId) async => null;
@@ -558,6 +857,24 @@ class _FakeShortcutRepository implements SosShortcutRepository {
     if (saveError case final error?) throw error;
     savedOwner = owner;
     saved = List.unmodifiable(shortcuts);
+  }
+}
+
+class _FakeCountdownTimerRepository implements SosCountdownTimerRepository {
+  final Map<String, int> durations = <String, int>{};
+
+  @override
+  Future<int?> getDurationSeconds(String ownerUserId) async =>
+      durations[ownerUserId];
+
+  @override
+  Future<void> saveDurationSeconds(String ownerUserId, int seconds) async {
+    durations[ownerUserId] = seconds;
+  }
+
+  @override
+  Future<void> deleteDuration(String ownerUserId) async {
+    durations.remove(ownerUserId);
   }
 }
 

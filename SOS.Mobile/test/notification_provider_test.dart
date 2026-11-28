@@ -33,10 +33,138 @@ void main() {
       expect(received?.type, 'safety_circle_member_joined');
     },
   );
+
+  test('initial realtime connection failure is retried', () async {
+    final realtime = _FakeSignalRService(failuresBeforeConnect: 1);
+    final provider = NotificationProvider(
+      _FakeNotificationRepository(),
+      realtime: realtime,
+      reconnectDelay: Duration.zero,
+    );
+    addTearDown(provider.dispose);
+
+    await provider.startRealtime();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(realtime.connectCount, 2);
+  });
+
+  test(
+    'REST fallback emits only notifications discovered after baseline',
+    () async {
+      final repository = _FakeNotificationRepository();
+      final received = <NotificationModel>[];
+      final provider = NotificationProvider(
+        repository,
+        onRealtimeNotification: received.add,
+      );
+      addTearDown(provider.dispose);
+
+      repository.notifications = [_notification('existing', 'emergency')];
+      await provider.load();
+      expect(received, isEmpty);
+
+      repository.notifications = [
+        _notification('scheduled', 'emergency'),
+        ...repository.notifications,
+      ];
+      await provider.load();
+      await provider.load();
+
+      expect(received.map((item) => item.id), ['scheduled']);
+    },
+  );
+
+  test(
+    'REST fallback does not emit an item already received by SignalR',
+    () async {
+      final repository = _FakeNotificationRepository();
+      final received = <NotificationModel>[];
+      final provider = NotificationProvider(
+        repository,
+        onRealtimeNotification: received.add,
+      );
+      addTearDown(provider.dispose);
+
+      await provider.load();
+      final notification = _notification('scheduled', 'emergency');
+      provider.receiveExternalNotification(notification);
+      repository.notifications = [notification];
+      await provider.load();
+
+      expect(received.map((item) => item.id), ['scheduled']);
+    },
+  );
+
+  test('REST fallback retries an unread SOS completion confirmation', () async {
+    final repository = _FakeNotificationRepository()
+      ..notifications = [
+        _notification('completion', 'sos_completion_confirmation'),
+      ];
+    final received = <NotificationModel>[];
+    final provider = NotificationProvider(
+      repository,
+      onRealtimeNotification: received.add,
+    );
+    addTearDown(provider.dispose);
+
+    await provider.load();
+    await provider.load();
+
+    expect(received.map((item) => item.id), ['completion', 'completion']);
+  });
+
+  test(
+    'initial REST load surfaces an unread Evidence access request',
+    () async {
+      final repository = _FakeNotificationRepository()
+        ..notifications = [
+          _notification('evidence-request', 'evidence_access_requested'),
+        ];
+      final received = <NotificationModel>[];
+      final provider = NotificationProvider(
+        repository,
+        onRealtimeNotification: received.add,
+      );
+      addTearDown(provider.dispose);
+
+      await provider.load();
+
+      expect(received.map((item) => item.id), ['evidence-request']);
+    },
+  );
+
+  test('delete removes the notification from provider state', () async {
+    final repository = _FakeNotificationRepository()
+      ..notifications = [_notification('delete-me', 'emergency')];
+    final provider = NotificationProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.load();
+
+    await provider.deleteNotification('delete-me');
+
+    expect(provider.notifications, isEmpty);
+    expect(repository.deletedIds, ['delete-me']);
+  });
 }
 
+NotificationModel _notification(String id, String type) => NotificationModel(
+  id: id,
+  title: 'Scheduled alert',
+  summary: 'Emergency content',
+  type: type,
+  createdAt: DateTime.utc(2026, 11, 3, 5, 30),
+  isRead: false,
+  senderName: 'Dispatcher',
+  senderRole: 'Dispatcher',
+);
+
 class _FakeSignalRService extends SignalRService {
+  _FakeSignalRService({this.failuresBeforeConnect = 0});
+
   RealtimeHandler? _notificationHandler;
+  int failuresBeforeConnect;
   int connectCount = 0;
 
   @override
@@ -45,8 +173,18 @@ class _FakeSignalRService extends SignalRService {
   }
 
   @override
+  void onReconnected(void Function() handler) {}
+
+  @override
+  void onClosed(void Function() handler) {}
+
+  @override
   Future<void> connect() async {
     connectCount++;
+    if (failuresBeforeConnect > 0) {
+      failuresBeforeConnect--;
+      throw StateError('connection failed');
+    }
   }
 
   @override
@@ -58,9 +196,18 @@ class _FakeSignalRService extends SignalRService {
 }
 
 class _FakeNotificationRepository implements NotificationRepository {
+  List<NotificationModel> notifications = const [];
+  final List<String> deletedIds = [];
+
   @override
   Future<NotificationDetail> getDetail(String id) => throw UnimplementedError();
 
   @override
-  Future<List<NotificationModel>> getNotifications() async => const [];
+  Future<List<NotificationModel>> getNotifications() async => notifications;
+
+  @override
+  Future<void> deleteNotification(String id) async {
+    deletedIds.add(id);
+    notifications = notifications.where((item) => item.id != id).toList();
+  }
 }

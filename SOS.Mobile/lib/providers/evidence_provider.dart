@@ -112,6 +112,49 @@ class EvidenceProvider extends ChangeNotifier {
     }
   }
 
+  Future<int> requestPinRecovery(String userId) async {
+    final revision = _captureSession(userId);
+    _ensureOnline();
+    final expiresInSeconds = await _repository.requestPinRecovery(userId);
+    if (!_isCurrentSession(userId, revision)) {
+      throw StateError('Session changed.');
+    }
+    failure = null;
+    return expiresInSeconds;
+  }
+
+  Future<String> verifyPinRecoveryOtp(String userId, String otp) async {
+    final revision = _captureSession(userId);
+    _ensureOnline();
+    final token = await _repository.verifyPinRecoveryOtp(userId, otp);
+    if (!_isCurrentSession(userId, revision)) {
+      throw StateError('Session changed.');
+    }
+    failure = null;
+    return token;
+  }
+
+  Future<void> resetPin(
+    String userId,
+    String recoveryToken,
+    String newPin,
+    String confirmation,
+  ) async {
+    final revision = _captureSession(userId);
+    _ensureOnline();
+    final status = await _repository.resetPin(
+      userId,
+      recoveryToken,
+      newPin,
+      confirmation,
+    );
+    if (!_isCurrentSession(userId, revision)) return;
+    lock();
+    accessStatus = status;
+    failure = null;
+    _notify();
+  }
+
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {
     final revision = _captureSession(userId);
     try {
@@ -194,6 +237,7 @@ class EvidenceProvider extends ChangeNotifier {
   }
 
   Future<EvidenceModel> save(EvidenceDraft draft) async {
+    _ensureSosAttachmentsUnchanged(draft);
     if (!isOnline && draft.initial != null) {
       throw const AppFailure(
         FailureKind.network,
@@ -227,6 +271,32 @@ class EvidenceProvider extends ChangeNotifier {
       failure = error;
       notifyListeners();
       rethrow;
+    }
+  }
+
+  void _ensureSosAttachmentsUnchanged(EvidenceDraft draft) {
+    final initial = draft.initial;
+    if (initial == null || initial.sourceType.toUpperCase() != 'SOS') return;
+    final expected = initial.attachments;
+    final retained = draft.retainedAttachments;
+    final unchanged =
+        draft.localFilePaths.isEmpty &&
+        expected.length == retained.length &&
+        List.generate(expected.length, (index) => index).every((index) {
+          final before = expected[index];
+          final after = retained[index];
+          return before.evidenceAttachmentId == after.evidenceAttachmentId &&
+              before.mediaType == after.mediaType &&
+              before.fileUrl == after.fileUrl &&
+              before.fileSizeBytes == after.fileSizeBytes &&
+              before.capturedAt == after.capturedAt &&
+              before.sortOrder == after.sortOrder;
+        });
+    if (!unchanged) {
+      throw const AppFailure(
+        FailureKind.validation,
+        'Files captured for SOS evidence cannot be changed or removed.',
+      );
     }
   }
 

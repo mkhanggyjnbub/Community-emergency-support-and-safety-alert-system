@@ -23,7 +23,7 @@ public interface IViolationBehaviorService
         UpdateViolationBehaviorDto request,
         CancellationToken cancellationToken = default);
 
-    Task DeleteAsync(
+    Task<DeleteViolationBehaviorResultDto> DeleteAsync(
         Guid behaviorId,
         CancellationToken cancellationToken = default);
 }

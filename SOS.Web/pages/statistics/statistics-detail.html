@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statistics | Community SOS</title>
+<link rel="stylesheet" href="../../css/style.css"><link rel="stylesheet" href="../../css/layout/layout.css">
+<link rel="stylesheet" href="../../css/components/components.css"><link rel="stylesheet" href="../../css/responsive/responsive.css">
+<link rel="stylesheet" href="../../css/pages/statistics.css">
+<link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
+</head><body class="statistics-page"><div class="app-shell"><main class="page-content">
+<div class="stats-workspace" id="statisticsPage" data-mode="detail">
+<a class="stats-back" id="statsBack" href="statistics.html" hidden>← Statistics overview</a>
+<header class="stats-heading"><div><p class="stats-eyebrow">COMMUNITY INSIGHTS</p><h1 id="statsTitle">Statistics Management</h1><p id="statsSubtitle" class="stats-muted">A clearer view of your community, one insight at a time.</p></div><span class="stats-admin-badge">Administrator</span></header>
+<form id="statsFilters" class="stats-filters">
+<div class="stats-periods" role="group" aria-label="Quick date range"><button type="button" data-period="1">Today</button><button type="button" data-period="7" class="is-selected">7 days</button><button type="button" data-period="30">30 days</button><button type="button" data-period="custom">Custom</button></div>
+<label>From<input type="date" id="statsFrom" required min="2000-01-01"></label><span class="stats-date-separator" aria-hidden="true">→</span><label>To<input type="date" id="statsTo" required min="2000-01-01"></label>
+<button type="submit" class="stats-apply">Apply dates</button><button type="button" id="statsRefresh" class="stats-refresh">↻ Refresh</button>
+</form>
+<div class="stats-context"><span id="statsPeriodLabel">Dates follow Vietnam time · UTC+7</span><span id="statsUpdated"></span></div>
+<div id="statsMessage" role="status" aria-live="polite"></div><button id="statsRetry" type="button" class="stats-refresh" hidden>Try again</button>
+<section id="statsContent" aria-label="Statistics" aria-busy="true"></section>
+<p class="stats-footer-note">Based on recorded community data · Asia/Ho_Chi_Minh (UTC+7)</p>
+</div></main></div><script type="module" src="../../js/app.js"></script><script type="module" src="../../js/pages/statistics.js"></script></body></html>

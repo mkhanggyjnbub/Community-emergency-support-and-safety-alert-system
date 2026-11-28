@@ -9,7 +9,7 @@ import 'package:community_emergency_sos/presentation/screens/contact/contact_set
 import 'package:community_emergency_sos/providers/contact_provider.dart';
 import 'package:community_emergency_sos/providers/notification_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -26,6 +26,7 @@ void main() {
         id: '018f47a0-7b7c-7000-8000-000000000001',
         fullName: 'Test',
         email: 'test@example.test',
+        contentTemplate: 'SOS settings content',
       )
       ..state = SessionState.authenticated;
     final repository = _Contacts();
@@ -50,12 +51,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ContactSettingsScreen), findsOneWidget);
     expect(find.text('Setting Contact'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).at(0), 'Family');
-    await tester.enterText(find.byType(TextField).at(1), '0901234567');
+    expect(find.textContaining('Add, edit or delete contacts'), findsNothing);
+    expect(find.textContaining('SMS selected:'), findsNothing);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('add-contact-button'))).dy,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const Key('open-device-contacts-button')))
+            .dy,
+      ),
+    );
+    expect(
+      tester.widget(find.byKey(const Key('suggest-family-button'))),
+      isA<OutlinedButton>(),
+    );
+
+    expect(find.byKey(const Key('sms-content-field')), findsNothing);
+    expect(find.text('SMS content'), findsNothing);
+    await tester.enterText(
+      find.byKey(const Key('contact-name-field')),
+      'Family',
+    );
+    await tester.enterText(
+      find.byKey(const Key('contact-phone-field')),
+      '0901234567',
+    );
     await tester.tap(find.text('+ Add number'));
     await tester.pumpAndSettle();
+    expect(find.text('Location Sharing for Emergency Contacts'), findsNothing);
     expect(find.text('Family'), findsOneWidget);
     expect(repository.saved.contacts.single.contactName, 'Family');
+    expect(repository.saved.smsContent, 'SOS settings content');
+    expect(find.byType(SnackBar), findsNothing);
 
     await tester.tap(find.byTooltip('Edit contact'));
     await tester.pumpAndSettle();
@@ -86,12 +113,15 @@ void main() {
 
 class _UnusedNotifications implements NotificationRepository {
   @override
+  Future<void> deleteNotification(String id) => throw UnimplementedError();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('Contact UI must not load notifications');
 }
 
 class _Contacts implements ContactRepository, ContactSettingsRepository {
-  ContactSettings saved = ContactSettings([], '', null);
+  ContactSettings saved = ContactSettings([], 'Stored SMS content', null);
 
   @override
   Future<List<ContactModel>> getContacts(

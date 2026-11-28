@@ -2,10 +2,57 @@ import { apiClient } from "./apiClient.js";
 
 export const mapApi = {
   getConfiguration: () => apiClient.get("/map/configuration"),
+  getMapAiAnalysis: (targetType, targetId) =>
+    apiClient.get(
+      `/map/ai-analysis/${encodeURIComponent(targetType)}/${encodeURIComponent(targetId)}`,
+    ),
   searchPlaces: (query) =>
     apiClient.get(`/map/places/search?query=${encodeURIComponent(query)}`),
   getPlaceDetail: (refId) =>
     apiClient.get(`/map/places/detail?refId=${encodeURIComponent(refId)}`),
+  reverseGeocode: (latitude, longitude, { signal } = {}) => {
+    const params = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+    });
+    return apiClient.get(`/map/places/reverse?${params.toString()}`, { signal });
+  },
+  getDirections: ({
+    originLatitude,
+    originLongitude,
+    destinationLatitude,
+    destinationLongitude,
+    profile = "driving",
+  }) => {
+    const params = new URLSearchParams({
+      originLatitude: String(originLatitude),
+      originLongitude: String(originLongitude),
+      destinationLatitude: String(destinationLatitude),
+      destinationLongitude: String(destinationLongitude),
+      profile,
+    });
+    return apiClient.get(`/map/directions?${params.toString()}`);
+  },
+  getSafeDirections: ({
+    originLatitude,
+    originLongitude,
+    destinationLatitude,
+    destinationLongitude,
+    profile = "driving",
+  }) => {
+    const params = new URLSearchParams({
+      originLatitude: String(originLatitude),
+      originLongitude: String(originLongitude),
+      destinationLatitude: String(destinationLatitude),
+      destinationLongitude: String(destinationLongitude),
+      profile,
+    });
+    return apiClient.get(`/map/safe-directions?${params.toString()}`);
+  },
+  getSubmittedSafetyVerifications: () =>
+    apiClient.get("/map/safety-verifications/mine"),
+  submitSafetyVerification: (request) =>
+    apiClient.post("/map/safety-verifications", request),
   getCheckpoints: () => apiClient.get("/map/checkpoints"),
   getOwnedCheckpoints: () => apiClient.get("/map/checkpoints/mine"),
   getManagedCheckpoints: () => apiClient.get("/map/checkpoints/moderation"),

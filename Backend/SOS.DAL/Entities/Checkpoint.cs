@@ -18,6 +18,8 @@ public partial class Checkpoint
 
     public string Status { get; set; } = null!;
 
+    public string Visibility { get; set; } = "public";
+
     public Guid? ClientRequestId { get; set; }
 
     public string? ImageFileName { get; set; }
@@ -33,6 +35,8 @@ public partial class Checkpoint
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }
+
+    public DateTime? ExpiresAt { get; set; }
 
     public virtual ICollection<AiAnalysisResult> AiAnalysisResults { get; set; } = new List<AiAnalysisResult>();
 

@@ -4,10 +4,13 @@ import 'dart:io';
 
 import '../../models/app_failure.dart';
 import '../../models/credibility_model.dart';
+import '../../models/penalty_appeal_model.dart';
 import '../remote/api_client.dart';
 import '../remote/credibility_api_service.dart';
 
 abstract interface class CredibilityRepository {
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId});
+
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId});
 
   Future<CredibilityHistoryPageModel> getCredibilityHistory({
@@ -21,12 +24,28 @@ abstract interface class CredibilityRepository {
     required String credibilityHistoryId,
     required String requestContent,
   });
+
+  Future<CredibilityCheckInModel> getCheckInStatus();
+
+  Future<CredibilityCheckInModel> checkIn();
 }
 
-class RemoteCredibilityRepository implements CredibilityRepository {
+abstract interface class PenaltyAppealRepository {
+  Future<PenaltyAppealPageModel> getPenaltyAppeals(int page);
+  Future<PenaltyAppealModel> getPenaltyAppeal(String id);
+  Future<PenaltyAppealModel> submitPenaltyAppeal(String id, String reason);
+}
+
+class RemoteCredibilityRepository
+    implements CredibilityRepository, PenaltyAppealRepository {
   const RemoteCredibilityRepository(this._apiService);
 
   final CredibilityApiService _apiService;
+
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({
+    String? targetUserId,
+  }) => _guard(() => _apiService.fetchAccessStatus(targetUserId: targetUserId));
 
   @override
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>
@@ -59,6 +78,25 @@ class RemoteCredibilityRepository implements CredibilityRepository {
       requestContent: requestContent,
     ),
   );
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() =>
+      _guard(_apiService.fetchCheckInStatus);
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => _guard(_apiService.checkIn);
+
+  @override
+  Future<PenaltyAppealPageModel> getPenaltyAppeals(int page) =>
+      _guard(() => _apiService.fetchPenaltyAppeals(page));
+
+  @override
+  Future<PenaltyAppealModel> getPenaltyAppeal(String id) =>
+      _guard(() => _apiService.fetchPenaltyAppeal(id));
+
+  @override
+  Future<PenaltyAppealModel> submitPenaltyAppeal(String id, String reason) =>
+      _guard(() => _apiService.submitPenaltyAppeal(id, reason));
 
   Future<T> _guard<T>(Future<T> Function() request) async {
     try {

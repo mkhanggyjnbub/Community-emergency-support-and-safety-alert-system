@@ -18,7 +18,13 @@ public sealed record CheckpointData(
     string? PendingChangeType,
     string? PendingChangeStatus,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string Visibility = "public",
+    DateTime? ExpiresAt = null)
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record CreateCheckpointData(
     Guid CheckpointId,
@@ -35,7 +41,9 @@ public sealed record CreateCheckpointData(
     Guid? CreatedByStaffId,
     Guid? ReviewedByStaffId,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string Visibility = "public",
+    DateTime? ExpiresAt = null);
 
 public sealed record UpdateCheckpointData(
     Guid CheckpointId,
@@ -48,7 +56,9 @@ public sealed record UpdateCheckpointData(
     Guid? ReviewedByStaffId,
     string? ReplacementImageFileName,
     Guid? ReplacementImageOwnerId,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string Visibility = "public",
+    DateTime? ExpiresAt = null);
 
 public sealed record CheckpointUpdateResult(
     CheckpointData Checkpoint,
@@ -74,7 +84,9 @@ public sealed record CreateCheckpointChangeRequestData(
     string? ProposedRiskLevel,
     string? ProposedImageFileName,
     Guid? ProposedImageOwnerId,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? ProposedVisibility = null,
+    DateTime? ProposedExpiresAt = null);
 
 public sealed record CheckpointChangeRequestData(
     Guid ChangeRequestId,
@@ -94,7 +106,9 @@ public sealed record CheckpointChangeRequestData(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     DateTime? ReviewedAt,
-    CheckpointData Checkpoint);
+    CheckpointData Checkpoint,
+    string? ProposedVisibility = null,
+    DateTime? ProposedExpiresAt = null);
 
 public sealed record CheckpointChangeReviewResult(
     CheckpointChangeRequestData Request,

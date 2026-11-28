@@ -1,4 +1,4 @@
-import { mapApi } from "../api/mapApi.js?v=20261029.1";
+import { mapApi } from "../api/mapApi.js?v=20261111.3";
 
 function normalizePlaces(response) {
   return Array.isArray(response) ? response : [];
@@ -7,6 +7,13 @@ function normalizePlaces(response) {
 export const mapService = {
   loadConfiguration() {
     return mapApi.getConfiguration();
+  },
+
+  loadMapAiAnalysis(targetType, targetId) {
+    if (!["checkpoint", "dangerous_route"].includes(targetType) || !targetId) {
+      throw new TypeError("The AI analysis target is invalid.");
+    }
+    return mapApi.getMapAiAnalysis(targetType, targetId);
   },
 
   async searchPlaces(query) {
@@ -18,6 +25,83 @@ export const mapService = {
   async loadPlaceDetail(refId) {
     if (!refId) throw new Error("A place id is required.");
     return mapApi.getPlaceDetail(refId);
+  },
+
+  async reverseGeocode(latitude, longitude, signal) {
+    const normalizedLatitude = Number(latitude);
+    const normalizedLongitude = Number(longitude);
+    if (!Number.isFinite(normalizedLatitude)
+        || !Number.isFinite(normalizedLongitude)
+        || Math.abs(normalizedLatitude) > 90
+        || Math.abs(normalizedLongitude) > 180) {
+      throw new TypeError("The reverse geocoding request is invalid.");
+    }
+    const place = await mapApi.reverseGeocode(
+      normalizedLatitude,
+      normalizedLongitude,
+      { signal },
+    );
+    return String(place?.address || place?.display || "").trim() || null;
+  },
+
+  getDirections(origin, destination) {
+    const isValidPoint = (point) =>
+      point
+      && Number.isFinite(Number(point.latitude))
+      && Number.isFinite(Number(point.longitude))
+      && Math.abs(Number(point.latitude)) <= 90
+      && Math.abs(Number(point.longitude)) <= 180;
+
+    if (!isValidPoint(origin) || !isValidPoint(destination)) {
+      throw new TypeError("The route origin or destination is invalid.");
+    }
+
+    return mapApi.getDirections({
+      originLatitude: Number(origin.latitude),
+      originLongitude: Number(origin.longitude),
+      destinationLatitude: Number(destination.latitude),
+      destinationLongitude: Number(destination.longitude),
+      profile: "driving",
+    });
+  },
+
+  getSafeDirections(origin, destination) {
+    const isValidPoint = (point) =>
+      point
+      && Number.isFinite(Number(point.latitude))
+      && Number.isFinite(Number(point.longitude))
+      && Math.abs(Number(point.latitude)) <= 90
+      && Math.abs(Number(point.longitude)) <= 180;
+
+    if (!isValidPoint(origin) || !isValidPoint(destination)) {
+      throw new TypeError("The route origin or destination is invalid.");
+    }
+
+    return mapApi.getSafeDirections({
+      originLatitude: Number(origin.latitude),
+      originLongitude: Number(origin.longitude),
+      destinationLatitude: Number(destination.latitude),
+      destinationLongitude: Number(destination.longitude),
+      profile: "driving",
+    });
+  },
+
+  async loadSubmittedSafetyVerifications() {
+    return normalizePlaces(await mapApi.getSubmittedSafetyVerifications());
+  },
+
+  submitSafetyVerification({ targetType, targetId, response, latitude, longitude }) {
+    if (!targetType || !targetId || !["dangerous", "safe", "unknown"].includes(response)) {
+      throw new TypeError("The safety verification request is invalid.");
+    }
+    return mapApi.submitSafetyVerification({
+      clientResponseId: crypto.randomUUID(),
+      targetType,
+      targetId,
+      response,
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+    });
   },
 
   async loadCheckpoints() {
@@ -118,6 +202,7 @@ export const mapService = {
     form.append("boundary", JSON.stringify(request.boundary || []));
     form.append("riskLevel", request.riskLevel || "unknown");
     form.append("status", request.status || "pending");
+    form.append("expiresAt", request.expiresAt || "");
     if (request.image instanceof File && request.image.size > 0) {
       form.append("image", request.image, request.image.name);
     }

@@ -10,6 +10,32 @@ public interface ISosRequestService
         string role,
         CancellationToken cancellationToken = default);
 
+    Task<SosMapDetailResponse> GetMapDetailAsync(
+        Guid sosRequestId,
+        Guid actorId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    Task<IReadOnlyList<ActiveSosMapResponse>> GetForDispatcherMonitoringAsync(
+        Guid actorId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    Task<SosTrackingResponse> GetTrackingForDispatcherAsync(
+        Guid sosRequestId,
+        string loginType,
+        string role,
+        CancellationToken cancellationToken = default);
+
+    Task<SosTrackingResponse> GetTrackingForRequesterAsync(
+        Guid sosRequestId,
+        Guid requesterUserId,
+        CancellationToken cancellationToken = default);
+
     Task<CreateSosResponse> CreateAsync(
         Guid requesterUserId,
         CreateSosRequest request,

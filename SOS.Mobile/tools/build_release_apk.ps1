@@ -4,13 +4,42 @@ param(
     [ValidateRange(1, 2147483647)]
     [int]$BuildNumber = 2,
     [string]$ExpectedSigningSha1 = 'A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB',
-    [switch]$DryRun
+    [switch]$DryRun,
+    [ValidateSet('USB', 'WAN')]
+    [string]$Connection = 'USB',
+    [string]$ApiBaseUrl,
+    [string]$SignalRHubUrl,
+    [string]$GoogleServerClientId,
+    [string]$FlutterPath = 'flutter'
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Connection -eq 'WAN') {
+    foreach ($entry in @(@('API_BASE_URL', $ApiBaseUrl, '/api'), @('SIGNALR_HUB_URL', $SignalRHubUrl, '/hubs/safety-alerts'))) {
+        $uri = $null
+        if (![uri]::TryCreate($entry[1], [UriKind]::Absolute, [ref]$uri) -or
+            $uri.Scheme -ne 'https' -or !$uri.Host -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
+            $uri.AbsolutePath -cne $entry[2] -or $uri.Host -in @('localhost', '127.0.0.1', '10.0.2.2', '[::1]')) {
+            throw "$($entry[0]) must be an explicit public HTTPS URL ending in $($entry[2]), without credentials, query or fragment."
+        }
+    }
+    if ($GoogleServerClientId -and $GoogleServerClientId -notmatch '^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$') {
+        throw 'GoogleServerClientId must be a Web OAuth client ID.'
+    }
+}
 $mobileRoot = Split-Path -Parent $PSScriptRoot
-$flutterCommand = Get-Command flutter -ErrorAction SilentlyContinue
+$flutterCommand = Get-Command $FlutterPath -ErrorAction SilentlyContinue
 if (!$flutterCommand) { throw 'Flutter was not found. Add Flutter/bin to PATH.' }
+$wanEnvironment = $null
+if ($Connection -eq 'WAN') {
+    . (Join-Path $PSScriptRoot 'wan_build_environment.ps1')
+    $wanEnvironment = Get-WanBuildEnvironment -MobileRoot $mobileRoot -FlutterPath $flutterCommand.Source
+    if (!$GoogleServerClientId) { $GoogleServerClientId = $wanEnvironment.GoogleServerClientId }
+    $wanEnvironment.GoogleServerClientId = $GoogleServerClientId
+    Write-Output "WAN toolchain: Flutter $($wanEnvironment.FlutterVersion) | $($wanEnvironment.JavaVersion)"
+    Write-Output "Flutter executable: $($flutterCommand.Source)"
+    Write-Output "Dependency lock SHA-256: $($wanEnvironment.LockSha256)"
+}
 if (!(Test-Path -LiteralPath (Join-Path $mobileRoot 'android/key.properties'))) {
     throw 'Configure android/key.properties on the build computer. Do not distribute signing keys with the APK.'
 }
@@ -18,12 +47,16 @@ $expectedSha = ($ExpectedSigningSha1 -replace ':', '').ToLowerInvariant()
 if ($expectedSha -notmatch '^[0-9a-f]{40}$') { throw 'ExpectedSigningSha1 must be a certificate SHA-1 fingerprint.' }
 $apiUrl = "http://127.0.0.1:$Port/api"
 $hubUrl = "http://127.0.0.1:$Port/hubs/safety-alerts"
+if ($Connection -eq 'WAN') { $apiUrl = $ApiBaseUrl; $hubUrl = $SignalRHubUrl }
 $arguments = @('build', 'apk', '--release', "--build-number=$BuildNumber",
     "--dart-define=API_BASE_URL=$apiUrl", "--dart-define=SIGNALR_HUB_URL=$hubUrl")
-Write-Output "Release APK for USB demos | Build: $BuildNumber"
+if ($Connection -eq 'WAN') { $arguments += @('--no-pub', '--dart-define=API_CONNECTION=wan') }
+if ($GoogleServerClientId) { $arguments += "--dart-define=GOOGLE_SERVER_CLIENT_ID=$GoogleServerClientId" }
+Write-Output "Release APK for $Connection | Build: $BuildNumber"
 Write-Output "API: $apiUrl"
 Write-Output "SignalR: $hubUrl"
 Write-Output "Expected signing certificate SHA-1: $ExpectedSigningSha1"
+if ($GoogleServerClientId) { Write-Output "Google Web client ID: $GoogleServerClientId" }
 if ($DryRun) {
     Write-Output ('Flutter arguments: ' + ($arguments -join ' '))
     Write-Output 'Dry run: no build, installation, or USB configuration performed.'
@@ -42,18 +75,23 @@ foreach ($sdkRoot in $sdkRoots) {
     if ($buildTools) { break }
 }
 if (!$buildTools) { throw 'Android SDK Build-Tools were not found. Set ANDROID_HOME.' }
-$javaExe = $null
+$javaExe = if ($wanEnvironment) { $wanEnvironment.JavaExe } else { $null }
 $javaHomes = @((Join-Path $env:ProgramFiles 'Android/Android Studio/jbr'), $env:JAVA_HOME)
 foreach ($javaHome in $javaHomes) {
-    if ($javaHome -and (Test-Path -LiteralPath (Join-Path $javaHome 'bin/java.exe'))) {
+    if (!$javaExe -and $javaHome -and (Test-Path -LiteralPath (Join-Path $javaHome 'bin/java.exe'))) {
         $javaExe = Join-Path $javaHome 'bin/java.exe'
         break
     }
 }
 if (!$javaExe) { throw 'A Java 17+ runtime is required. Set JAVA_HOME or install Android Studio.' }
 
+$originalJavaHome = $env:JAVA_HOME
 Push-Location $mobileRoot
 try {
+    if ($wanEnvironment) {
+        $env:JAVA_HOME = $wanEnvironment.JavaHome
+        Restore-WanBuildDependencies -MobileRoot $mobileRoot -FlutterPath $flutterCommand.Source -ExpectedLockSha256 $wanEnvironment.LockSha256
+    }
     & $flutterCommand.Source @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Flutter release build failed.' }
     $apk = Join-Path $mobileRoot 'build/app/outputs/flutter-apk/app-release.apk'
@@ -77,18 +115,23 @@ try {
     if ($badging -match '^application-debuggable') { throw 'The release APK is unexpectedly debuggable.' }
     $distribution = Join-Path $mobileRoot 'build/distribution'
     New-Item -ItemType Directory -Force -Path $distribution | Out-Null
-    $output = Join-Path $distribution "community-sos-usb-build$BuildNumber.apk"
+    $output = Join-Path $distribution "community-sos-$($Connection.ToLowerInvariant())-build$BuildNumber.apk"
     Copy-Item -LiteralPath $apk -Destination $output
     $hash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash
     [ordered]@{
         file = Split-Path -Leaf $output
         applicationId = 'com.example.community_emergency_sos'
         buildNumber = $BuildNumber
+        connection = $Connection
+        googleServerClientIdOverride = $GoogleServerClientId
+        googleServerClientId = $GoogleServerClientId
+        buildEnvironment = $wanEnvironment
         apiBaseUrl = $apiUrl
         signalRHubUrl = $hubUrl
         signingCertificateSha1 = $ExpectedSigningSha1
         apkSha256 = $hash
     } | ConvertTo-Json | Set-Content -Encoding UTF8 -LiteralPath ($output + '.json')
+    if ($Connection -eq 'USB') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'connect_release_usb.ps1') -Destination $distribution
     $apkName = Split-Path -Leaf $output
     @"
@@ -113,9 +156,14 @@ A debug APK signed with a different key cannot be updated in place by this APK.
 Preserve pending SOS/evidence before deciding how to replace a debug installation.
 The connection script never automatically uninstalls an existing app.
 "@ | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $distribution 'README.txt')
+    } else {
+        "WAN APK: $(Split-Path -Leaf $output)`nAPI: $apiUrl`nSignalR: $hubUrl`nInstall/update the signed APK. No USB or ADB reverse required. Internet and Google Play services are required." |
+            Set-Content -Encoding UTF8 -LiteralPath ($output + '.txt')
+    }
     Write-Output "Verified release APK: $output"
     Write-Output "APK SHA-256: $hash"
     Write-Output 'Distribute the APK only. The recipient does not need Flutter or the signing keystore.'
 } finally {
+    $env:JAVA_HOME = $originalJavaHome
     Pop-Location
 }

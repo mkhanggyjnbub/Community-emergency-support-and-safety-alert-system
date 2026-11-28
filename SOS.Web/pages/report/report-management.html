@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report Management | Community SOS</title>
+<link rel="stylesheet" href="../../css/style.css"><link rel="stylesheet" href="../../css/layout/layout.css">
+<link rel="stylesheet" href="../../css/components/components.css"><link rel="stylesheet" href="../../css/responsive/responsive.css">
+<link rel="stylesheet" href="../../css/pages/user-management.css"><link rel="stylesheet" href="../../css/pages/account-management.css">
+<link rel="stylesheet" href="../../css/pages/report-management.css"><link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
+</head><body class="account-page report-management-page"><div class="app-shell"><main class="page-content"><div class="account-workspace" id="reportManagement">
+<header class="account-heading"><div><h1>Report Management</h1><p class="account-description">Review reported accounts and content.</p></div></header>
+<p id="reportPageMessage" role="status" aria-live="polite"></p>
+<section id="reportSubjects" aria-label="Reported accounts">
+<form id="reportFilters" class="report-filters"><input id="reportSearch" class="search-input" placeholder="Search by name or email..." aria-label="Search reported accounts" maxlength="200">
+<button class="btn-primary" type="submit">Search</button></form>
+<div class="account-data-panel">
+          <div class="user-management-tabs" id="reportViewTabs" data-active-tab="user" role="tablist" aria-label="Report views">
+            <svg class="report-frame" viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path class="report-frame-fill" d="M 1 64 L 1 20 Q 1 1 20 1 L 745 1 Q 757 1 767 9 L 825 49 Q 835 56 850 56 L 980 56 Q 999 56 999 64 Z"/>
+              <path class="report-frame-outline" d="M 1 64 L 1 20 Q 1 1 20 1 L 745 1 Q 757 1 767 9 L 825 49 Q 835 56 850 56 L 980 56 Q 999 56 999 64"/>
+            </svg>            <button type="button" class="user-management-tab active" id="activeReportsTab" data-tab="user" role="tab" aria-selected="true" aria-controls="reportSubjectsBody">Needs review</button>
+            <button type="button" class="user-management-tab" id="validReportsTab" data-tab="staff" role="tab" aria-selected="false" aria-controls="reportSubjectsBody" tabindex="-1">Reviewed</button>
+          </div>
+
+<div class="user-table-container"><table class="user-table"><thead><tr><th>Full Name</th><th>Email</th><th><label class="report-role-filter">Role <select id="reportRole" aria-label="Filter reported account role"><option value="">All</option><option>Customer</option><option>Supporter</option></select></label></th><th>Report Count ↓</th><th>Actions</th></tr></thead><tbody id="reportSubjectsBody"></tbody></table></div>
+</div>
+<nav class="account-pagination" aria-label="Reported account pages"><button id="subjectsPrevious" type="button">Previous</button><span id="subjectsInfo" aria-live="polite"></span><button id="subjectsNext" type="button">Next</button></nav>
+<p class="account-hint" id="reportViewHint">All pending reports appear here. Counts are ranked from highest to lowest.</p></section>
+<section id="subjectReports" hidden aria-label="Reports for selected account">
+<div class="report-section-heading"><button id="backToSubjects" class="btn-outline" type="button">← Reported accounts</button><h2 id="subjectHeading"></h2></div>
+<form id="subjectReportFilters" class="report-filters"><label for="subjectReportStatus">Report status</label><select id="subjectReportStatus" class="filter-select"><option value="active">Pending</option><option value="reviewed">Reviewed (Valid &amp; Invalid)</option><option value="valid">Valid</option><option value="invalid">Invalid</option><option value="all">All statuses</option></select><button type="submit" class="btn-primary">Refresh</button></form>
+<div class="user-table-container"><table class="user-table"><thead><tr><th>Target</th><th>Reason</th><th>Reported By</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody id="subjectReportsBody"></tbody></table></div>
+<nav class="account-pagination" aria-label="Report pages"><button id="reportsPrevious" type="button">Previous</button><span id="reportsInfo" aria-live="polite"></span><button id="reportsNext" type="button">Next</button></nav></section>
+</div></main></div><script type="module" src="../../js/app.js"></script><script type="module" src="../../js/pages/report-management.js"></script></body></html>

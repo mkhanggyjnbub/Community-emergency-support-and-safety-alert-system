@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/pages/safety-circle.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body>
   <div class="app-shell">
@@ -35,9 +36,9 @@
               <div class="safety-circle__orbit safety-circle__orbit--middle" aria-hidden="true"></div>
               <div class="safety-circle__people" data-people></div>
               <div class="safety-circle__center">
-                <span class="safety-circle__center-icon" aria-hidden="true"><img src="../../assets/images/community-mark.svg" width="36" height="36" alt=""></span>
+                <span class="safety-circle__center-icon" aria-hidden="true"><img src="../../assets/images/SOS_Community.png" width="36" height="36" alt=""></span>
                 <span class="safety-circle__center-count" data-center-count></span>
-                <a class="safety-circle__button safety-circle__button--primary" href="join.html?mode=add" data-add-member>+ Add member</a>
+                <button class="safety-circle__button safety-circle__button--primary" type="button" data-add-member>+ Add member</button>
                 <div class="safety-circle__live-control" data-owner-live-control></div>
               </div>
             </div>
@@ -63,7 +64,7 @@
               <h2 id="joined-circles-title">Other Safety Circles</h2>
               <p>Circles you have joined or requested to join update automatically.</p>
             </div>
-            <a class="safety-circle__button safety-circle__button--primary" href="join.html">Join a Safety Circle</a>
+            <button class="safety-circle__button safety-circle__button--primary" type="button" data-join-circle>Join a Safety Circle</button>
           </div>
           <p class="safety-circle__joined-state" data-memberships-loading role="status">Loading other circles…</p>
           <div class="safety-circle__joined-state" data-memberships-error role="alert" hidden>

@@ -76,50 +76,56 @@ void main() {
     expect(provider.items.single.evidenceTitle, 'Keep me');
   });
 
-  test('UT088-03 save allows a new offline draft from cached preview', () async {
-    final repository = _EvidenceRepositoryFake();
-    final connectivity = ConnectivityProvider()..isOnline = false;
-    final provider = EvidenceProvider(repository, connectivity);
-    await provider.loadOfflinePreview(userId);
+  test(
+    'UT088-03 save allows a new offline draft from cached preview',
+    () async {
+      final repository = _EvidenceRepositoryFake();
+      final connectivity = ConnectivityProvider()..isOnline = false;
+      final provider = EvidenceProvider(repository, connectivity);
+      await provider.loadOfflinePreview(userId);
 
-    final saved = await provider.save(
-      const EvidenceDraft(
-        title: 'Offline evidence',
-        localFilePaths: ['photo.jpg'],
-      ),
-    );
-
-    expect(saved.evidenceTitle, 'Offline evidence');
-    expect(provider.isUnlocked, isFalse);
-    expect(provider.items.first.evidenceTitle, 'Offline evidence');
-  });
-
-  test('UT088-02 save rejects editing existing evidence while offline', () async {
-    final repository = _EvidenceRepositoryFake();
-    final connectivity = ConnectivityProvider()..isOnline = false;
-    final provider = EvidenceProvider(repository, connectivity);
-    await provider.loadOfflinePreview(userId);
-
-    await expectLater(
-      provider.save(
-        EvidenceDraft(
-          title: 'Edited evidence',
-          initial: _EvidenceRepositoryFake.evidence(),
+      final saved = await provider.save(
+        const EvidenceDraft(
+          title: 'Offline evidence',
+          localFilePaths: ['photo.jpg'],
         ),
-      ),
-      throwsA(
-        isA<AppFailure>()
-            .having((failure) => failure.kind, 'kind', FailureKind.network)
-            .having(
-              (failure) => failure.message,
-              'message',
-              'Reconnect before editing existing evidence.',
-            ),
-      ),
-    );
+      );
 
-    expect(repository.saveCalls, 0);
-  });
+      expect(saved.evidenceTitle, 'Offline evidence');
+      expect(provider.isUnlocked, isFalse);
+      expect(provider.items.first.evidenceTitle, 'Offline evidence');
+    },
+  );
+
+  test(
+    'UT088-02 save rejects editing existing evidence while offline',
+    () async {
+      final repository = _EvidenceRepositoryFake();
+      final connectivity = ConnectivityProvider()..isOnline = false;
+      final provider = EvidenceProvider(repository, connectivity);
+      await provider.loadOfflinePreview(userId);
+
+      await expectLater(
+        provider.save(
+          EvidenceDraft(
+            title: 'Edited evidence',
+            initial: _EvidenceRepositoryFake.evidence(),
+          ),
+        ),
+        throwsA(
+          isA<AppFailure>()
+              .having((failure) => failure.kind, 'kind', FailureKind.network)
+              .having(
+                (failure) => failure.message,
+                'message',
+                'Reconnect before editing existing evidence.',
+              ),
+        ),
+      );
+
+      expect(repository.saveCalls, 0);
+    },
+  );
 
   test('UT088-04 save rejects when no evidence user is available', () async {
     final repository = _EvidenceRepositoryFake();
@@ -138,6 +144,46 @@ void main() {
 
     expect(repository.saveCalls, 0);
   });
+
+  test(
+    'SOS evidence allows metadata edits but rejects attachment changes',
+    () async {
+      final repository = _EvidenceRepositoryFake();
+      final provider = EvidenceProvider(repository, ConnectivityProvider());
+      await provider.unlock(userId, '123456');
+      final initial = _EvidenceRepositoryFake.evidence(sourceType: 'SOS');
+
+      await provider.save(
+        EvidenceDraft(
+          title: 'Updated SOS title',
+          description: 'Updated SOS content',
+          retainedAttachments: initial.attachments,
+          initial: initial,
+        ),
+      );
+
+      await expectLater(
+        provider.save(
+          EvidenceDraft(
+            title: 'Remove SOS file',
+            retainedAttachments: const [],
+            initial: initial,
+          ),
+        ),
+        throwsA(
+          isA<AppFailure>()
+              .having((failure) => failure.kind, 'kind', FailureKind.validation)
+              .having(
+                (failure) => failure.message,
+                'message',
+                'Files captured for SOS evidence cannot be changed or removed.',
+              ),
+        ),
+      );
+
+      expect(repository.saveCalls, 1);
+    },
+  );
 
   test(
     'change PIN forwards all values and locks the evidence session',
@@ -171,6 +217,21 @@ void main() {
     );
 
     expect(repository.changedPin, isNull);
+  });
+
+  test('forgot PIN verifies OTP and resets through a one-time token', () async {
+    final repository = _EvidenceRepositoryFake();
+    final provider = EvidenceProvider(repository, ConnectivityProvider());
+
+    final expiresIn = await provider.requestPinRecovery(userId);
+    final recoveryToken = await provider.verifyPinRecoveryOtp(userId, '123456');
+    await provider.resetPin(userId, recoveryToken, '654321', '654321');
+
+    expect(expiresIn, 60);
+    expect(repository.verifiedRecoveryOtp, '123456');
+    expect(repository.resetPinValues, ('recovery-token', '654321', '654321'));
+    expect(provider.accessStatus?.hasPin, isTrue);
+    expect(provider.isUnlocked, isFalse);
   });
 
   test(
@@ -225,30 +286,34 @@ void main() {
 class _EvidenceRepositoryFake implements EvidenceRepository {
   String? verifiedPin;
   (String, String, String)? changedPin;
+  String? verifiedRecoveryOtp;
+  (String, String, String)? resetPinValues;
   int saveCalls = 0;
   Completer<List<EvidenceModel>>? getAllCompleter;
   final pendingSync = Completer<int>();
 
-  static EvidenceModel evidence({String title = 'Existing evidence'}) =>
-      EvidenceModel(
-        evidenceId: '018f47a0-7b7c-7000-8000-000000000010',
-        evidenceGroupId: '018f47a0-7b7c-7000-8000-000000000010',
-        versionNumber: 1,
-        versionStatus: 'ACTIVE',
-        sourceType: 'MANUAL',
-        evidenceTitle: title,
-        attachments: [
-          EvidenceAttachmentModel(
-            evidenceAttachmentId: '018f47a0-7b7c-7000-8000-000000000011',
-            mediaType: 'image',
-            fileUrl: 'https://example.test/file.jpg',
-            fileSizeBytes: 10,
-            sortOrder: 1,
-            createdAt: DateTime.utc(2026),
-          ),
-        ],
+  static EvidenceModel evidence({
+    String title = 'Existing evidence',
+    String sourceType = 'MANUAL',
+  }) => EvidenceModel(
+    evidenceId: '018f47a0-7b7c-7000-8000-000000000010',
+    evidenceGroupId: '018f47a0-7b7c-7000-8000-000000000010',
+    versionNumber: 1,
+    versionStatus: 'ACTIVE',
+    sourceType: sourceType,
+    evidenceTitle: title,
+    attachments: [
+      EvidenceAttachmentModel(
+        evidenceAttachmentId: '018f47a0-7b7c-7000-8000-000000000011',
+        mediaType: 'image',
+        fileUrl: 'https://example.test/file.jpg',
+        fileSizeBytes: 10,
+        sortOrder: 1,
         createdAt: DateTime.utc(2026),
-      );
+      ),
+    ],
+    createdAt: DateTime.utc(2026),
+  );
 
   @override
   Future<EvidenceAccessStatus> createPin(
@@ -265,6 +330,26 @@ class _EvidenceRepositoryFake implements EvidenceRepository {
     String confirmation,
   ) async {
     changedPin = (currentPin, newPin, confirmation);
+  }
+
+  @override
+  Future<int> requestPinRecovery(String userId) async => 60;
+
+  @override
+  Future<String> verifyPinRecoveryOtp(String userId, String otp) async {
+    verifiedRecoveryOtp = otp;
+    return 'recovery-token';
+  }
+
+  @override
+  Future<EvidenceAccessStatus> resetPin(
+    String userId,
+    String recoveryToken,
+    String newPin,
+    String confirmation,
+  ) async {
+    resetPinValues = (recoveryToken, newPin, confirmation);
+    return const EvidenceAccessStatus(isEnabled: true, hasPin: true);
   }
 
   @override

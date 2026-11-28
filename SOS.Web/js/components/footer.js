@@ -14,8 +14,9 @@ export async function mountFooter(element, session = null) {
   element.querySelector("[data-footer-year]").textContent = String(new Date().getFullYear());
 
   const isUser = ["Customer", "Supporter"].includes(session?.role);
-  if (session && !isUser) {
-    element.querySelectorAll("[data-user-only]").forEach((link) => link.remove());
+  const isStaff = session?.loginType === "STAFF";
+  if (!isUser) element.querySelectorAll("[data-user-only]").forEach((link) => link.remove());
+  if (isStaff) {
     const staffEntry = element.querySelector("[data-staff-entry]");
     staffEntry.textContent = "Staff Area ↗";
     staffEntry.href = new URL("pages/dashboard/dashboard.html", webRoot).href;

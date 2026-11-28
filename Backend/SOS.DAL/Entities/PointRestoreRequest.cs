@@ -33,5 +33,7 @@ public partial class PointRestoreRequest
 
     public virtual Staff? ReviewedByStaff { get; set; }
 
+    public virtual ICollection<SupportPointHistory> RestorationHistories { get; set; } = new List<SupportPointHistory>();
+
     public virtual SupportPointHistory? SupportPointHistory { get; set; }
 }

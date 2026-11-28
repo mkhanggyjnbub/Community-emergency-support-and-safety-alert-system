@@ -108,12 +108,6 @@ class ContactDao {
             settings.settingsUpdatedAt?.millisecondsSinceEpoch,
         ContactCacheStateTable.pendingSync: settings.pendingSync ? 1 : 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await transaction.update(
-        AppUserCacheTable.name,
-        {AppUserCacheTable.contentTemplate: settings.smsContent},
-        where: 'user_id = ?',
-        whereArgs: [user.id],
-      );
     });
   }
 
@@ -216,20 +210,14 @@ class ContactDao {
           }
         }
       }
-      // Persist before network synchronization so offline edits are not lost.
+      // Contacts are device-local. Commit the complete owner-scoped snapshot.
       await txn.insert(ContactCacheStateTable.name, {
         ContactCacheStateTable.ownerUserId: user.id,
         ContactCacheStateTable.fetchedAt: now,
         ContactCacheStateTable.smsContent: next.smsContent,
         ContactCacheStateTable.settingsUpdatedAt: now,
-        ContactCacheStateTable.pendingSync: 1,
+        ContactCacheStateTable.pendingSync: 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await txn.update(
-        AppUserCacheTable.name,
-        {AppUserCacheTable.contentTemplate: next.smsContent},
-        where: 'user_id = ?',
-        whereArgs: [user.id],
-      );
       final saved = await _readSettings(txn, user);
       checkSession();
       return saved;

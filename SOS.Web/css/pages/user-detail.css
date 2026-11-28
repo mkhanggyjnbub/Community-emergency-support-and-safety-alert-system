@@ -239,7 +239,7 @@
     display: none;
     align-items: center;
     justify-content: center;
-    z-index: 1000;
+    z-index: 1200;
 }
 .modal.active {
     display: flex;
@@ -443,38 +443,6 @@
     color: #64748b;
 }
 
-.restore-review-summary {
-    display: grid;
-    gap: 0.75rem;
-    margin: 0 0 1.25rem;
-    padding: 1rem;
-    background: #f8fafc;
-    border-radius: 0.5rem;
-}
-
-.restore-review-summary div {
-    display: grid;
-    grid-template-columns: 130px 1fr;
-    gap: 0.75rem;
-}
-
-.restore-review-summary dt {
-    color: #64748b;
-    font-size: 0.8125rem;
-    font-weight: 600;
-}
-
-.restore-review-summary dd {
-    margin: 0;
-    color: #0f172a;
-    overflow-wrap: anywhere;
-}
-
-#reviewNote {
-    resize: vertical;
-    font: inherit;
-}
-
 #reviewPointsHint {
     display: block;
     margin-top: 0.35rem;
@@ -506,6 +474,7 @@
 .account-page .contact-item svg { width:16px; height:16px; flex:none; color:var(--muted); }
 .account-page .header-actions { width:100%; }
 .account-page .action-grid { grid-template-columns:minmax(0,1fr); gap:.75rem; }
+.account-page .action-btn svg { width:18px; height:18px; flex:none; }
 .account-page .content-grid { display:flex; flex-direction:column; gap:1.5rem; min-width:0; }
 .account-page .credibility-section { grid-column:2; min-width:0; margin-top:0; }
 .account-page .info-card { border:1px solid var(--border); border-radius:12px; box-shadow:0 1px 3px #0f172a0d; overflow:hidden; }
@@ -527,3 +496,17 @@
 @media(max-width:1000px) { .account-page .detail-container { grid-template-columns:260px minmax(0,1fr); } .account-page .profile-header-card,.account-page .card-body,.account-page .card-header { padding:1.25rem; } }
 @media(max-width:800px) { .account-page .detail-container { grid-template-columns:minmax(0,1fr); } .account-page .profile-header-card { position:static; } .account-page .credibility-section { grid-column:1; } }
 @media(max-width:480px) { .account-page .stats-grid { grid-template-columns:1fr; } .account-page .modal-footer > button { flex:1; } }
+
+/* Keep sidebar email on one line; full email remains in Personal Information. */
+.account-page .contact-item > div { flex:1; }
+.account-page #emailValue { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; overflow-wrap:normal; }
+
+.account-page #btnEditProfile { color:var(--primary); border-color:var(--control-border); background:var(--surface-soft); }
+.account-page #btnEditProfile:hover { border-color:var(--primary); background:var(--surface-selected); }
+.account-page #btnToggleStatus { border:3px solid #d97706; color:#b45309; background:#fffbeb; }
+.account-page #btnToggleStatus:hover { background:#fef3c7; }
+.account-page #btnDeleteAccount { border:3px solid #dc2626; color:#b91c1c; background:#fff5f5; }
+.account-page #btnDeleteAccount:hover { background:#fee2e2; }
+.account-page #btnToggleStatus[data-action="activate"],.account-page #btnDeleteAccount[data-action="restore"] { color:var(--positive); border-color:var(--positive); background:var(--positive-soft); }
+
+.account-page .action-grid .action-btn { min-height:48px; }

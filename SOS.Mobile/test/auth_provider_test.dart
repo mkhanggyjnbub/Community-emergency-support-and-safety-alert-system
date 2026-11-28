@@ -88,7 +88,9 @@ void main() {
     final repository = _AuthRepositoryMock();
     final session = _SessionProviderMock();
     final pending = Completer<LoginResult>();
-    when(() => repository.login(any(), any())).thenAnswer((_) => pending.future);
+    when(
+      () => repository.login(any(), any()),
+    ).thenAnswer((_) => pending.future);
     when(
       () => session.establishSession(
         any(),
@@ -151,27 +153,63 @@ void main() {
     verifyNever(() => session.signOut());
   });
 
-  test('UT059-03 changePassword rejects a duplicate call while loading', () async {
+  test(
+    'UT059-03 changePassword rejects a duplicate call while loading',
+    () async {
+      final repository = _AuthRepositoryMock();
+      final session = _SessionProviderMock();
+      final pending = Completer<void>();
+      when(
+        () => repository.changePassword(any(), any(), any()),
+      ).thenAnswer((_) => pending.future);
+      when(() => session.signOut()).thenAnswer((_) async {});
+      final provider = AuthProvider(
+        repository: repository,
+        sessionProvider: session,
+      );
+
+      final first = provider.changePassword('old', 'new', 'new');
+      final duplicate = await provider.changePassword(
+        'old-2',
+        'new-2',
+        'new-2',
+      );
+
+      expect(duplicate, isFalse);
+      verify(() => repository.changePassword(any(), any(), any())).called(1);
+      pending.complete();
+      expect(await first, isTrue);
+      verify(() => session.signOut()).called(1);
+    },
+  );
+
+  test('password reset exposes email service unavailability', () async {
     final repository = _AuthRepositoryMock();
     final session = _SessionProviderMock();
-    final pending = Completer<void>();
     when(
-      () => repository.changePassword(any(), any(), any()),
-    ).thenAnswer((_) => pending.future);
-    when(() => session.signOut()).thenAnswer((_) async {});
+      () => repository.requestPasswordReset('mobile@example.test'),
+    ).thenThrow(
+      const AppFailure(
+        FailureKind.server,
+        "We couldn't send the password reset email. Please try again shortly.",
+        statusCode: 503,
+        retryAfterSeconds: 60,
+      ),
+    );
     final provider = AuthProvider(
       repository: repository,
       sessionProvider: session,
     );
 
-    final first = provider.changePassword('old', 'new', 'new');
-    final duplicate = await provider.changePassword('old-2', 'new-2', 'new-2');
+    final result = await provider.requestPasswordReset('mobile@example.test');
 
-    expect(duplicate, isFalse);
-    verify(() => repository.changePassword(any(), any(), any())).called(1);
-    pending.complete();
-    expect(await first, isTrue);
-    verify(() => session.signOut()).called(1);
+    expect(result, isFalse);
+    expect(provider.isLoading, isFalse);
+    expect(
+      provider.error,
+      "We couldn't send the password reset email. Please try again shortly.",
+    );
+    expect(provider.retryAfterSeconds, 60);
   });
 }
 

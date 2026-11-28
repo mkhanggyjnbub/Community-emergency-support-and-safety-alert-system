@@ -18,4 +18,16 @@ public sealed class LoginDeviceRepository(SosDbContext dbContext)
             && d.RevokedAt == null).ToListAsync(cancellationToken);
         foreach (var device in devices) device.RevokedAt = now;
     }
+
+    public async Task<bool> SetPushTokenAsync(Guid sessionId, Guid ownerId, bool isStaff, string token,
+        DateTime updatedAt, CancellationToken cancellationToken = default)
+    {
+        var device = await Entities.FirstOrDefaultAsync(item => item.LoginDeviceId == sessionId &&
+            item.RevokedAt == null && (isStaff ? item.StaffId == ownerId : item.AppUserId == ownerId), cancellationToken);
+        if (device is null) return false;
+        device.PushToken = token;
+        device.PushTokenUpdatedAt = updatedAt;
+        await DbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
 }

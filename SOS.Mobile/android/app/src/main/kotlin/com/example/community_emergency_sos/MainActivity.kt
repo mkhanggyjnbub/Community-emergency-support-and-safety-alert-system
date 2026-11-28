@@ -1,29 +1,70 @@
 package com.example.community_emergency_sos
 
 import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.BatteryManager
+import android.location.Geocoder
+import android.os.Handler
+import android.os.Looper
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.UUID
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "community_emergency_sos/emergency_communication"
         private const val PERMISSION_REQUEST_CODE = 4107
+        private const val SMS_RESULT_TIMEOUT_MS = 20_000L
+        private const val SMS_PART_INDEX = "partIndex"
     }
 
     private var permissionResult: MethodChannel.Result? = null
     private var requestedSms = false
     private var requestedCall = false
+    private var iotBleBridge: IotBleBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        iotBleBridge?.dispose()
+        iotBleBridge = IotBleBridge(this, flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "community_emergency_sos/live_location")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "deviceStatus" -> result.success(liveDeviceStatus())
+                    "reverseGeocode" -> {
+                        val latitude = call.argument<Double>("latitude")
+                        val longitude = call.argument<Double>("longitude")
+                        if (latitude == null || longitude == null || !Geocoder.isPresent()) {
+                            result.success(null)
+                        } else {
+                            // Geocoder can block on the OS provider; keep it off the UI thread.
+                            Thread {
+                                try {
+                                    @Suppress("DEPRECATION")
+                                    val address = Geocoder(applicationContext).getFromLocation(latitude, longitude, 1)
+                                        ?.firstOrNull()?.getAddressLine(0)
+                                    runOnUiThread { result.success(address) }
+                                } catch (_: Exception) {
+                                    runOnUiThread { result.error("geocoding_unavailable", "Address unavailable.", null) }
+                                }
+                            }.start()
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -33,6 +74,16 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun liveDeviceStatus(): Map<String, Any?> {
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        return mapOf(
+            "batteryPercentage" to if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else null,
+        )
     }
 
     private fun requestEmergencyPermissions(call: MethodCall, result: MethodChannel.Result) {
@@ -68,6 +119,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (iotBleBridge?.onPermissionResult(requestCode) == true) return
         if (requestCode != PERMISSION_REQUEST_CODE) return
         permissionResult?.success(permissionState())
         permissionResult = null
@@ -77,6 +129,12 @@ class MainActivity : FlutterActivity() {
         "smsGranted" to (!requestedSms || hasPermission(Manifest.permission.SEND_SMS)),
         "callGranted" to (!requestedCall || hasPermission(Manifest.permission.CALL_PHONE)),
     )
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        iotBleBridge?.dispose()
+        iotBleBridge = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
 
     private fun hasPermission(permission: String): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
@@ -94,17 +152,77 @@ class MainActivity : FlutterActivity() {
             result.error("invalid_sms", "Phone and message are required.", null)
             return
         }
-        try {
-            val manager = smsManagerForActiveSubscription()
-            val parts = manager.divideMessage(message)
-            if (parts.size > 1) {
-                manager.sendMultipartTextMessage(phone, null, parts, null, null)
-            } else {
-                manager.sendTextMessage(phone, null, message, null, null)
-            }
-            result.success(null)
+        val manager = smsManagerForActiveSubscription()
+        val parts = try {
+            manager.divideMessage(message)
         } catch (error: Exception) {
-            result.error("sms_failed", error.message ?: "Unable to send SMS.", null)
+            result.error("sms_failed", error.message ?: "Unable to prepare SMS.", null)
+            return
+        }
+        if (parts.isEmpty()) {
+            result.error("invalid_sms", "SMS has no sendable content.", null)
+            return
+        }
+
+        // A queued send is not a successful send. Android reports each part through sentIntent.
+        val action = "$packageName.SMS_SENT.${UUID.randomUUID()}"
+        val sentParts = mutableSetOf<Int>()
+        val handler = Handler(Looper.getMainLooper())
+        var finished = false
+        var registered = false
+        lateinit var receiver: BroadcastReceiver
+        lateinit var timeout: Runnable
+        fun finish(code: String?, detail: String? = null) {
+            if (finished) return
+            finished = true
+            handler.removeCallbacks(timeout)
+            if (registered) unregisterReceiver(receiver)
+            if (code == null) result.success(null) else result.error(code, detail, null)
+        }
+        receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val partIndex = intent.getIntExtra(SMS_PART_INDEX, -1)
+                if (partIndex !in parts.indices || !sentParts.add(partIndex)) return
+                if (resultCode != Activity.RESULT_OK) {
+                    if (intent.getBooleanExtra("noDefault", false)) {
+                        finish("sms_no_default_sim", "No default SMS SIM is selected.")
+                    } else {
+                        finish("sms_send_failed", "Android SMS send failed (code $resultCode).")
+                    }
+                } else if (sentParts.size == parts.size) {
+                    finish(null)
+                }
+            }
+        }
+        timeout = Runnable {
+            finish("sms_status_unknown", "Android did not confirm the SMS send in time.")
+        }
+        try {
+            val filter = IntentFilter(action)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+            registered = true
+            handler.postDelayed(timeout, SMS_RESULT_TIMEOUT_MS)
+            val sentIntents = ArrayList<PendingIntent>(parts.size)
+            for (index in parts.indices) {
+                val intent = Intent(action).setPackage(packageName).putExtra(SMS_PART_INDEX, index)
+                sentIntents.add(
+                    PendingIntent.getBroadcast(
+                        this, index, intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+            }
+            if (parts.size > 1) {
+                manager.sendMultipartTextMessage(phone, null, parts, sentIntents, null)
+            } else {
+                manager.sendTextMessage(phone, null, message, sentIntents.single(), null)
+            }
+        } catch (error: Exception) {
+            if (!finished) finish("sms_failed", error.message ?: "Unable to send SMS.")
         }
     }
 

@@ -41,9 +41,13 @@ for (const [id, role] of [
   ['UT078-02', 'Dispatcher'],
   ['UT078-03', 'MapModerator'],
 ]) {
-  test(`${id} requireAccess allows ${role} to manage accounts`, async () => {
+  test(`${id} requireAccess enforces Administrator-only access for ${role}`, async () => {
     vi.spyOn(authService, 'getSession').mockResolvedValue({ role, loginType: 'STAFF' });
-    assert.deepEqual(await accountService.requireAccess(), { role, loginType: 'STAFF' });
+    if (role === 'Administrator') {
+      assert.deepEqual(await accountService.requireAccess(), { role, loginType: 'STAFF' });
+    } else {
+      await assert.rejects(accountService.requireAccess(), error => error.status === 403);
+    }
   });
 }
 
@@ -132,15 +136,15 @@ test('UT079-07 fetchAccounts propagates an API rejection unchanged', async () =>
 test('account table renders untrusted fields as text and encodes detail links', () => {
   const body = new Element();
   const payload = '<img src=x onerror=alert(1)>';
-  renderAccountRows(body, [{ code: "A'&B", fullName: payload, email: payload, role: 'Customer', status: 'active' }], 'user', () => {});
-  assert.equal(body.children[0].children[1].textContent, payload);
+  renderAccountRows(body, [{ code: "A'&B", fullName: payload, email: payload, role: 'Customer', status: 'active' }], 'user');
+  assert.equal(body.children[0].children[1].children[0].textContent, payload);
   assert.equal(body.children[0].children[2].textContent, payload);
-  const link = body.children[0].children.at(-1).children[0];
+  const link = body.children[0].children[1].children[0];
   assert.equal(accountPageParameters(new URL(link.href, 'http://localhost')).get('id'), "A'&B");
 });
 test('an older user response cannot overwrite the newer staff tab', async () => {
   const originalAccess = accountService.requireAccess, originalFetch = accountService.fetchAccounts;
-  const ids = ['accountTableBody', 'searchAccount', 'roleFilter', 'statusFilter', 'ekycFilter', 'btnCreateAccount', 'previousPage', 'nextPage', 'pageInfo', 'thEkyc', 'userTabs', 'btnFilterSearch'];
+  const ids = ['accountTableBody', 'searchAccount', 'roleFilter', 'statusFilter', 'ekycFilter', 'btnCreateAccount', 'previousPage', 'nextPage', 'pageInfo', 'thEkyc', 'thEvidenceAccess', 'userTabs', 'btnFilterSearch'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
   const root = { getElementById: id => nodes[id], querySelectorAll: () => [] };
   const requests = [];
@@ -273,17 +277,28 @@ test('supporter account detail groups both point histories in one section', asyn
   assert.match(html, /data-account-point-history="support"/);
   assert.match(html, /id="accountCredibilityHistoryPanel"/);
   assert.match(html, /id="accountSupportHistoryPanel"/);
-  assert.match(html, /Cumulative points · No maximum/);
+  assert.match(html, /Cumulative points · Maximum 100/);
   assert.match(html, />Point History</);
 });
 
-test('account mutations are hidden from read-only staff and the current administrator', () => {
+test('account detail links to the standalone point restore workspace', async () => {
+  const detail = await readFile(new URL('../pages/user/user-detail.html', import.meta.url), 'utf8');
+  const restore = await readFile(new URL('../pages/credibility/restore-requests.html', import.meta.url), 'utf8');
+  assert.match(detail, /id="accountRestoreRequestsLink"/);
+  assert.doesNotMatch(detail, /id="reviewRestoreModal"/);
+  assert.match(restore, /id="restoreAccountsBody"/);
+  assert.match(restore, /id="restoreRequestsBody"/);
+  assert.match(restore, /<option value="credibility">/);
+  assert.match(restore, /<option value="support">/);
+  assert.match(restore, /id="viewOriginalReport"/);
+});
+
+test('list has no action column and exposes a native detail link for every staff role', () => {
   const body = new Element();
   const account = { id: 'self', code: 'ADMIN', fullName: 'Admin', role: 'Administrator', status: 'active' };
-  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Dispatcher', userId: 'other' });
-  assert.equal(body.children[0].children.at(-1).children.length, 1);
-  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Administrator', userId: 'self' });
-  assert.equal(body.children[0].children.at(-1).children.length, 1);
-  renderAccountRows(body, [account], 'staff', () => {}, { role: 'Administrator', userId: 'other' });
-  assert.equal(body.children[0].children.at(-1).children.length, 2);
+  for (const role of ['Dispatcher', 'Administrator']) {
+    renderAccountRows(body, [account], 'staff', { role, userId: 'other' });
+    assert.equal(body.children[0].children.length, 5);
+    assert.equal(body.children[0].children[1].children[0].tag, 'a');
+  }
 });

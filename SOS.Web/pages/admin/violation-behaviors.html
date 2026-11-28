@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="../../css/pages/violation-behaviors.css">
   <link rel="stylesheet" href="../../css/pages/account-management.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body class="account-page behavior-page">
   <div class="app-shell">
@@ -20,9 +21,9 @@
           <div>
             <p class="behavior-heading__eyebrow" data-role-label>Community rules</p>
             <h1 data-page-title>Violation Behaviors</h1>
-            <p class="account-description" data-page-description>Review behavior definitions used by the community safety system.</p>
+            <p class="account-description" data-page-description>Community rule definitions.</p>
           </div>
-          <button type="button" class="btn btn-primary" data-create>+ Create behavior</button>
+          <button type="button" class="btn btn-primary" data-create>+ New behavior</button>
         </header>
 
         <p class="behavior-feedback" data-feedback role="alert" tabindex="-1" hidden></p>
@@ -30,13 +31,14 @@
         <div class="behavior-audience-tabs" role="tablist" aria-label="Violation behavior audience">
           <button type="button" role="tab" aria-selected="true" data-audience="customer">Customer</button>
           <button type="button" role="tab" aria-selected="false" data-audience="supporter">Supporter</button>
+          <button type="button" role="tab" aria-selected="false" data-audience="general">General</button>
         </div>
 
         <section class="behavior-table-card" aria-labelledby="list-title">
           <div class="behavior-table-card__header">
             <div>
-              <h2 id="list-title">Configured behaviors</h2>
-              <p data-list-description>Definitions applicable to customers.</p>
+              <h2 id="list-title">Behaviors</h2>
+              <p data-list-description>Customer rules.</p>
             </div>
           </div>
           <div class="behavior-table-wrap">
@@ -64,16 +66,27 @@
         <dialog class="behavior-dialog" data-editor>
           <form data-editor-form>
             <div class="behavior-dialog__header">
-              <h2 data-editor-title>Create violation behavior</h2>
-              <p>Configure the rule definition and how it is classified.</p>
+              <h2 data-editor-title>Create behavior</h2>
             </div>
             <label>
-              Behavior code
-              <input name="behaviorCode" required minlength="2" maxlength="100"
-                     pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="FALSE_SOS_REPORT">
+              Target actor type
+              <select name="targetActorType" required>
+                <option value="customer">Customer</option>
+                <option value="supporter">Supporter</option>
+                <option value="general">General</option>
+              </select>
             </label>
             <label>
-              Behavior name
+              Code
+              <input name="behaviorCode" required minlength="1" maxlength="90"
+                     pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="FALSE_SOS_REPORT"
+                     aria-describedby="behaviorCodePreview">
+              <small class="behavior-code-preview" id="behaviorCodePreview">
+                Final code: <output data-behavior-code-preview>CUSTOMER_FALSE_SOS_REPORT</output>
+              </small>
+            </label>
+            <label>
+              Name
               <input name="behaviorName" required minlength="2" maxlength="150">
             </label>
             <label>
@@ -91,26 +104,26 @@
             </label>
             <label class="behavior-checkbox">
               <input name="isActive" type="checkbox" checked>
-              Active and available for enforcement
+              Active
             </label>
             <p class="behavior-dialog__error" data-editor-error role="alert" tabindex="-1"></p>
             <div class="behavior-dialog__actions">
               <button type="button" class="btn btn-secondary" data-editor-cancel>Cancel</button>
-              <button type="submit" class="btn btn-primary">Save behavior</button>
+              <button type="submit" class="btn btn-primary">Save</button>
             </div>
           </form>
         </dialog>
 
         <dialog class="behavior-dialog" data-delete-dialog>
           <div class="behavior-dialog__header">
-            <h2>Delete violation behavior?</h2>
+            <h2>Delete behavior?</h2>
             <p data-delete-name></p>
           </div>
-          <p>This is only allowed when no penalty or violation record uses this behavior. Otherwise, edit it and set it inactive.</p>
+          <p>An unused behavior will be deleted. If penalties, reports, or violation history reference it, the behavior will be deactivated instead.</p>
           <p class="behavior-dialog__error" data-delete-error role="alert" tabindex="-1"></p>
           <div class="behavior-dialog__actions">
             <button type="button" class="btn btn-secondary" data-delete-cancel>Cancel</button>
-            <button type="button" class="btn btn-danger-outline" data-confirm-delete>Delete behavior</button>
+            <button type="button" class="btn btn-danger-outline" data-confirm-delete>Delete</button>
           </div>
         </dialog>
       </div>

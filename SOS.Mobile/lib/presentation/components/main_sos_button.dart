@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +8,7 @@ import '../../app/theme.dart';
 import '../../models/sos_shortcut_model.dart';
 import '../../providers/sos_provider.dart';
 import '../screens/sos/sos_shortcut_management_screen.dart';
+import 'sos_close_dialog.dart';
 
 /// Shared SOS action used by every main navigation tab.
 ///
@@ -166,7 +167,9 @@ class _MainSosButtonState extends State<MainSosButton> {
       return null;
     }
     if (provider.canCancel) return provider.cancelCountdown;
-    if (provider.isSosActive) return provider.stopActiveSos;
+    if (provider.isSosActive) {
+      return () => unawaited(confirmAndStopActiveSos(context, provider));
+    }
     return null;
   }
 
@@ -297,7 +300,7 @@ class MainSosActionVisual extends StatelessWidget {
       height: 92,
       padding: EdgeInsets.all(active ? 3 : 4),
       decoration: BoxDecoration(
-        color: active ? _activeOuterRing2 : AppPalette.primarySoft,
+        color: active ? _activeOuterRing2 : HomePalette.primarySoft,
         shape: BoxShape.circle,
         border: active ? null : Border.all(color: _progressGreen, width: 5),
       ),
@@ -470,8 +473,8 @@ class _SosShortcutOverlayState extends State<_SosShortcutOverlay>
                   ? Icons.add_rounded
                   : shortcut?.icon ?? Icons.add_rounded,
               color: isCreate
-                  ? AppPalette.primaryDark
-                  : shortcut?.color ?? AppPalette.textMuted,
+                  ? HomePalette.primaryDark
+                  : shortcut?.color ?? HomePalette.textMuted,
               selected: widget.selected == index,
             ),
           ),
@@ -514,7 +517,7 @@ class _SosShortcutBubble extends StatelessWidget {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: selected ? color : AppPalette.surface,
+                color: selected ? color : HomePalette.surface,
                 shape: BoxShape.circle,
                 border: Border.all(color: color, width: selected ? 3 : 2),
                 boxShadow: const [
@@ -538,7 +541,7 @@ class _SosShortcutBubble extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: selected ? color : AppPalette.text,
+                color: selected ? color : HomePalette.text,
                 fontSize: 11,
                 height: 1.2,
                 fontWeight: FontWeight.w700,

@@ -4,12 +4,14 @@ abstract final class AppUserCacheTable {
   static const fullName = 'full_name';
   static const email = 'email';
   static const phoneNumber = 'phone_number';
+  static const isEkycVerified = 'is_ekyc_verified';
   static const avatarUrl = 'avatar_url';
   static const userType = 'user_type';
   static const credibilityScore = 'credibility_score';
   static const connectionCode = 'connection_code';
   static const createdAt = 'created_at';
   static const supporterStatus = 'supporter_status';
+  static const isAvailableForSupport = 'is_available_for_support';
   static const contentTemplate = 'content_template';
   static const countdownSeconds = 'countdown_seconds';
   static const autoRecordEvidence = 'auto_record_evidence';
@@ -144,6 +146,15 @@ abstract final class NotificationCacheTable {
   static const cacheFetchedAt = 'cache_fetched_at';
 }
 
+abstract final class DangerAlertStateTable {
+  static const name = 'danger_alert_state';
+  static const ownerUserId = 'owner_user_id';
+  static const targetType = 'target_type';
+  static const targetId = 'target_id';
+  static const riskLevel = 'risk_level';
+  static const acknowledgedAt = 'acknowledged_at';
+}
+
 abstract final class LocalLocationQueueTable {
   static const name = 'local_location_queue';
   static const locationId = 'location_id';
@@ -246,6 +257,7 @@ abstract final class LocalTableNames {
     DangerZoneCacheTable.name,
     RouteCacheTable.name,
     NotificationCacheTable.name,
+    DangerAlertStateTable.name,
     LocalSosRequestTable.name,
     LocalLocationQueueTable.name,
     LocalEvidenceTable.name,

@@ -9,6 +9,8 @@ public static class AuthConstants
     public const string EmailVerificationPurpose = "email_verification";
     public const string OtpPurpose = "otp";
     public const string PasswordResetPurpose = "password_reset";
+    public const string EvidenceRecoveryPurpose = "evidence_recovery";
+    public const string EvidenceAccessApprovalPurpose = "evidence_access_approval";
     public const string PendingStatus = "pending";
 
     // Must match ck_app_user user_type / status constraints in the database.

@@ -8,12 +8,15 @@ import '../data/repositories/safety_circle_repository.dart';
 import '../models/app_failure.dart';
 import '../models/safety_circle_model.dart';
 import 'location_service.dart';
+import 'live_device_status_service.dart';
 
 class LiveLocationSharingService extends ChangeNotifier {
   LiveLocationSharingService(this._repository, this._location);
 
   final SafetyCircleRepository _repository;
   final LocationService _location;
+  final LiveDeviceStatusService _deviceStatus = LiveDeviceStatusService();
+
   static const _intentKey = 'safety_circle_live_location_user';
   StreamSubscription<Position>? _subscription;
   Timer? _expiryTimer;
@@ -28,6 +31,7 @@ class LiveLocationSharingService extends ChangeNotifier {
     if (_userId == userId) return;
     await clearLocal();
     _userId = userId;
+    _deviceStatus.clear();
     error = null;
     var resumingHere = false;
     try {
@@ -43,7 +47,9 @@ class LiveLocationSharingService extends ChangeNotifier {
         if (_userId != userId) return;
         final current = await _location.getCurrentSharingPosition();
         if (_userId != userId) return;
-        status = await _repository.update(current);
+        final device = await _deviceStatus.capture();
+        if (_userId != userId) return;
+        status = await _repository.update(current, device: device);
         _startStream();
         _scheduleExpiry();
       } else if (!status.active) {
@@ -70,7 +76,9 @@ class LiveLocationSharingService extends ChangeNotifier {
       await _location.ensureSharingPermission();
       final first = await _location.getCurrentSharingPosition();
       if (_userId != userId) return;
-      status = await _repository.start(first, duration);
+      final device = await _deviceStatus.capture();
+      if (_userId != userId) return;
+      status = await _repository.start(first, duration, device: device);
       startedOnServer = true;
       if (_userId != userId) {
         await _repository.stop();
@@ -114,7 +122,9 @@ class LiveLocationSharingService extends ChangeNotifier {
         }
         _sending = true;
         try {
-          final updated = await _repository.update(position);
+          final device = await _deviceStatus.capture();
+          if (generation != _generation) return;
+          final updated = await _repository.update(position, device: device);
           if (generation != _generation) return;
           status = updated;
           error = null;
@@ -150,22 +160,30 @@ class LiveLocationSharingService extends ChangeNotifier {
     });
   }
 
-  Future<void> stop() async {
+  Future<void> stop({Duration? requestTimeout}) async {
     await clearLocal();
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_intentKey);
     try {
-      await _repository.stop();
+      final request = _repository.stop();
+      if (requestTimeout == null) {
+        await request;
+      } else {
+        await request.timeout(requestTimeout);
+      }
       status = const LiveLocationStatus(active: false);
       error = null;
     } catch (failure) {
-      error = _failureMessage(failure);
+      error = failure is TimeoutException
+          ? 'Could not confirm that live location sharing stopped on the server.'
+          : _failureMessage(failure);
     }
     notifyListeners();
   }
 
   Future<void> clearLocal() async {
     _generation++;
+    _deviceStatus.clear();
     _expiryTimer?.cancel();
     _expiryTimer = null;
     final subscription = _subscription;

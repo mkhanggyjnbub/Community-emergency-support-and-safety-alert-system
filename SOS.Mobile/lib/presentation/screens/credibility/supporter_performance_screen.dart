@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../providers/supporter_performance_provider.dart';
+import '../../components/app_page_chrome.dart';
 
 class SupporterPerformanceScreen extends StatefulWidget {
   const SupporterPerformanceScreen({super.key});
@@ -24,7 +26,10 @@ class _SupporterPerformanceScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Supporter Performance')),
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Performance'),
+      ),
       body: Consumer<SupporterPerformanceProvider>(
         builder: (context, provider, _) {
           if (provider.isLoading && provider.performance == null) {
@@ -57,14 +62,11 @@ class _SupporterPerformanceScreenState
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const Text(
-                  'Performance Overview',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Metrics are calculated directly from your rescue tasks.',
-                  style: TextStyle(color: Color(0xFF64748B), height: 1.4),
+                const AppPageIntro(
+                  icon: Icons.insights_rounded,
+                  title: 'Support performance',
+                  subtitle:
+                      'Review rescue volume, completion rate and average response time.',
                 ),
                 const SizedBox(height: 18),
                 GridView.count(
@@ -73,7 +75,7 @@ class _SupporterPerformanceScreenState
                   physics: const NeverScrollableScrollPhysics(),
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
-                  childAspectRatio: 1.35,
+                  mainAxisExtent: 150,
                   children: [
                     _Metric(
                       'Assigned',
@@ -134,13 +136,22 @@ class _Metric extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: const Color(0xFF0FAD7E)),
+        Icon(icon, color: AppPalette.primaryDark),
         const Spacer(),
-        Text(label, style: const TextStyle(color: Color(0xFF64748B))),
-        const SizedBox(height: 4),
         Text(
-          value,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          label,
+          maxLines: 2,
+          style: const TextStyle(color: Color(0xFF64748B), height: 1.2),
+        ),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
         ),
       ],
     ),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme.dart';
@@ -15,6 +15,8 @@ class MainBottomNavigation extends StatelessWidget {
   final int selectedIndex;
   final Widget? centerAction;
 
+  static const double sosBodyOverlap = 28;
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -29,8 +31,8 @@ class MainBottomNavigation extends StatelessWidget {
             top: 10,
             child: DecoratedBox(
               decoration: const BoxDecoration(
-                color: AppPalette.surface,
-                border: Border(top: BorderSide(color: AppPalette.border)),
+                color: HomePalette.surface,
+                border: Border(top: BorderSide(color: HomePalette.border)),
                 borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
               child: Padding(
@@ -58,9 +60,9 @@ class MainBottomNavigation extends StatelessWidget {
                     const SizedBox(width: 88),
                     Expanded(
                       child: _NavigationItem(
-                        label: 'Circle',
-                        icon: Icons.people_outline_rounded,
-                        selectedIcon: Icons.people_rounded,
+                        label: 'Timer',
+                        icon: Icons.timer_outlined,
+                        selectedIcon: Icons.timer_rounded,
                         selected: selectedIndex == 3,
                         onTap: () => _navigate(context, 3),
                       ),
@@ -79,7 +81,10 @@ class MainBottomNavigation extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(top: -28, child: centerAction ?? const MainSosButton()),
+          Positioned(
+            top: -sosBodyOverlap,
+            child: centerAction ?? const MainSosButton(),
+          ),
         ],
       ),
     );
@@ -100,7 +105,7 @@ class MainBottomNavigation extends StatelessWidget {
       case 2:
         Navigator.pushNamed(context, AppRoutes.map);
       case 3:
-        Navigator.pushNamed(context, AppRoutes.safetyCircle);
+        Navigator.pushNamed(context, AppRoutes.sosCountdown);
       case 4:
         Navigator.pushNamed(context, AppRoutes.settings);
     }
@@ -124,7 +129,7 @@ class _NavigationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppPalette.primaryDark : AppPalette.textMuted;
+    final color = selected ? HomePalette.primaryDark : HomePalette.textMuted;
 
     return Semantics(
       button: true,

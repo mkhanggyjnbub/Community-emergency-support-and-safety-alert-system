@@ -5,6 +5,8 @@ using SOS.BLL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Exceptions;
+using SOS.BLL.Mappings;
+using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -13,8 +15,36 @@ public sealed class AccountService(
     ILoginDeviceRepository devices, IAuthTokenRepository tokens, IAuthUnitOfWork unitOfWork, TimeProvider time,
     IRequestValidator<AccountListRequest> listValidator, IRequestValidator<CreateAccountRequest> createValidator,
     IRequestValidator<UpdateAccountBasicInfoRequest> profileValidator,
-    IRequestValidator<UpdateAccountStatusRequest> statusValidator) : IAccountService
+    IRequestValidator<UpdateAccountStatusRequest> statusValidator, ISupporterPerformanceRepository performance) : IAccountService
 {
+    public async Task<PromoteSupporterResponse?> PromoteToSupporterAsync(string code, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(code)) throw new RequestValidationException("A user account code is required.");
+        code = code.Trim();
+        var discovered = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, cancellationToken);
+        if (discovered is null) return null;
+        return await WriteAsync<PromoteSupporterResponse?>($"auth:owner:{discovered.AppUserId:N}", async ct =>
+        {
+            var user = await _userRepository.FirstOrDefaultAsync(u => u.AppUserId == discovered.AppUserId && u.ConnectionCode == code, ct);
+            if (user is null) return null;
+            if (user.Status != "active") throw new ConflictException("Only an active Customer account can be promoted to Supporter.");
+            // Repeated requests must not reset points or reactivate a suspended Supporter.
+            if (user.UserType == "Supporter") return new(user.AppUserId, user.ConnectionCode, user.UserType, user.SupporterStatus, false);
+            if (user.UserType != "Customer") throw new ConflictException("Only Customer accounts can be promoted to Supporter.");
+            if (string.Equals(user.SupporterStatus, "demoted", StringComparison.OrdinalIgnoreCase))
+                throw new ConflictException(
+                    "A demoted former Supporter must use the Supporter reinstatement workflow.");
+            var now = time.GetUtcNow().UtcDateTime;
+            user.UserType = "Supporter";
+            user.SupporterStatus = "active";
+            user.UpdatedAt = now;
+            await performance.InitializePointsIfMissingAsync(user.AppUserId, SupporterPointDefaults.InitialBalance, now, ct);
+            // Revoke old sessions so role claims cannot remain Customer after promotion.
+            await RevokeAsync(user.AppUserId, "user", now, ct);
+            return new(user.AppUserId, user.ConnectionCode, user.UserType, user.SupporterStatus, true);
+        }, cancellationToken);
+    }
+
     public async Task<AccountListResponse> GetAccountsAsync(AccountListRequest request, CancellationToken cancellationToken = default)
     {
         listValidator.ValidateAndThrow(request);
@@ -68,6 +98,7 @@ public sealed class AccountService(
                 PhoneNumber = user.PhoneNumber,
                 Role = user.UserType,
                 Status = user.Status,
+                CanRestoreRegistration = await CanRestoreRegistrationAsync(user, cancellationToken),
                 AvatarUrl = user.AvatarUrl,
                 JoinedAt = user.CreatedAt,
                 DateOfBirth = user.DateOfBirth,
@@ -81,7 +112,9 @@ public sealed class AccountService(
                 SupportPoints = user.SupporterPerformance?.CurrentSupportPoints,
                 TasksDone = user.SupporterPerformance is null ? null : user.SupporterPerformance.CompletedRescues + user.SupporterPerformance.CancelledRescues,
                 TasksResolved = user.SupporterPerformance?.CompletedRescues,
-                AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds
+                AvgResponseSeconds = user.SupporterPerformance?.AverageResponseSeconds,
+                SupporterStatus = user.SupporterStatus,
+                SupporterLifecycle = user.ToLifecycleSummary(time.GetUtcNow().UtcDateTime)
             };
         }
         else if (accountType.Equals("staff", StringComparison.OrdinalIgnoreCase))
@@ -164,6 +197,15 @@ public sealed class AccountService(
             {
                 var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
                 if (user is null) return false;
+                RejectPendingDeactivation(user.Status, status);
+                if (status != "active" && user.Status != "pending")
+                {
+                    var canRestoreRegistration = await CanRestoreRegistrationAsync(user, ct);
+                    if (status == "pending" && !canRestoreRegistration)
+                        throw new RequestValidationException("Only a suspended or deleted registration awaiting its first email verification can be restored to pending.");
+                    if (status != "pending" && canRestoreRegistration)
+                        throw new RequestValidationException("Restore this registration before making another status change.");
+                }
                 if (status == "active" && user.EmailVerifiedAt is null)
                     throw new RequestValidationException("Pending registration must verify its email before activation.");
                 user.Status = status; user.UpdatedAt = now;
@@ -172,6 +214,7 @@ public sealed class AccountService(
             {
                 var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, ct);
                 if (staff is null) return false;
+                RejectPendingDeactivation(staff.Status, status);
                 if (status != "active" && staff.Position == "Administrator" && staff.Status == "active"
                     && !await _staffRepository.ExistsAsync(s => s.StaffId != staff.StaffId && s.Position == "Administrator" && s.Status == "active", ct))
                     throw new RequestValidationException("The last active Administrator cannot be deactivated.");
@@ -182,6 +225,24 @@ public sealed class AccountService(
             if (status != "active") await RevokeAsync(detail.Id, type, now, ct);
             return true;
         }, cancellationToken);
+    }
+
+    private static void RejectPendingDeactivation(string currentStatus, string requestedStatus)
+    {
+        if (currentStatus == "pending" && requestedStatus is "suspended" or "deleted")
+            throw new RequestValidationException("An account awaiting email verification cannot be suspended or deleted.");
+    }
+
+    private async Task<bool> CanRestoreRegistrationAsync(SOS.DAL.Entities.AppUser user, CancellationToken ct)
+    {
+        if (user.Status is not ("suspended" or "deleted") || user.EmailVerifiedAt is not null || user.UserType != AuthConstants.CustomerUserType
+            || user.GoogleSub is not null || user.SuspensionIsPermanent || user.SuspendedUntil is not null)
+            return false;
+
+        // The old suspension or deletion updated the account and revoked the outstanding OTP in one transaction.
+        // PostgreSQL maintains updated_at itself, so the row transactions provide the evidence.
+        return await tokens.WasRegistrationChallengeRevokedWithAccountUpdateAsync(
+            user.AppUserId, AuthConstants.EmailVerificationPurpose, ct);
     }
 
     private async Task EnsureUniqueAsync(string type, string email, string? phone, Guid exceptId, CancellationToken ct)
@@ -230,6 +291,7 @@ public sealed class AccountService(
                     FullName = request.FullName,
                     PasswordHash = hashedPassword,
                     UserType = request.Role,
+                    CredibilityScore = 100,
                     Status = "pending",
                     ConnectionCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
                     CreatedAt = now,

@@ -5,4 +5,6 @@ public sealed record UpdatePenaltyDto(
     string PenaltyName,
     int CredibilityDeduction,
     int SuspensionMinutes,
-    bool IsActive);
+    bool IsActive,
+    bool IsPermanentSuspension = false,
+    int SupportPointDeduction = 0);

@@ -25,10 +25,11 @@ public sealed class DangerousRouteRealtimePublisher : IDangerousRouteRealtimePub
         Guid? ownerUserId,
         CancellationToken cancellationToken = default)
     {
-        var audience = IsPublic(route.Status) || wasPublic
+        var isPublic = IsPublic(route.Status, route.Visibility, route.ExpiresAt);
+        var audience = isPublic || wasPublic
             ? SafetyAlertHub.MapViewersGroup
             : SafetyAlertHub.MapManagersGroup;
-        var audiences = IsPublic(route.Status) || wasPublic || ownerUserId is null
+        var audiences = isPublic || wasPublic || ownerUserId is null
             ? [audience]
             : new[] { audience, SafetyAlertHub.UserGroup(ownerUserId.Value) };
         return SendAsync(
@@ -72,8 +73,10 @@ public sealed class DangerousRouteRealtimePublisher : IDangerousRouteRealtimePub
         }
     }
 
-    private static bool IsPublic(string status) =>
-        string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase);
+    private static bool IsPublic(string status, string visibility, DateTime? expiresAt) =>
+        string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(visibility, "public", StringComparison.OrdinalIgnoreCase)
+        && (expiresAt is null || expiresAt > DateTime.UtcNow);
 
     private sealed record DangerousRouteRealtimeChange(
         Guid RouteId,

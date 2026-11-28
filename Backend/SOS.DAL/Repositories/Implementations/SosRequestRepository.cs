@@ -18,7 +18,60 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
         await Entities
             .AsNoTracking()
             .Include(request => request.RequesterUser)
-            .Where(request => request.Status == "pending" || request.Status == "active")
+            .Include(request => request.RescueRequests)
+            .Where(request => request.Status == "pending" || request.Status == "active" ||
+                request.Status == "pending_confirmation")
+            .OrderByDescending(request => request.TriggeredAt)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<SosRequest>> GetActiveMapCandidatesAsync(
+        Guid actorId,
+        bool includeOwnRequests,
+        bool includeAssignedSupporterRequests,
+        IReadOnlyCollection<Guid> safetyCircleRequesterIds,
+        CancellationToken cancellationToken = default)
+    {
+        var participantIds = safetyCircleRequesterIds.ToArray();
+        return await Entities
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
+            .Where(request => request.Status == "pending" || request.Status == "active" ||
+                request.Status == "pending_confirmation")
+            .Where(request =>
+                (includeOwnRequests && request.RequesterUserId == actorId) ||
+                participantIds.Contains(request.RequesterUserId) ||
+                (includeAssignedSupporterRequests && request.RescueRequests.Any(rescue =>
+                    rescue.SupporterUserId == actorId &&
+                    (rescue.Status == "accepted" || rescue.Status == "en_route" ||
+                        rescue.Status == "arrived" || rescue.Status == "reserved"))))
+            .OrderByDescending(request => request.TriggeredAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<SosRequest?> GetActiveMapRequestAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        Entities
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
+            .SingleOrDefaultAsync(request =>
+                request.SosRequestId == sosRequestId &&
+                (request.Status == "pending" || request.Status == "active" ||
+                    request.Status == "pending_confirmation"),
+                cancellationToken);
+
+    public async Task<IReadOnlyList<SosRequest>> GetMonitoringAsync(
+        CancellationToken cancellationToken = default) =>
+        await Entities
+            .AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.RescueRequests)
+            .Where(request => request.Status == "pending" || request.Status == "active" ||
+                request.Status == "pending_confirmation" || request.Status == "resolved" ||
+                request.Status == "completed" || request.Status == "closed" ||
+                request.Status == "cancelled")
             .OrderByDescending(request => request.TriggeredAt)
             .ToListAsync(cancellationToken);
 
@@ -28,9 +81,38 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
     {
         return Entities
             .AsNoTracking()
+            .Include(request => request.RescueRequests)
             .SingleOrDefaultAsync(
                 request => request.SosRequestId == sosRequestId,
                 cancellationToken);
+    }
+
+    public Task<SosRequest?> GetTrackingAsync(
+        Guid sosRequestId,
+        CancellationToken cancellationToken = default) =>
+        Entities.AsNoTracking()
+            .Include(request => request.RequesterUser)
+            .Include(request => request.AdditionalRescueRequests)
+            .Include(request => request.CompletionConfirmations)
+            .Include(request => request.RescueRequests)
+                .ThenInclude(rescue => rescue.SupporterUser)
+            .SingleOrDefaultAsync(
+                request => request.SosRequestId == sosRequestId,
+                cancellationToken);
+
+    public async Task<IReadOnlyList<AdditionalRescueRequest>> GetAdditionalRescueRequestsAsync(
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
+        return await DbContext.AdditionalRescueRequests
+            .AsNoTracking()
+            .Include(request => request.SosRequest)
+            .Include(request => request.RequestingSupporterUser)
+            .OrderByDescending(request => request.CreatedAt)
+            .ThenByDescending(request => request.AdditionalRescueRequestId)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
     }
 
     public Task<SosRequest?> GetForUpdateAsync(

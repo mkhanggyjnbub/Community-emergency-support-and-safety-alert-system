@@ -1,5 +1,6 @@
 import { authService, loginPage } from "../../services/authService.js";
 import { storage } from "../../utils/storage.js";
+import { showNotice } from "../../components/systemDialog.js";
 
 export async function mountChangePassword(form) {
   if (!form) return;
@@ -40,7 +41,7 @@ export async function mountChangePassword(form) {
         newPassword: form.querySelector('#newPassword').value,
         confirmPassword: form.querySelector('#confirmPassword').value,
       });
-      window.alert('Password updated successfully. Please sign in again.');
+      await showNotice({ title: 'Password updated', message: 'Please sign in again with your new password.', tone: 'success' });
       window.location.assign(loginPage(loginType));
     } catch (error) {
       feedback.textContent = error.message || 'Unable to update password.';

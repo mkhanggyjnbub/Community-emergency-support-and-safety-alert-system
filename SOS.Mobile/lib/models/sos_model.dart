@@ -14,6 +14,7 @@ class ActiveSosMapItem {
     required this.status,
     required this.triggeredAt,
     this.locationAccuracyM,
+    this.acceptedSupporterCount = 0,
   });
 
   final String id;
@@ -26,6 +27,7 @@ class ActiveSosMapItem {
   final String dangerLevel;
   final String status;
   final DateTime triggeredAt;
+  final int acceptedSupporterCount;
 
   factory ActiveSosMapItem.fromApiJson(Map<String, Object?> json) {
     DateTime readDate(String key) {
@@ -47,6 +49,226 @@ class ActiveSosMapItem {
       dangerLevel: json['dangerLevel']! as String,
       status: json['status']! as String,
       triggeredAt: readDate('triggeredAt'),
+      acceptedSupporterCount:
+          (json['acceptedSupporterCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class SosMapDetails {
+  const SosMapDetails({
+    required this.id,
+    required this.requesterName,
+    this.requesterPhoneNumber,
+    this.requesterAvatarUrl,
+    this.sosImageUrl,
+  });
+
+  final String id;
+  final String requesterName;
+  final String? requesterPhoneNumber;
+  final String? requesterAvatarUrl;
+  final String? sosImageUrl;
+
+  factory SosMapDetails.fromApiJson(Map<String, Object?> json) => SosMapDetails(
+    id: json['sosRequestId']! as String,
+    requesterName: json['requesterName']! as String,
+    requesterPhoneNumber: json['requesterPhoneNumber'] as String?,
+    requesterAvatarUrl: json['requesterAvatarUrl'] as String?,
+    sosImageUrl: json['sosImageUrl'] as String?,
+  );
+}
+
+class SosTrackingSupporter {
+  const SosTrackingSupporter({
+    required this.rescueRequestId,
+    required this.supporterUserId,
+    required this.supporterName,
+    required this.status,
+    this.additionalRescueRequestId,
+    this.supporterAvatarUrl,
+    this.supporterPhoneNumber,
+    this.respondedAt,
+  });
+
+  final String rescueRequestId;
+  final String supporterUserId;
+  final String? additionalRescueRequestId;
+  final String supporterName;
+  final String? supporterAvatarUrl;
+  final String? supporterPhoneNumber;
+  final String status;
+  final DateTime? respondedAt;
+
+  factory SosTrackingSupporter.fromApiJson(Map<String, Object?> json) =>
+      SosTrackingSupporter(
+        rescueRequestId: json['rescueRequestId']! as String,
+        supporterUserId: json['supporterUserId']! as String,
+        additionalRescueRequestId: json['additionalRescueRequestId'] as String?,
+        supporterName: json['supporterName']! as String,
+        supporterAvatarUrl: json['supporterAvatarUrl'] as String?,
+        supporterPhoneNumber: json['supporterPhoneNumber'] as String?,
+        status: json['status']! as String,
+        respondedAt: DateTime.tryParse(json['respondedAt']?.toString() ?? ''),
+      );
+}
+
+class SosTrackingAdditionalRescueRequest {
+  const SosTrackingAdditionalRescueRequest({
+    required this.id,
+    required this.requestingRescueRequestId,
+    required this.requestingSupporterUserId,
+    required this.reason,
+    required this.requestedSupporterCount,
+    required this.acceptedSupporterCount,
+    required this.status,
+    required this.createdAt,
+    required this.expiresAt,
+    this.fulfilledAt,
+  });
+
+  final String id;
+  final String requestingRescueRequestId;
+  final String requestingSupporterUserId;
+  final String reason;
+  final int requestedSupporterCount;
+  final int acceptedSupporterCount;
+  final String status;
+  final DateTime createdAt;
+  final DateTime expiresAt;
+  final DateTime? fulfilledAt;
+
+  factory SosTrackingAdditionalRescueRequest.fromApiJson(
+    Map<String, Object?> json,
+  ) => SosTrackingAdditionalRescueRequest(
+    id: json['additionalRescueRequestId']! as String,
+    requestingRescueRequestId: json['requestingRescueRequestId']! as String,
+    requestingSupporterUserId: json['requestingSupporterUserId']! as String,
+    reason: json['reason']! as String,
+    requestedSupporterCount: (json['requestedSupporterCount']! as num).toInt(),
+    acceptedSupporterCount: (json['acceptedSupporterCount']! as num).toInt(),
+    status: json['status']! as String,
+    createdAt: DateTime.parse(json['createdAt']! as String).toUtc(),
+    expiresAt: DateTime.parse(json['expiresAt']! as String).toUtc(),
+    fulfilledAt: json['fulfilledAt'] is String
+        ? DateTime.parse(json['fulfilledAt']! as String).toUtc()
+        : null,
+  );
+}
+
+class SosCompletionConfirmation {
+  const SosCompletionConfirmation({
+    required this.id,
+    required this.initiatedByRescueRequestId,
+    required this.attemptNumber,
+    required this.status,
+    required this.startedAt,
+    required this.expiresAt,
+    this.respondedAt,
+  });
+
+  final String id;
+  final String initiatedByRescueRequestId;
+  final int attemptNumber;
+  final String status;
+  final DateTime startedAt;
+  final DateTime expiresAt;
+  final DateTime? respondedAt;
+
+  bool get isPending => status == 'pending';
+
+  factory SosCompletionConfirmation.fromApiJson(Map<String, Object?> json) =>
+      SosCompletionConfirmation(
+        id: json['confirmationId']! as String,
+        initiatedByRescueRequestId:
+            json['initiatedByRescueRequestId']! as String,
+        attemptNumber: (json['attemptNumber']! as num).toInt(),
+        status: json['status']! as String,
+        startedAt: DateTime.parse(json['startedAt']! as String).toUtc(),
+        expiresAt: DateTime.parse(json['expiresAt']! as String).toUtc(),
+        respondedAt: json['respondedAt'] is String
+            ? DateTime.parse(json['respondedAt']! as String).toUtc()
+            : null,
+      );
+}
+
+class SosCompletionDecision {
+  const SosCompletionDecision({
+    required this.confirmationId,
+    required this.sosRequestId,
+    required this.sosStatus,
+    required this.outcome,
+    required this.respondedAt,
+    required this.autoClosed,
+  });
+
+  final String confirmationId;
+  final String sosRequestId;
+  final String sosStatus;
+  final String outcome;
+  final DateTime respondedAt;
+  final bool autoClosed;
+
+  factory SosCompletionDecision.fromApiJson(Map<String, Object?> json) =>
+      SosCompletionDecision(
+        confirmationId: json['confirmationId']! as String,
+        sosRequestId: json['sosRequestId']! as String,
+        sosStatus: json['sosStatus']! as String,
+        outcome: json['outcome']! as String,
+        respondedAt: DateTime.parse(json['respondedAt']! as String).toUtc(),
+        autoClosed: json['autoClosed'] == true,
+      );
+}
+
+class SosTrackingSnapshot {
+  const SosTrackingSnapshot({
+    required this.sosRequestId,
+    required this.supporters,
+    this.acceptedSupporterCount = 0,
+    this.additionalRescueRequests = const [],
+    this.completionConfirmation,
+  });
+
+  final String sosRequestId;
+  final List<SosTrackingSupporter> supporters;
+  final int acceptedSupporterCount;
+  final List<SosTrackingAdditionalRescueRequest> additionalRescueRequests;
+  final SosCompletionConfirmation? completionConfirmation;
+
+  factory SosTrackingSnapshot.fromApiJson(Map<String, Object?> json) {
+    final supporters = json['supporters'];
+    if (supporters is! List) {
+      throw const FormatException('SOS tracking supporters must be a list.');
+    }
+    final additionalRequests = json['additionalRescueRequests'];
+    if (additionalRequests != null && additionalRequests is! List) {
+      throw const FormatException(
+        'SOS tracking additional rescue requests must be a list.',
+      );
+    }
+    return SosTrackingSnapshot(
+      sosRequestId: json['sosRequestId']! as String,
+      acceptedSupporterCount:
+          (json['acceptedSupporterCount'] as num?)?.toInt() ?? 0,
+      supporters: supporters
+          .map(
+            (item) => SosTrackingSupporter.fromApiJson(
+              Map<String, Object?>.from(item as Map),
+            ),
+          )
+          .toList(growable: false),
+      additionalRescueRequests: (additionalRequests as List? ?? const [])
+          .map(
+            (item) => SosTrackingAdditionalRescueRequest.fromApiJson(
+              Map<String, Object?>.from(item as Map),
+            ),
+          )
+          .toList(growable: false),
+      completionConfirmation: json['completionConfirmation'] is Map
+          ? SosCompletionConfirmation.fromApiJson(
+              Map<String, Object?>.from(json['completionConfirmation']! as Map),
+            )
+          : null,
     );
   }
 }

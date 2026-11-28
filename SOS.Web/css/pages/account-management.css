@@ -41,3 +41,33 @@
 
 .account-page .btn-icon { border-radius:5px; cursor:pointer; }
 .account-page .btn-icon svg { display:block; }
+
+.account-role-switch{display:inline-flex;align-items:center;gap:9px;padding:6px 0;border:0;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}
+.account-role-switch__track{display:inline-block;position:relative;flex-shrink:0;width:36px;height:22px;border-radius:20px;background:#cdd4c3;transition:background .2s}
+.account-role-switch__track::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #24301430;transition:transform .2s}
+.account-role-switch[aria-checked="true"] .account-role-switch__track{background:#779e47}.account-role-switch[aria-checked="true"] .account-role-switch__track::after{transform:translateX(14px)}
+.account-role-switch:focus-visible{outline:2px solid #779e47;outline-offset:5px;border-radius:5px}.account-role-switch:disabled{cursor:default}.account-role-switch[aria-checked="false"]:disabled{opacity:.5}
+.account-promotion-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;border:1px solid #dbe4ce;border-radius:22px;padding:28px;color:#303b21;background:#fff;box-shadow:0 20px 70px #15251033}
+.account-promotion-dialog::backdrop{background:#24301980;backdrop-filter:blur(3px)}.account-promotion-dialog h2{font-size:22px;margin:0 0 16px}.account-promotion-dialog p{line-height:1.6;overflow-wrap:anywhere}.account-promotion-dialog__hint{font-size:13px;color:#788268}.account-promotion-dialog__actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:24px}.account-promotion-dialog__actions button{padding:10px 18px;border-radius:12px;cursor:pointer}
+
+.account-promotion-dialog__actions .btn-primary{background:#34451f;color:#fff;border:1px solid #34451f;font:inherit;font-size:14px;font-weight:600}.account-promotion-dialog__actions .btn-outline{background:#fff;color:#42532d;border:1px solid #c8d4b8;font:inherit;font-size:14px}.account-promotion-dialog__actions button:focus-visible{outline:2px solid #779e47;outline-offset:3px}
+.account-support-bar { position: relative; height: 16px; margin: .9rem 0 0; border: 1px solid #cbd5e1; border-radius: 999px; background: #e2e8f0; box-shadow: inset 0 1px 2px #0f172a1a; }
+.account-support-bar > span { position: relative; z-index: 2; display: block; width: 0; height: 100%; border-radius: inherit; background: #0f172a38; transition: width .25s ease; }
+.account-support-bar > span::after { position: absolute; top: 50%; right: -6px; width: 12px; height: 22px; content: ""; translate: 0 -50%; border: 2px solid #fff; border-radius: 999px; background: #0f172a; box-shadow: 0 1px 5px #0f172a59; }
+.account-support-bar > i { position: absolute; z-index: 3; top: -4px; bottom: -4px; width: 2px; translate: -50% 0; border-radius: 999px; background: #475569bf; }
+.account-support-scale { position: relative; height: 1.55rem; margin-top: .35rem; color: #475569; font-size: .75rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.account-support-scale span { position: absolute; translate: -50% 0; }.account-support-scale span:first-child { left: 0; translate: 0 0; }.account-support-scale span:last-child { translate: -100% 0; }
+.account-support-zones { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .35rem; margin-top: .2rem; text-align:center; }.account-support-zones span { display:flex;min-width:0;flex-direction:column;line-height:1.25; }.account-support-zones strong { font-size:.76rem;font-variant-numeric:tabular-nums; }.account-support-zones small { font-size:.7rem;font-weight:700; }.account-support-zones [data-zone="demoted"] { color:#b91c1c; }.account-support-zones [data-zone="probation"] { color:#b45309; }.account-support-zones [data-zone="active"] { color:#15803d; }
+.account-lifecycle { margin: 1rem 0; padding: 1rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+.account-lifecycle[data-status="active"] { border-color:#86efac;background:#f0fdf4; }.account-lifecycle[data-status="probation"],.account-lifecycle[data-status="demotion_pending"] { border-color:#fcd34d;background:#fffbeb; }.account-lifecycle[data-status="demoted"] { border-color:#fca5a5;background:#fff7f7; }
+.account-lifecycle header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.account-lifecycle header h3 { margin: 0; }
+.account-lifecycle header span { padding: .3rem .65rem; border-radius: 999px; color: #166534; background: #dcfce7; font-size: .72rem; font-weight: 800; }
+.account-lifecycle header span[data-status="probation"], .account-lifecycle header span[data-status="demotion_pending"] { color: #92400e; background: #fef3c7; }
+.account-lifecycle header span[data-status="demoted"] { color: #991b1b; background: #fee2e2; }
+.account-lifecycle dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; font-size: .8rem; }
+.account-lifecycle dt { color: #64748b; font-weight: 700; }
+.account-lifecycle dd { margin: 0; }
+.account-lifecycle-events div { display: grid; gap: .2rem; margin-top: .5rem; padding: .65rem .8rem; border-left: 3px solid #94a3b8; background: #fff; }
+.account-lifecycle-events strong { text-transform: capitalize; }
+.account-lifecycle-events span { color: #64748b; font-size: .75rem; }

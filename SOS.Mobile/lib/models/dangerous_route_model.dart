@@ -37,6 +37,9 @@ class DangerousRouteModel {
     this.pendingChangeType,
     this.pendingChangeStatus,
     this.updatedAt,
+    this.expiresAt,
+    this.visibility = 'public',
+    this.verificationEligibleAt,
   });
 
   factory DangerousRouteModel.fromJson(
@@ -70,6 +73,11 @@ class DangerousRouteModel {
         DateTime.tryParse(json['createdAt'] as String? ?? '') ??
         DateTime.fromMillisecondsSinceEpoch(0),
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
+    expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? ''),
+    visibility: json['visibility'] as String? ?? 'public',
+    verificationEligibleAt: DateTime.tryParse(
+      json['verificationEligibleAt'] as String? ?? '',
+    ),
   );
 
   final String id;
@@ -89,6 +97,15 @@ class DangerousRouteModel {
   final String? pendingChangeStatus;
   final DateTime createdAt;
   final DateTime? updatedAt;
+  final DateTime? expiresAt;
+  final String visibility;
+  final DateTime? verificationEligibleAt;
+
+  bool isSafetyVerificationDue(DateTime now) =>
+      verificationEligibleAt != null &&
+      !now.isBefore(verificationEligibleAt!) &&
+      expiresAt != null &&
+      now.isBefore(expiresAt!);
 
   bool get hasValidCoordinates =>
       _valid(startLatitude, startLongitude) &&
@@ -188,6 +205,8 @@ class CreateDangerousRouteInput {
     this.description,
     this.imagePath,
     this.pathCoordinates = const [],
+    this.expiresAt,
+    this.visibility = 'public',
   });
 
   final String name;
@@ -199,6 +218,8 @@ class CreateDangerousRouteInput {
   final double endLatitude;
   final double endLongitude;
   final String riskLevel;
+  final DateTime? expiresAt;
+  final String visibility;
 
   Map<String, Object?> toJson() => {
     'routeName': name,
@@ -208,6 +229,8 @@ class CreateDangerousRouteInput {
     'endLatitude': endLatitude,
     'endLongitude': endLongitude,
     'riskLevel': riskLevel,
+    'expiresAt': expiresAt?.toUtc().toIso8601String(),
+    'visibility': visibility,
     'pathCoordinates': pathCoordinates
         .map((point) => point.toJson())
         .toList(growable: false),

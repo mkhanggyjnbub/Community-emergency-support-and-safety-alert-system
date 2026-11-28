@@ -75,12 +75,13 @@
 	<key>NSContactsUsageDescription</key>
 	<string>Chọn người thân để thêm vào danh sách liên hệ SOS.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Share your live location with your Safety Circle while the app is open.</string>
+	<string>Use your location for SOS alerts, nearby support requests, and Safety Circle sharing.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Continue sharing your live location with authorized Safety Circles in the background.</string>
+	<string>Update your location in the background while support availability or authorized Safety Circle sharing is enabled.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>remote-notification</string>
 	</array>
 </dict>
 </plist>

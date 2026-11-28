@@ -1,5 +1,7 @@
 import java.io.IOException
 import java.util.Properties
+import java.util.Base64
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 plugins {
@@ -9,7 +11,42 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Firebase client configuration is environment-specific and ignored by Git.
+// Keep ordinary builds working until google-services.json is provisioned.
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 val releaseKeyFile = rootProject.file("key.properties")
+// Flutter encodes both --dart-define and --dart-define-from-file here.
+val dartDefines = (project.findProperty("dart-defines") as? String).orEmpty()
+    .split(',').filter { it.isNotBlank() }.associate {
+        val value = String(Base64.getDecoder().decode(it), Charsets.UTF_8)
+        value.substringBefore('=') to value.substringAfter('=', "")
+    }
+val connection = dartDefines["API_CONNECTION"] ?: "auto"
+val wanRelease = connection == "wan" || listOf("API_BASE_URL", "SIGNALR_HUB_URL").any {
+    dartDefines[it].orEmpty().startsWith("https:")
+}
+val checkReleaseConnection by tasks.registering {
+    doLast {
+        check(connection in listOf("auto", "usb", "lan", "wan")) { "Invalid API_CONNECTION." }
+        if (wanRelease) {
+            mapOf("API_BASE_URL" to "/api", "SIGNALR_HUB_URL" to "/hubs/safety-alerts").forEach { (key, path) ->
+                val uri = runCatching { URI(dartDefines[key].orEmpty()) }.getOrNull()
+                check(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
+                    uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
+                    uri.path == path && uri.host !in listOf("localhost", "127.0.0.1", "10.0.2.2", "[::1]")) {
+                    "$key must be an explicit public HTTPS URL ending in $path for WAN release."
+                }
+            }
+            val clientId = dartDefines["GOOGLE_SERVER_CLIENT_ID"]
+            check(clientId == null || clientId.matches(Regex("[A-Za-z0-9-]+\\.apps\\.googleusercontent\\.com"))) {
+                "GOOGLE_SERVER_CLIENT_ID must be a Web OAuth client ID."
+            }
+        }
+    }
+}
 val releaseKeys = Properties().apply {
     if (releaseKeyFile.isFile) releaseKeyFile.inputStream().use { load(it) }
 }
@@ -60,12 +97,17 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            manifestPlaceholders["releaseNetworkSecurityConfig"] =
+                if (wanRelease) "@xml/wan_network_security_config" else "@xml/release_network_security_config"
         }
     }
 }
 
 tasks.matching { it.name == "validateSigningRelease" }.configureEach {
     dependsOn(checkReleaseKey)
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(checkReleaseConnection)
 }
 
 kotlin {

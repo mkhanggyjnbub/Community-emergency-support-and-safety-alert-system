@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SOS.BLL.DTOs.Comments;
 
 public sealed record CommentListRequest(
@@ -11,7 +13,13 @@ public sealed record CreateCommentRequest(
     string TargetType,
     Guid TargetId,
     string Content,
-    Guid? ParentCommentId = null);
+    Guid? ParentCommentId = null,
+    Guid? ClientRequestId = null);
+
+public sealed record CommentCreateErrorResponse(
+    string Code,
+    string Message,
+    int? RetryAfterSeconds = null);
 
 public sealed record DeleteCommentRequest(string? Reason = null);
 
@@ -34,7 +42,9 @@ public sealed record CommentResponse(
     DateTime UpdatedAt,
     bool CanDelete,
     bool CanReport,
-    int PendingReportCount);
+    int PendingReportCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CooldownSeconds = null,
+    string Status = "published");
 
 public sealed record CommentListResponse(
     IReadOnlyList<CommentResponse> Items,

@@ -2,12 +2,17 @@ import 'package:community_emergency_sos/data/repositories/credibility_repository
 import 'package:community_emergency_sos/models/credibility_model.dart';
 import 'package:community_emergency_sos/presentation/screens/credibility/credibility_task_screen.dart';
 import 'package:community_emergency_sos/providers/credibility_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 void main() {
   testWidgets('validates short restore request content', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final repository = _FakeCredibilityRepository();
     await tester.pumpWidget(
       ChangeNotifierProvider(
@@ -28,6 +33,7 @@ void main() {
       findsOneWidget,
     );
     expect(repository.createCallCount, 0);
+    expect(tester.takeException(), isNull);
   });
 }
 
@@ -40,6 +46,10 @@ CredibilityHistoryModel _history() => CredibilityHistoryModel(
 );
 
 class _FakeCredibilityRepository implements CredibilityRepository {
+  @override
+  Future<CredibilityAccessStatusModel> getAccessStatus({String? targetUserId}) =>
+      throw UnimplementedError();
+
   int createCallCount = 0;
 
   @override
@@ -57,6 +67,13 @@ class _FakeCredibilityRepository implements CredibilityRepository {
       createdAt: DateTime.utc(2026, 10, 6),
     );
   }
+
+  @override
+  Future<CredibilityCheckInModel> getCheckInStatus() =>
+      throw UnimplementedError();
+
+  @override
+  Future<CredibilityCheckInModel> checkIn() => throw UnimplementedError();
 
   @override
   Future<CredibilityModel> getCurrentCredibility({String? targetUserId}) =>

@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'tables/local_tables.dart';
 
 abstract final class LocalDatabaseSchema {
-  static const version = 16;
+  static const version = 19;
 
   static const _nowEpochMilliseconds =
       '(CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000)';
@@ -27,6 +27,22 @@ abstract final class LocalDatabaseSchema {
     int newVersion,
   ) async {
     if (oldVersion >= version) return;
+    if (oldVersion >= 4 &&
+        oldVersion < 19 &&
+        newVersion >= 19 &&
+        !await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          AppUserCacheTable.isEkycVerified,
+        )) {
+      // Preserve existing users/outboxes; unknown verification stays null until
+      // the next authoritative profile response.
+      await database.execute(
+        'ALTER TABLE ${AppUserCacheTable.name} ADD COLUMN '
+        '${AppUserCacheTable.isEkycVerified} INTEGER '
+        'CHECK(${AppUserCacheTable.isEkycVerified} IN (0, 1))',
+      );
+    }
     if (oldVersion < 4) {
       await _migrateToVersion4WithBackups(database);
       await _repairContactPriorities(database);
@@ -51,6 +67,27 @@ abstract final class LocalDatabaseSchema {
           );
         }
       }
+    }
+    if (oldVersion < 17 &&
+        newVersion >= 17 &&
+        await _tableExists(database, AppUserCacheTable.name) &&
+        !await _columnExists(
+          database,
+          AppUserCacheTable.name,
+          AppUserCacheTable.isAvailableForSupport,
+        )) {
+      await database.execute(
+        'ALTER TABLE ${AppUserCacheTable.name} '
+        'ADD COLUMN ${AppUserCacheTable.isAvailableForSupport} INTEGER NOT NULL '
+        'DEFAULT 0 CHECK(${AppUserCacheTable.isAvailableForSupport} IN (0, 1))',
+      );
+    }
+    if (oldVersion < 18 && newVersion >= 18) {
+      await database.execute(_createDangerAlertStateTableStatement);
+      await database.execute(
+        'CREATE INDEX IF NOT EXISTS ix_danger_alert_state_owner '
+        'ON ${DangerAlertStateTable.name}(owner_user_id)',
+      );
     }
     if (oldVersion < 5) await _migrateEvidenceToVersion5(database);
     if (oldVersion < 6) await _migrateEvidenceAttachmentsToVersion6(database);
@@ -650,12 +687,15 @@ abstract final class LocalDatabaseSchema {
         user_type TEXT NOT NULL CHECK(length(user_type) BETWEEN 1 AND 30),
         credibility_score INTEGER NOT NULL DEFAULT 0 CHECK(credibility_score >= 0),
         support_points INTEGER,
+        is_ekyc_verified INTEGER CHECK(is_ekyc_verified IN (0, 1)),
         gender TEXT,
         date_of_birth TEXT,
         address TEXT,
         connection_code TEXT CHECK(connection_code IS NULL OR length(connection_code) <= 50),
         created_at INTEGER,
         supporter_status TEXT CHECK(supporter_status IS NULL OR length(supporter_status) <= 30),
+        is_available_for_support INTEGER NOT NULL DEFAULT 0
+          CHECK(is_available_for_support IN (0, 1)),
         content_template TEXT NOT NULL DEFAULT ''
           CHECK(length(content_template) <= 2000),
         countdown_seconds INTEGER NOT NULL DEFAULT 5
@@ -783,6 +823,7 @@ abstract final class LocalDatabaseSchema {
         FOREIGN KEY(user_id) REFERENCES ${AppUserCacheTable.name}(user_id) ON DELETE CASCADE
       )
     ''',
+    _createDangerAlertStateTableStatement,
     '''
       CREATE TABLE IF NOT EXISTS ${LocalSosRequestTable.name} (
         local_sos_id TEXT NOT NULL PRIMARY KEY CHECK(length(local_sos_id) = 36),
@@ -868,6 +909,8 @@ abstract final class LocalDatabaseSchema {
         'ON ${RouteCacheTable.name}(expires_at)',
     'CREATE INDEX IF NOT EXISTS ix_notification_cache_user_created '
         'ON ${NotificationCacheTable.name}(user_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS ix_danger_alert_state_owner '
+        'ON ${DangerAlertStateTable.name}(owner_user_id)',
     'CREATE INDEX IF NOT EXISTS ix_local_sos_owner_created '
         'ON ${LocalSosRequestTable.name}(owner_user_id, created_at DESC)',
     'CREATE INDEX IF NOT EXISTS ix_location_queue_sos_status_captured '
@@ -885,6 +928,20 @@ abstract final class LocalDatabaseSchema {
     'CREATE INDEX IF NOT EXISTS ix_sync_queue_entity '
         'ON ${SyncQueueTable.name}(entity_type, entity_id)',
   ];
+
+  static const _createDangerAlertStateTableStatement =
+      '''
+    CREATE TABLE IF NOT EXISTS ${DangerAlertStateTable.name} (
+      owner_user_id TEXT NOT NULL CHECK(length(owner_user_id) BETWEEN 1 AND 100),
+      target_type TEXT NOT NULL
+        CHECK(target_type IN ('checkpoint', 'dangerous_route', 'danger_zone')),
+      target_id TEXT NOT NULL CHECK(length(target_id) BETWEEN 1 AND 100),
+      risk_level TEXT NOT NULL
+        CHECK(risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
+      acknowledged_at INTEGER NOT NULL,
+      PRIMARY KEY(owner_user_id, target_type, target_id)
+    )
+  ''';
 
   static const _createContactCacheTableStatement =
       '''

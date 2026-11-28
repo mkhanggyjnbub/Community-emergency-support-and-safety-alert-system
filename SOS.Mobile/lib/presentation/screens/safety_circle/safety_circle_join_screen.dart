@@ -1,10 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/safety_circle_provider.dart';
+import '../../../providers/credibility_provider.dart';
+import '../../components/credibility_access_guard.dart';
 import '../../components/notification_bell.dart';
+import 'safety_circle_join_failure.dart';
 
 class SafetyCircleJoinScreen extends StatefulWidget {
   const SafetyCircleJoinScreen({
@@ -30,6 +34,9 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    });
     if (widget.scanOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scan();
@@ -76,13 +83,30 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
         if (mounted) setState(() => _joinPreview = preview);
       }
     } catch (failure) {
-      if (mounted) setState(() => _error = _message(failure));
+      if (mounted) {
+        setState(
+          () => _error = safetyCircleJoinFailureMessage(
+            failure,
+            addMember: widget.addMember,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _submitAction() async {
+    if (!await ensureCredibilityFeatureAccess(
+      context,
+      'SAFETY_CIRCLE_MANAGE',
+      action: widget.addMember
+          ? 'add Safety Circle members'
+          : 'request to join a Safety Circle',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final code = widget.addMember ? _memberPreview?.code : _joinPreview?.code;
     if (code == null || _busy) return;
     setState(() {
@@ -108,29 +132,23 @@ class _SafetyCircleJoinScreenState extends State<SafetyCircleJoinScreen> {
       );
       Navigator.pop(context);
     } catch (failure) {
-      if (mounted) setState(() => _error = _message(failure));
+      if (mounted) {
+        setState(
+          () => _error = safetyCircleJoinFailureMessage(
+            failure,
+            addMember: widget.addMember,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  String _message(Object failure) {
-    final text = failure.toString();
-    if (text.contains('404')) {
-      return 'No active account has this connection code.';
-    }
-    if (text.contains('409')) {
-      return widget.addMember
-          ? 'This is your own code or this person is already in your Safety Circle.'
-          : 'This is your own code or you already have a request or membership.';
-    }
-    if (text.contains('400')) return 'The QR or code is invalid.';
-    return 'Could not reach Safety Circle. Try again.';
-  }
-
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      flexibleSpace: const AppHeaderBackground(),
       title: Text(widget.addMember ? 'Add a member' : 'Join a Safety Circle'),
       actions: const [NotificationBell()],
     ),
@@ -282,6 +300,7 @@ class _ProfileQrScannerState extends State<_ProfileQrScanner> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      flexibleSpace: const AppHeaderBackground(),
       title: const Text('Scan Profile QR'),
       actions: const [NotificationBell()],
     ),

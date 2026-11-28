@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
@@ -89,7 +90,20 @@ public sealed class NotificationServiceTests
     public async Task Detail_OnlyMarksTheMatchedRecipientRead()
     {
         var actorId = Guid.NewGuid();
+        var senderActorId = Guid.NewGuid();
+        const string senderActorCode = "DEMO-SUPPORTER-001";
         var notification = MakeNotification();
+        notification.CreatedByAppUserId = senderActorId;
+        notification.CreatedByAppUser = new AppUser
+        {
+            AppUserId = senderActorId,
+            ConnectionCode = senderActorCode,
+            UserType = "Supporter",
+            Email = "supporter@example.com",
+            FullName = "Demo Supporter",
+            Status = "active",
+            ContentTemplate = string.Empty
+        };
         var repository = new NotificationRepositoryStub
         {
             Recipient = new NotificationRecipient
@@ -114,6 +128,8 @@ public sealed class NotificationServiceTests
         Assert.IsNotNull(repository.Recipient!.ReadAt);
         Assert.AreEqual(1, repository.SaveCount);
         Assert.AreEqual(allowed.ReadAt, repeated?.ReadAt);
+        Assert.AreEqual(senderActorId, allowed.SenderActorId);
+        Assert.AreEqual(senderActorCode, allowed.SenderActorCode);
         Assert.AreEqual("Full content", notification.Content);
     }
 
@@ -164,6 +180,228 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task DeleteNotificationAsync_ForAppUser_HardDeletesOwnedRecipient()
+    {
+        var actorId = Guid.NewGuid();
+        var notification = MakeNotification();
+        var recipient = new NotificationRecipient
+        {
+            NotificationId = notification.NotificationId,
+            AppUserId = actorId,
+            Notification = notification
+        };
+        var repository = new NotificationRepositoryStub { Recipient = recipient };
+
+        await CreateService(repository).DeleteNotificationAsync(
+            notification.NotificationId, actorId, AuthConstants.UserLoginType);
+
+        Assert.AreSame(recipient, repository.DeletedRecipient);
+        Assert.IsFalse(recipient.IsHidden);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task DeleteNotificationAsync_ForStaff_SoftDeletesOwnedRecipient()
+    {
+        var staffId = Guid.NewGuid();
+        var notification = MakeNotification();
+        var recipient = new NotificationRecipient
+        {
+            NotificationId = notification.NotificationId,
+            StaffId = staffId,
+            Notification = notification
+        };
+        var repository = new NotificationRepositoryStub { Recipient = recipient };
+
+        await CreateService(repository).DeleteNotificationAsync(
+            notification.NotificationId, staffId, AuthConstants.StaffLoginType);
+
+        Assert.IsNull(repository.DeletedRecipient);
+        Assert.IsTrue(recipient.IsHidden);
+        Assert.AreEqual(1, repository.SaveCount);
+    }
+
+    [TestMethod]
+    [DataRow(NotificationConstants.SentStatus)]
+    [DataRow(NotificationConstants.FailedStatus)]
+    [DataRow(NotificationConstants.ScheduledStatus)]
+    public async Task DeleteCreatedNotificationAsync_ForStaff_HidesOwnedNotification(string status)
+    {
+        var notification = MakeNotification();
+        notification.LifecycleStatus = status;
+        var service = CreateServiceForManagedDeletion(notification);
+
+        await service.DeleteCreatedNotificationAsync(notification.NotificationId, notification.CreatedByStaffId!.Value);
+
+        Assert.IsTrue(notification.IsHiddenByCreator);
+        Assert.AreEqual(status, notification.LifecycleStatus);
+    }
+
+    [TestMethod]
+    public async Task DeleteCreatedNotificationAsync_WhenDeliveryStarted_ReportsConflict()
+    {
+        var notification = MakeNotification();
+        notification.LifecycleStatus = NotificationConstants.ProcessingStatus;
+        var service = CreateServiceForManagedDeletion(notification);
+
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.DeleteCreatedNotificationAsync(
+            notification.NotificationId, notification.CreatedByStaffId!.Value));
+
+        Assert.IsFalse(notification.IsHiddenByCreator);
+    }
+
+    private static NotificationService CreateServiceForManagedDeletion(Notification notification)
+    {
+        var staffId = Guid.NewGuid();
+        notification.CreatedByStaffId = staffId;
+        notification.NotificationType = NotificationConstants.NormalType;
+        var repository = new NotificationRepositoryStub();
+        repository.AddedEntities.Add(notification);
+        return new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = staffId,
+                        Position = "Administrator",
+                        Status = "active",
+                        FullName = "Admin"
+                    }
+                ]
+            },
+            new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
+    }
+
+    [TestMethod]
+    public async Task CreateManagedNotificationAsync_WhenScheduled_PersistsRecipientSnapshot()
+    {
+        var now = new DateTimeOffset(2026, 11, 3, 5, 0, 0, TimeSpan.Zero);
+        var staffId = Guid.NewGuid();
+        var recipientId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub
+        {
+            TargetAppUserIds = [recipientId]
+        };
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = staffId,
+                        Position = "Administrator",
+                        Status = "active",
+                        FullName = "Admin"
+                    }
+                ]
+            },
+            publisher, NullLogger<NotificationService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+
+        var result = await service.CreateManagedNotificationAsync(staffId, new CreateNotificationRequest
+        {
+            Title = "Scheduled notice",
+            Content = "Scheduled content",
+            TargetAudiences = ["customer"],
+            RecipientScope = "all",
+            ScheduledAt = now.AddMinutes(5).UtcDateTime
+        });
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.ScheduledStatus, result.LifecycleStatus);
+        Assert.AreEqual(1, result.RecipientCount);
+        Assert.AreEqual(recipientId, repository.Added.NotificationRecipients.Single().AppUserId);
+        Assert.AreEqual(1, repository.SaveCount);
+        Assert.HasCount(0, publisher.UserPublishAttempts);
+    }
+
+    [TestMethod]
+    public async Task ProcessDueScheduledNotificationsAsync_WithSnapshottedRecipient_SendsAndCompletes()
+    {
+        var recipientId = Guid.NewGuid();
+        var notification = new Notification
+        {
+            NotificationId = Guid.NewGuid(),
+            NotificationType = NotificationConstants.NormalType,
+            Title = "Scheduled notice",
+            Content = "Scheduled content",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+            LifecycleStatus = NotificationConstants.ProcessingStatus,
+            TargetAudiences = ["customer"],
+            RecipientScope = "all",
+            DeliveryAttempts = 1
+        };
+        notification.NotificationRecipients.Add(new NotificationRecipient
+        {
+            RecipientId = Guid.NewGuid(),
+            NotificationId = notification.NotificationId,
+            AppUserId = recipientId,
+            DeliveryStatus = NotificationConstants.PendingDeliveryStatus
+        });
+        var repository = new NotificationRepositoryStub { ClaimedNotifications = [notification] };
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub(), publisher, NullLogger<NotificationService>.Instance);
+
+        await service.ProcessDueScheduledNotificationsAsync();
+
+        Assert.AreEqual(NotificationConstants.SentStatus, notification.LifecycleStatus);
+        Assert.IsNotNull(notification.SentAt);
+        Assert.AreEqual(NotificationConstants.DispatchedDeliveryStatus,
+            notification.NotificationRecipients.Single().DeliveryStatus);
+        CollectionAssert.Contains(publisher.PublishedRecipientIds, recipientId);
+    }
+
+    [TestMethod]
+    public async Task ProcessPolicyChangeBroadcast_IncludesActiveCreatorAndOtherTargets()
+    {
+        var creatorId = Guid.NewGuid();
+        var otherStaffId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var notification = new Notification
+        {
+            NotificationId = Guid.NewGuid(),
+            CreatedByStaffId = creatorId,
+            NotificationType = "credibility_access_changed",
+            Title = "Policy changed",
+            Content = "The credibility access policy changed.",
+            TargetType = "credibility_restriction_rule",
+            TargetId = Guid.NewGuid(),
+            CreatedAt = DateTime.UtcNow.AddMinutes(-1),
+            LifecycleStatus = NotificationConstants.ProcessingStatus,
+            TargetAudiences = ["customer", "supporter", "staff"],
+            RecipientScope = "all",
+            DeliveryAttempts = 1
+        };
+        var repository = new NotificationRepositoryStub
+        {
+            ClaimedNotifications = [notification],
+            TargetAppUserIds = [userId],
+            TargetStaffIds = [creatorId, otherStaffId]
+        };
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub(), publisher, NullLogger<NotificationService>.Instance);
+
+        await service.ProcessDueScheduledNotificationsAsync();
+
+        CollectionAssert.AreEquivalent(
+            new[] { creatorId, otherStaffId },
+            notification.NotificationRecipients.Where(item => item.StaffId.HasValue)
+                .Select(item => item.StaffId!.Value).ToArray());
+        Assert.AreEqual(userId, notification.NotificationRecipients.Single(item => item.AppUserId.HasValue).AppUserId);
+        Assert.AreEqual(NotificationConstants.SentStatus, notification.LifecycleStatus);
+    }
+
+    [TestMethod]
     public async Task QueueSafetyCircleRequest_StagesOneNotificationForOwner()
     {
         var ownerId = Guid.NewGuid();
@@ -183,6 +421,273 @@ public sealed class NotificationServiceTests
             repository.Added.NotificationRecipients.Single().NotificationId);
         Assert.AreEqual(0, repository.SaveCount);
         Assert.AreEqual(repository.Added.NotificationId, response.NotificationId);
+    }
+
+    [TestMethod]
+    public async Task NotifyMapModerationResult_PersistsAndPublishesToCreator()
+    {
+        var reviewerId = Guid.NewGuid();
+        var creatorId = Guid.NewGuid();
+        var checkpointId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository,
+            new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(),
+            new StaffRepositoryStub(),
+            publisher,
+            NullLogger<NotificationService>.Instance);
+
+        var response = await service.NotifyMapModerationResultAsync(
+            reviewerId,
+            creatorId,
+            NotificationConstants.CheckpointTarget,
+            checkpointId,
+            "Flooded crossing",
+            true,
+            "Verified photo and location");
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.MapModerationResultType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(reviewerId, repository.Added.CreatedByStaffId);
+        Assert.AreEqual(NotificationConstants.CheckpointTarget, repository.Added.TargetType);
+        Assert.AreEqual(checkpointId, repository.Added.TargetId);
+        Assert.AreEqual(creatorId, repository.Added.NotificationRecipients.Single().AppUserId);
+        StringAssert.Contains(repository.Added.Content, "Flooded crossing");
+        StringAssert.Contains(repository.Added.Content, "approved");
+        Assert.AreEqual(1, repository.SaveCount);
+        CollectionAssert.Contains(publisher.PublishedRecipientIds, creatorId);
+        Assert.AreEqual(repository.Added.NotificationId, response.NotificationId);
+    }
+
+    [TestMethod]
+    public async Task NotifySupportPointChanged_PersistsAndPublishesToSupporter()
+    {
+        var administratorId = Guid.NewGuid();
+        var supporterId = Guid.NewGuid();
+        var historyId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository,
+            new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(),
+            new StaffRepositoryStub(),
+            publisher,
+            NullLogger<NotificationService>.Instance);
+
+        await service.NotifySupportPointChangedAsync(
+            administratorId, supporterId, historyId, -8, 22, "Manual correction");
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.SupportPointChangedType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(administratorId, repository.Added.CreatedByStaffId);
+        Assert.AreEqual(NotificationConstants.SupportPointHistoryTarget,
+            repository.Added.TargetType);
+        Assert.AreEqual(historyId, repository.Added.TargetId);
+        Assert.AreEqual(supporterId,
+            repository.Added.NotificationRecipients.Single().AppUserId);
+        StringAssert.Contains(repository.Added.Content, "-8");
+        StringAssert.Contains(repository.Added.Content, "22");
+        StringAssert.Contains(repository.Added.Content, "Manual correction");
+        Assert.AreEqual(1, repository.SaveCount);
+        CollectionAssert.Contains(publisher.PublishedRecipientIds, supporterId);
+    }
+
+    [TestMethod]
+    [DataRow("Administrator")]
+    [DataRow("Dispatcher")]
+    [DataRow("MapModerator")]
+    public async Task NotifyCredibilityRestoreRequested_SendsOnlyToActiveStaffForTheRequestRole(string staffRole)
+    {
+        var requesterId = Guid.NewGuid();
+        var restoreRequestId = Guid.NewGuid();
+        var activeReviewerId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var staffRepository = new StaffRepositoryStub
+        {
+            Staff =
+            [
+                new Staff
+                {
+                    StaffId = activeReviewerId,
+                    Position = staffRole,
+                    Status = "active"
+                },
+                new Staff
+                {
+                    StaffId = Guid.NewGuid(),
+                    Position = staffRole,
+                    Status = "inactive"
+                },
+                new Staff
+                {
+                    StaffId = Guid.NewGuid(),
+                    Position = staffRole == "Administrator" ? "Dispatcher" : "Administrator",
+                    Status = "active"
+                }
+            ]
+        };
+        var service = new NotificationService(
+            repository,
+            new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(),
+            staffRepository,
+            publisher,
+            NullLogger<NotificationService>.Instance);
+
+        await service.NotifyCredibilityRestoreRequestedAsync(
+            requesterId, restoreRequestId, staffRole: staffRole);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.CredibilityRestoreRequestedType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(requesterId, repository.Added.CreatedByAppUserId);
+        Assert.AreEqual(NotificationConstants.PointRestoreRequestTarget,
+            repository.Added.TargetType);
+        Assert.AreEqual(restoreRequestId, repository.Added.TargetId);
+        Assert.HasCount(1, repository.Added.NotificationRecipients);
+        Assert.AreEqual(activeReviewerId,
+            repository.Added.NotificationRecipients.Single().StaffId);
+        Assert.AreEqual(1, repository.SaveCount);
+        CollectionAssert.AreEqual(
+            new[] { activeReviewerId },
+            publisher.PublishedStaffRecipientIds.ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(50, 49, "Warning", "Restricted", "Your credibility is now Restricted")]
+    [DataRow(20, 19, "Restricted", "Critical", "Your credibility is now Critical")]
+    [DataRow(49, 50, "Restricted", "Warning", "Your credibility is now Warning")]
+    [DataRow(89, 90, "Good", "Excellent", "Your credibility restrictions have been lifted")]
+    public async Task NotifyCredibilityLevelChanged_UsesAccessSpecificMessage(
+        int previousScore,
+        int newScore,
+        string previousLevel,
+        string newLevel,
+        string expectedTitle)
+    {
+        var userId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+
+        await CreateService(repository).NotifyCredibilityLevelChangedAsync(
+            userId, previousScore, newScore, previousLevel, newLevel);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.CredibilityAccessChangedType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(expectedTitle, repository.Added.Title);
+        Assert.AreEqual(NotificationConstants.CredibilityTarget,
+            repository.Added.TargetType);
+        Assert.AreEqual(userId, repository.Added.TargetId);
+        Assert.AreEqual(userId,
+            repository.Added.NotificationRecipients.Single().AppUserId);
+        StringAssert.Contains(repository.Added.Content, previousScore.ToString());
+        StringAssert.Contains(repository.Added.Content, newScore.ToString());
+    }
+
+    [TestMethod]
+    public async Task NotifyViolationApplied_DescribesAllAppliedConsequences()
+    {
+        var userId = Guid.NewGuid();
+        var violationRecordId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+
+        await CreateService(repository).NotifyViolationAppliedAsync(
+            Guid.NewGuid(), userId, violationRecordId,
+            20, 7, 64, 1440, false, "Unsafe rescue conduct");
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.ViolationPenaltyAppliedType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(NotificationConstants.ViolationRecordTarget,
+            repository.Added.TargetType);
+        Assert.AreEqual(violationRecordId, repository.Added.TargetId);
+        StringAssert.Contains(repository.Added.Content, "20 credibility point(s)");
+        StringAssert.Contains(repository.Added.Content, "7 Support Point(s)");
+        StringAssert.Contains(repository.Added.Content, "1 day");
+        StringAssert.Contains(repository.Added.Content, "Unsafe rescue conduct");
+    }
+
+    [TestMethod]
+    [DataRow("update", "Map update request approved", "approved changes are now applied")]
+    [DataRow("delete", "Map deletion request approved", "removed from the active map")]
+    public async Task NotifyMapModerationResult_ForChangeRequest_DescribesReviewedAction(
+        string changeRequestType,
+        string expectedTitle,
+        string expectedContent)
+    {
+        var repository = new NotificationRepositoryStub();
+        var service = CreateService(repository);
+
+        await service.NotifyMapModerationResultAsync(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            NotificationConstants.CheckpointTarget,
+            Guid.NewGuid(),
+            "Flooded crossing",
+            true,
+            "Confirmed by moderator",
+            changeRequestType);
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(expectedTitle, repository.Added.Title);
+        StringAssert.Contains(repository.Added.Content, expectedContent);
+        StringAssert.Contains(repository.Added.Content, "Confirmed by moderator");
+    }
+
+    [TestMethod]
+    public async Task NotifyMapModerationRequest_PersistsAndPublishesToActiveMapModerators()
+    {
+        var requesterId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var moderatorOne = Guid.NewGuid();
+        var moderatorTwo = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+        var publisher = new RealtimePublisherStub();
+        var staffRepository = new StaffRepositoryStub
+        {
+            Staff =
+            [
+                new Staff { StaffId = moderatorOne, Position = "MapModerator", Status = "active" },
+                new Staff { StaffId = moderatorTwo, Position = "MapModerator", Status = "active" },
+                new Staff { StaffId = Guid.NewGuid(), Position = "Dispatcher", Status = "active" },
+                new Staff { StaffId = Guid.NewGuid(), Position = "MapModerator", Status = "inactive" }
+            ]
+        };
+        var service = new NotificationService(
+            repository,
+            new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(),
+            staffRepository,
+            publisher,
+            NullLogger<NotificationService>.Instance);
+
+        await service.NotifyMapModerationRequestAsync(
+            requesterId,
+            NotificationConstants.CheckpointTarget,
+            targetId,
+            "Flooded crossing",
+            "create");
+
+        Assert.IsNotNull(repository.Added);
+        Assert.AreEqual(NotificationConstants.MapModerationRequestType,
+            repository.Added.NotificationType);
+        Assert.AreEqual(requesterId, repository.Added.CreatedByAppUserId);
+        Assert.AreEqual(targetId, repository.Added.TargetId);
+        Assert.AreEqual("New checkpoint awaiting review", repository.Added.Title);
+        Assert.HasCount(2, repository.Added.NotificationRecipients);
+        CollectionAssert.AreEquivalent(
+            new[] { moderatorOne, moderatorTwo },
+            repository.Added.NotificationRecipients.Select(item => item.StaffId!.Value).ToArray());
+        CollectionAssert.AreEquivalent(
+            new[] { moderatorOne, moderatorTwo },
+            publisher.PublishedStaffRecipientIds.ToArray());
+        Assert.AreEqual(1, repository.SaveCount);
     }
 
     [TestMethod]
@@ -318,7 +823,8 @@ public sealed class NotificationServiceTests
                         AppUserId = supporterId,
                         UserType = "Supporter",
                         Status = "active",
-                        SupporterStatus = "active"
+                        SupporterStatus = "active",
+                        IsAvailableForSupport = true
                     }
                 ]
             },
@@ -640,10 +1146,101 @@ public sealed class NotificationServiceTests
             () => service.GetMembershipsAsync(Guid.Empty));
     }
 
+    [TestMethod]
+    public async Task QueueSosClosedAsync_ExcludesSupportersWhoDidNotAcceptTheSos()
+    {
+        var requesterId = Guid.NewGuid();
+        var activeSupporterId = Guid.NewGuid();
+        var declinedSupporterId = Guid.NewGuid();
+        var safetyCircleMemberId = Guid.NewGuid();
+        var sosRequestId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub
+        {
+            AppUserRecipientIds =
+                [activeSupporterId, declinedSupporterId, safetyCircleMemberId]
+        };
+        var safetyCircles = new SafetyCircleRepositoryStub
+        {
+            AcceptedParticipantUserIds = new HashSet<Guid>
+                { requesterId, safetyCircleMemberId }
+        };
+        var realtime = new RealtimePublisherStub();
+        var service = new NotificationService(
+            repository,
+            safetyCircles,
+            new UserRepositoryStub(),
+            new StaffRepositoryStub(),
+            realtime,
+            NullLogger<NotificationService>.Instance);
+
+        await service.QueueSosClosedAsync(
+            requesterId,
+            sosRequestId,
+            "accidental",
+            "The SOS was activated accidentally.",
+            [activeSupporterId]);
+
+        Assert.IsNotNull(repository.Added);
+        var recipientIds = repository.Added.NotificationRecipients
+            .Where(item => item.AppUserId.HasValue)
+            .Select(item => item.AppUserId!.Value)
+            .ToArray();
+        CollectionAssert.AreEquivalent(
+            new[] { activeSupporterId, safetyCircleMemberId },
+            recipientIds);
+        CollectionAssert.DoesNotContain(recipientIds, declinedSupporterId);
+        CollectionAssert.AreEquivalent(
+            new[] { activeSupporterId, safetyCircleMemberId },
+            realtime.PublishedRecipientIds);
+    }
+
     private static NotificationService CreateService(NotificationRepositoryStub repository) =>
         new(repository, new SafetyCircleRepositoryStub(),
             new UserRepositoryStub(), new StaffRepositoryStub(),
             new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
+
+    [TestMethod]
+    [DataRow(-10, NotificationConstants.CredibilityHistoryTarget)]
+    [DataRow(10, NotificationConstants.CredibilityTarget)]
+    public async Task CredibilityPointChangeLinksDeductionToItsHistory(int delta, string expectedTarget)
+    {
+        var repository = new NotificationRepositoryStub();
+        var owner = Guid.NewGuid();
+        var historyId = Guid.NewGuid();
+
+        await CreateService(repository).NotifyCredibilityPointChangedAsync(
+            Guid.NewGuid(), owner, historyId, delta, 60, "Adjustment");
+
+        Assert.AreEqual(expectedTarget, repository.Added!.TargetType);
+        Assert.AreEqual(delta < 0 ? historyId : owner, repository.Added.TargetId);
+    }
+
+    [TestMethod]
+    [DataRow("report_penalty", NotificationConstants.ViolationRecordTarget)]
+    [DataRow(NotificationConstants.ViolationPenaltyAppliedType, NotificationConstants.ViolationRecordTarget)]
+    [DataRow(NotificationConstants.CredibilityPointChangedType, NotificationConstants.CredibilityHistoryTarget)]
+    public async Task PenaltyDetailResolvesOnlyOwnDeductionAndCurrentRequestStatus(string type, string targetType)
+    {
+        var owner = Guid.NewGuid();
+        var notification = MakeNotification();
+        var history = new CredibilityHistory { HistoryId = Guid.NewGuid(), UserId = owner, PointDelta = -10, Reason = "Penalty" };
+        notification.NotificationType = type;
+        notification.TargetType = targetType;
+        notification.TargetId = targetType == NotificationConstants.CredibilityHistoryTarget ? history.HistoryId : Guid.NewGuid();
+        history.PointRestoreRequests.Add(new PointRestoreRequest { RequesterUserId = owner, Status = "pending" });
+        var repository = new NotificationRepositoryStub {
+            Recipient = new NotificationRecipient { NotificationId = notification.NotificationId, AppUserId = owner, Notification = notification },
+            PenaltyHistory = history
+        };
+        var service = CreateService(repository);
+        var result = await service.GetNotificationDetailAsync(notification.NotificationId, owner, AuthConstants.UserLoginType);
+        Assert.AreEqual(history.HistoryId, result!.RestorationHistory!.HistoryId);
+        Assert.AreEqual("pending", result.RestorationHistory.RestoreRequestStatus);
+        Assert.IsNull(await service.GetNotificationDetailAsync(notification.NotificationId, Guid.NewGuid(), AuthConstants.UserLoginType));
+        history.UserId = Guid.NewGuid();
+        result = await service.GetNotificationDetailAsync(notification.NotificationId, owner, AuthConstants.UserLoginType);
+        Assert.IsNull(result!.RestorationHistory);
+    }
 
     private static Notification MakeNotification() => new()
     {
@@ -718,6 +1315,8 @@ public sealed class NotificationServiceTests
         public SafetyCircle? Overview { get; init; }
         public Guid LastOverviewOwnerId { get; private set; }
         public IReadOnlyList<SafetyCircleMember> Memberships { get; init; } = [];
+        public IReadOnlySet<Guid> AcceptedParticipantUserIds { get; init; } =
+            new HashSet<Guid>();
         public Guid LastMembershipUserId { get; private set; }
 
         public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
@@ -774,7 +1373,7 @@ public sealed class NotificationServiceTests
         }
         public Task<IReadOnlyList<SafetyCircleMember>> GetMembersByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SafetyCircleMember>>([]);
         public Task<IReadOnlySet<Guid>> GetAcceptedParticipantUserIdsAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+            Task.FromResult(AcceptedParticipantUserIds);
         public Task<SafetyCircleMember?> GetMemberAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
         public Task<SafetyCircleMember?> GetPendingRequestAsync(Guid ownerUserId, Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
         public Task<SafetyCircleMember?> GetByIdAsync(object[] keyValues, CancellationToken cancellationToken = default) => Task.FromResult<SafetyCircleMember?>(null);
@@ -820,6 +1419,11 @@ public sealed class NotificationServiceTests
             CancellationToken cancellationToken = default) => Task.FromResult(Staff);
 
         public IQueryable<Staff> GetStaffsQuery() => Staff.AsQueryable();
+
+        public new Task<Staff?> FirstOrDefaultAsync(
+            Expression<Func<Staff, bool>> predicate,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Staff.AsQueryable().FirstOrDefault(predicate));
 
         public Task<Staff?> GetDetailByCodeAsync(
             string code, CancellationToken cancellationToken = default) =>
@@ -873,12 +1477,20 @@ public sealed class NotificationServiceTests
 
     private sealed class NotificationRepositoryStub : INotificationRepository
     {
+        public CredibilityHistory? PenaltyHistory { get; set; }
+        public Task<CredibilityHistory?> GetPenaltyHistoryAsync(Guid violationId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(PenaltyHistory);
+
+        public Task<CredibilityHistory?> GetCredibilityDeductionAsync(Guid historyId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(PenaltyHistory?.HistoryId == historyId ? PenaltyHistory : null);
+
         public Task<(IReadOnlyList<Notification> Items, int TotalCount)> GetPageAsync(
             Expression<Func<Notification, bool>> predicate, Expression<Func<Notification, object>> orderBy,
             int page, int pageSize, CancellationToken cancellationToken = default,
             params Expression<Func<Notification, object>>[] includes) => throw new NotSupportedException();
 
         public NotificationRecipient? Recipient { get; init; }
+        public NotificationRecipient? DeletedRecipient { get; private set; }
         public Notification? Added { get; private set; }
         public List<Notification> AddedEntities { get; } = [];
         public Guid LastActorId { get; private set; }
@@ -887,6 +1499,15 @@ public sealed class NotificationServiceTests
         public int ListLookupCount { get; private set; }
         public int DetailLookupCount { get; private set; }
         public Exception? SaveFailure { get; init; }
+        public IReadOnlyList<Guid> TargetAppUserIds { get; init; } = [];
+        public IReadOnlyList<Guid> TargetStaffIds { get; init; } = [];
+        public IReadOnlyList<Notification> ClaimedNotifications { get; init; } = [];
+        public IReadOnlyList<Guid> AppUserRecipientIds { get; init; } = [];
+
+        public Task<IReadOnlyList<Guid>> GetAppUserRecipientIdsAsync(
+            Guid notificationId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(AppUserRecipientIds);
 
         public Task<IReadOnlyList<NotificationRecipient>> GetNotificationsByRecipientAsync(
             Guid actorId, bool isStaff, CancellationToken cancellationToken = default)
@@ -917,6 +1538,46 @@ public sealed class NotificationServiceTests
             return Task.CompletedTask;
         }
 
+        public Task<IReadOnlyList<Notification>> GetCreatedNotificationsAsync(
+            Guid staffId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Notification>>(AddedEntities
+                .Where(notification => notification.CreatedByStaffId == staffId).ToArray());
+
+        public Task<Notification?> GetCreatedNotificationAsync(
+            Guid notificationId, Guid staffId, bool tracking,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(AddedEntities.FirstOrDefault(notification =>
+                notification.NotificationId == notificationId && notification.CreatedByStaffId == staffId &&
+                !notification.IsHiddenByCreator));
+
+        public async Task<int> DeleteCreatedNotificationAsync(
+            Guid notificationId, Guid staffId,
+            CancellationToken cancellationToken = default)
+        {
+            var notification = await GetCreatedNotificationAsync(notificationId, staffId, false, cancellationToken);
+            if (notification is null || notification.LifecycleStatus == NotificationConstants.ProcessingStatus)
+                return 0;
+
+            notification.IsHiddenByCreator = true;
+            return 1;
+        }
+
+        public void DeleteRecipient(NotificationRecipient recipient) => DeletedRecipient = recipient;
+
+        public Task<(IReadOnlyList<Guid> AppUserIds, IReadOnlyList<Guid> StaffIds)> ResolveTargetsAsync(
+            IReadOnlyCollection<string> audiences, string? provinceCode,
+            string? communeCode, string? canonicalAddress,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult((TargetAppUserIds, TargetStaffIds));
+
+        public Task<IReadOnlyList<Notification>> ClaimDueScheduledAsync(
+            DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ClaimedNotifications);
+
+        public Task<IReadOnlyList<string>> GetActivePushTokensAsync(
+            IReadOnlyCollection<Guid> appUserIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             SaveCount++;
@@ -934,5 +1595,10 @@ public sealed class NotificationServiceTests
         public void Update(Notification entity) { }
         public void Delete(Notification entity) { }
         public void DeleteRange(IEnumerable<Notification> entities) { }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

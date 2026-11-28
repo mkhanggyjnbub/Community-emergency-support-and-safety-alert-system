@@ -1,14 +1,19 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/app_failure.dart';
 import '../../../providers/contact_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../services/device_contacts_service.dart';
+import '../../components/app_page_chrome.dart';
 import '../../components/notification_bell.dart';
 
 class ContactSettingsScreen extends StatefulWidget {
-  const ContactSettingsScreen({super.key});
+  const ContactSettingsScreen({super.key, this.deviceContacts});
+
+  final DeviceContactsService? deviceContacts;
+
   @override
   State<ContactSettingsScreen> createState() => _ContactSettingsScreenState();
 }
@@ -44,15 +49,16 @@ class _DraftContact {
 class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
-  final _message = TextEditingController();
-  final _device = DeviceContactsService();
+  late final DeviceContactsService _device;
   List<_DraftContact> _contacts = [];
   bool _ready = false;
   bool _saving = false;
+  String? _ownerUserId;
 
   @override
   void initState() {
     super.initState();
+    _device = widget.deviceContacts ?? DeviceContactsService();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -60,36 +66,47 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   void dispose() {
     _name.dispose();
     _phone.dispose();
-    _message.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     final user = context.read<SessionProvider>().currentUser;
     if (user == null) return;
+    _ownerUserId = user.id;
     await context.read<ContactProvider>().load(user);
     if (mounted &&
+        context.read<SessionProvider>().currentUser?.id == _ownerUserId &&
+        context.read<ContactProvider>().ownerUserId == _ownerUserId &&
         context.read<ContactProvider>().state == ContactLoadState.loaded) {
       _restore();
     }
   }
 
+  List<_DraftContact> _savedContacts(ContactProvider saved) => saved.contacts
+      .map(
+        (item) => _DraftContact(
+          item.contactId,
+          item.contactName,
+          item.phoneNumber,
+          item.smsEnabled,
+          item.callEnabled,
+          item.priorityOrder,
+        ),
+      )
+      .toList();
+
   void _restore() {
     final saved = context.read<ContactProvider>();
     setState(() {
-      _contacts = saved.contacts
-          .map(
-            (item) => _DraftContact(
-              item.contactId,
-              item.contactName,
-              item.phoneNumber,
-              item.smsEnabled,
-              item.callEnabled,
-              item.priorityOrder,
-            ),
-          )
-          .toList();
-      _message.text = saved.smsContent;
+      _contacts = _savedContacts(saved);
+      _ready = true;
+    });
+  }
+
+  void _restoreContacts() {
+    final saved = context.read<ContactProvider>();
+    setState(() {
+      _contacts = _savedContacts(saved);
       _ready = true;
     });
   }
@@ -198,7 +215,10 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   Future<void> _chooseDevice() async {
     try {
       final choices = await _device.readContacts();
-      if (!mounted) return;
+      if (!mounted ||
+          context.read<SessionProvider>().currentUser?.id != _ownerUserId) {
+        return;
+      }
       if (choices.isEmpty) {
         _notice('No phone numbers were found in your device contacts.');
         return;
@@ -233,7 +253,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           ),
         ),
       );
-      if (chosen != null && mounted) _add(chosen.name, chosen.phone);
+      if (chosen != null &&
+          mounted &&
+          context.read<SessionProvider>().currentUser?.id == _ownerUserId) {
+        _add(chosen.name, chosen.phone);
+      }
     } on ContactsPermissionDenied {
       if (mounted) {
         _notice('Allow access to device contacts to select a contact.');
@@ -275,15 +299,14 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
           .read<ContactProvider>()
           .autoAddSuggestedContacts(
             _contacts.map((item) => item.toJson()).toList(),
-            _message.text,
+            expectedOwnerUserId: _ownerUserId,
           );
       if (!mounted) return;
-      if (added > 0) _restore();
-      _notice(
-        added == 0
-            ? 'No new eligible family contacts were found.'
-            : 'Saved $added family contacts on this device.',
-      );
+      if (added > 0) {
+        _restoreContacts();
+      } else {
+        _notice('No new eligible family contacts were found.');
+      }
     } on ContactsPermissionDenied {
       if (mounted) {
         _notice('Allow access to device contacts to add family contacts.');
@@ -318,21 +341,22 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
         draft[index].priority = index + 1;
       }
     }
-    await _save(draft);
+    await _saveContacts(draft);
   }
 
-  Future<void> _save([List<_DraftContact>? draft]) async {
+  Future<void> _saveContacts(List<_DraftContact> draft) async {
     if (_saving) return;
     setState(() => _saving = true);
-    final payload = (draft ?? _contacts).map((item) => item.toJson()).toList();
-    final content = _message.text;
+    final payload = draft.map((item) => item.toJson()).toList();
     try {
-      await context.read<ContactProvider>().save(payload, content);
+      await context.read<ContactProvider>().save(
+        payload,
+        expectedOwnerUserId: _ownerUserId,
+      );
       if (!mounted) return;
-      _restore();
+      _restoreContacts();
       _name.clear();
       _phone.clear();
-      _notice('Contacts and settings saved on this device.');
     } on AppFailure catch (error) {
       if (mounted) _notice('Unable to save: ${error.message}');
     } catch (error) {
@@ -347,10 +371,11 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ContactProvider>();
-    final sms = _contacts.where((item) => item.sms).length;
-    final calls = _contacts.where((item) => item.call).length;
+    final hasSelectedChannel = _contacts.any((item) => item.sms || item.call);
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
         title: const Text('Setting Contact'),
         actions: const [NotificationBell()],
       ),
@@ -378,6 +403,13 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                       child: ListView(
                         padding: const EdgeInsets.all(16),
                         children: [
+                          const AppPageIntro(
+                            icon: Icons.contact_phone_rounded,
+                            title: 'Emergency contacts',
+                            subtitle:
+                                'Choose who receives calls or messages when you activate SOS.',
+                          ),
+                          const SizedBox(height: 18),
                           Row(
                             children: [
                               Expanded(
@@ -390,12 +422,8 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                             ],
                           ),
                           const SizedBox(height: 12),
-                          const Text(
-                            'Add, edit or delete contacts and configure SMS and calls here. '
-                            'The current GPS location is always included in SOS SMS messages.',
-                          ),
-                          const SizedBox(height: 12),
                           TextField(
+                            key: const Key('contact-name-field'),
                             controller: _name,
                             maxLength: 150,
                             decoration: const InputDecoration(
@@ -404,6 +432,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                             ),
                           ),
                           TextField(
+                            key: const Key('contact-phone-field'),
                             controller: _phone,
                             keyboardType: TextInputType.phone,
                             decoration: const InputDecoration(
@@ -412,21 +441,25 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              OutlinedButton.icon(
-                                onPressed: () => _chooseDevice(),
-                                icon: const Icon(Icons.contacts_outlined),
-                                label: const Text('Open device contacts'),
-                              ),
                               FilledButton.icon(
+                                key: const Key('add-contact-button'),
                                 onPressed: () => _add(_name.text, _phone.text),
                                 icon: const Icon(Icons.add),
                                 label: const Text('+ Add number'),
                               ),
-                              TextButton.icon(
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                key: const Key('open-device-contacts-button'),
+                                onPressed: () => _chooseDevice(),
+                                icon: const Icon(Icons.contacts_outlined),
+                                label: const Text('Open device contacts'),
+                              ),
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                key: const Key('suggest-family-button'),
                                 onPressed: _saving ? null : _autoAddFamily,
                                 icon: const Icon(Icons.family_restroom),
                                 label: const Text(
@@ -435,11 +468,7 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'SMS selected: $sms numbers. Calls selected: $calls numbers.',
-                          ),
-                          if (sms == 0 && calls == 0)
+                          if (!hasSelectedChannel)
                             const Padding(
                               padding: EdgeInsets.only(top: 8),
                               child: Text(
@@ -556,40 +585,6 @@ class _ContactSettingsScreenState extends State<ContactSettingsScreen> {
                                 ),
                               ),
                             ),
-                          Text(
-                            'SMS content',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _message,
-                            maxLines: 4,
-                            maxLength: 2000,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(),
-                              hintText: 'Enter SOS content for SMS',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: _saving ? null : _restore,
-                              child: const Text('Cancel'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: _saving ? null : _save,
-                              child: Text(_saving ? 'Saving…' : 'Save'),
-                            ),
-                          ),
                         ],
                       ),
                     ),

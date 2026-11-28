@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="../../css/pages/user-management.css">
   <link rel="stylesheet" href="../../css/pages/account-management.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body class="account-page">
   <div class="app-shell">
@@ -19,10 +20,6 @@
         <div class="user-management-container">
           <header class="user-management-header">
             <div class="account-heading"><div><h1>Account Management</h1><p class="account-description">Manage community users and staff accounts in one place.</p></div></div>
-            <div class="user-management-tabs" id="userTabs">
-              <button class="user-management-tab active" data-tab="user">User</button>
-              <button class="user-management-tab" data-tab="staff">Staff</button>
-            </div>
           </header>
 
           <div class="user-management-actions">
@@ -52,8 +49,23 @@
             </button>
           </div>
 
+          <div class="account-data-panel">
+          <div class="user-management-tabs" id="userTabs" data-active-tab="user" role="tablist" aria-label="Account type">
+            <span class="account-frame-middle" aria-hidden="true"></span>
+            <svg class="account-frame-cap account-frame-cap--left" viewBox="0 0 160 64" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path class="account-frame-fill" d="M 1 64 L 1 16 Q 1 1 16 1 L 76 1 Q 80 1 84 1 L 124 1 Q 128 1 132 1 L 160 1 L 160 64 Z"/>
+              <path class="account-frame-outline" d="M 1 64 L 1 16 Q 1 1 16 1 L 76 1 Q 80 1 84 1 L 124 1 Q 128 1 132 1 L 160 1"/>
+            </svg>
+            <svg class="account-frame-cap account-frame-cap--right" viewBox="0 0 160 64" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path class="account-frame-fill" d="M 1 64 L 1 52 Q 1 51 2 51 L 72 51 Q 77 51 81 47 L 123 5 Q 127 1 133 1 L 160 1 L 160 64 Z"/>
+              <path class="account-frame-outline" d="M 1 64 L 1 52 Q 1 51 2 51 L 72 51 Q 77 51 81 47 L 123 5 Q 127 1 133 1 L 160 1"/>
+            </svg>
+            <button type="button" class="user-management-tab active" id="userTab" data-tab="user" role="tab" aria-selected="true" aria-controls="accountTable">User</button>
+            <button type="button" class="user-management-tab" id="staffTab" data-tab="staff" role="tab" aria-selected="false" aria-controls="accountTable" tabindex="-1">Staff</button>
+          </div>
+
           <div class="user-table-container">
-            <table class="user-table" id="accountTable">
+            <table class="user-table" id="accountTable" data-account-type="user">
               <thead>
                 <tr>
                   <th>Code / ID</th>
@@ -62,13 +74,14 @@
                   <th>Role</th>
                   <th>Status</th>
                   <th id="thEkyc">eKYC</th>
-                  <th>Actions</th>
+                  <th id="thEvidenceAccess">Evidence access</th>
                 </tr>
               </thead>
               <tbody id="accountTableBody">
                 <!-- Data will be populated here via JS -->
               </tbody>
             </table>
+          </div>
           </div>
           <nav class="account-pagination" aria-label="Account pages">
             <button type="button" id="previousPage" disabled>Previous</button>

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/auth_provider.dart';
@@ -9,6 +9,7 @@ import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_tabs.dart';
 import 'login_screen.dart';
+import '../home/home_screen.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, this.requireAuthentication = true});
@@ -23,6 +24,7 @@ class _AuthGateState extends State<AuthGate> {
   String? _sosOwnerUserId;
   ConnectivityProvider? _connectivityProvider;
   bool _recoveringSession = false;
+  bool _guestMode = false;
 
   @override
   void initState() {
@@ -52,6 +54,10 @@ class _AuthGateState extends State<AuthGate> {
     if (!mounted || _recoveringSession) return;
     final connectivityProvider = context.read<ConnectivityProvider>();
     final sessionProvider = context.read<SessionProvider>();
+    if (!connectivityProvider.isOnline) {
+      await sessionProvider.useOfflineSession();
+      return;
+    }
     final canRecover =
         sessionProvider.state == SessionState.unauthenticated ||
         sessionProvider.state == SessionState.authenticatedOffline;
@@ -59,22 +65,20 @@ class _AuthGateState extends State<AuthGate> {
 
     _recoveringSession = true;
     try {
-      if (!connectivityProvider.isOnline) {
-        await sessionProvider.restoreOfflineSession();
-        return;
-      }
       try {
-        await sessionProvider.attemptRefresh(
+        await sessionProvider.validateOnlineSession(
           context.read<AuthProvider>().repository,
-          throwOnTransientError: true,
         );
       } catch (_) {
         // Connectivity does not guarantee that the API is reachable. Keep a
         // verified local session available until refresh can be retried.
-        await sessionProvider.restoreOfflineSession();
+        await sessionProvider.useOfflineSession();
       }
     } finally {
-      _recoveringSession = false;
+      if (mounted && !context.read<ConnectivityProvider>().isOnline) {
+        await sessionProvider.useOfflineSession();
+      }
+      if (mounted) setState(() => _recoveringSession = false);
     }
   }
 
@@ -89,6 +93,7 @@ class _AuthGateState extends State<AuthGate> {
     if (!widget.requireAuthentication) return const MainTabs();
     return Consumer<SessionProvider>(
       builder: (_, session, _) {
+        if (session.hasAuthenticatedSession) _guestMode = false;
         _synchronizeSosSession(session);
         return switch (session.state) {
           SessionState.initializing => const Scaffold(
@@ -97,10 +102,39 @@ class _AuthGateState extends State<AuthGate> {
           SessionState.authenticated => MainTabs(
             key: ValueKey(session.currentUser?.id),
           ),
-          SessionState.authenticatedOffline => MainTabs(
-            key: ValueKey(session.currentUser?.id),
+          SessionState.authenticatedOffline => Scaffold(
+            body: SafeArea(
+              child: Column(
+                children: [
+                  MaterialBanner(
+                    content: const Text(
+                      'Offline session. Showing saved data; online features are unavailable.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: _recoveringSession
+                            ? null
+                            : _recoverSessionForConnectivity,
+                        child: const Text('Retry connection'),
+                      ),
+                    ],
+                  ),
+                  Expanded(
+                    child: MainTabs(key: ValueKey(session.currentUser?.id)),
+                  ),
+                ],
+              ),
+            ),
           ),
-          SessionState.unauthenticated => const LoginScreen(),
+          SessionState.unauthenticated =>
+            _guestMode
+                ? HomeScreen(
+                    guestMode: true,
+                    onSignIn: () => setState(() => _guestMode = false),
+                  )
+                : LoginScreen(
+                    onContinueAsGuest: () => setState(() => _guestMode = true),
+                  ),
           SessionState.error => Scaffold(
             body: Center(
               child: Column(

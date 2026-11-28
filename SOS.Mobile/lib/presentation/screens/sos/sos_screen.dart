@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -11,6 +11,7 @@ import '../../../models/sos_shortcut_model.dart';
 import '../../../providers/sos_provider.dart';
 import '../../components/main_bottom_navigation.dart';
 import '../../components/main_page_header.dart';
+import '../../components/sos_close_dialog.dart';
 import 'sos_shortcut_management_screen.dart';
 
 class SosScreen extends StatefulWidget {
@@ -607,7 +608,7 @@ class _MainSosButtonState extends State<_MainSosButton> {
         : isActive
         ? isStopping
               ? null
-              : provider.stopActiveSos
+              : () => confirmAndStopActiveSos(context, provider)
         : isSaving
         ? null
         : provider.startTrigger;

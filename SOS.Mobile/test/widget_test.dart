@@ -1,7 +1,8 @@
 import 'package:community_emergency_sos/app/app.dart';
 import 'package:community_emergency_sos/app/theme.dart';
+import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -46,26 +47,31 @@ void main() {
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),
     );
 
-    expect(AppPalette.primary, const Color(0xFFCFFF74));
-    expect(AppPalette.primaryDark, const Color(0xFF2F3A1D));
-    expect(AppPalette.ground, const Color(0xFFF8FAF4));
+    expect(AppPalette.primary, const Color(0xFF32D267));
+    expect(AppPalette.primaryDark, const Color(0xFF08783F));
+    expect(AppPalette.ground, const Color(0xFFF3F8F5));
     expect(AppPalette.surface, const Color(0xFFFFFFFF));
-    expect(AppPalette.primarySoft, const Color(0xFFEFF8DF));
+    expect(AppPalette.primarySoft, const Color(0xFFE3F7EA));
+    expect(HomePalette.primary, const Color(0xFFCFFF74));
+    expect(HomePalette.primaryDark, const Color(0xFF2F3A1D));
     expect(find.text('SOS'), findsOneWidget);
     expect(find.text('Chat'), findsNothing);
     expect(find.text('Community SOS'), findsOneWidget);
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Map'), findsOneWidget);
-    expect(find.text('Circle'), findsOneWidget);
+    expect(find.text('Timer'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Emergency numbers'), findsOneWidget);
     expect(find.text('Quick actions'), findsOneWidget);
     expect(find.text('Evidence'), findsOneWidget);
-    expect(find.text('Rescue'), findsOneWidget);
+    expect(find.text('SOS requests'), findsOneWidget);
+    expect(find.text('SOS Tracking'), findsOneWidget);
+    expect(find.text('Circle'), findsOneWidget);
     expect(find.text('Danger area nearby'), findsOneWidget);
     expect(find.text('Open the map to view nearby alerts'), findsOneWidget);
     expect(find.text('Stay close.\nStay safer.'), findsOneWidget);
     expect(find.byKey(const ValueKey('main-page-header')), findsOneWidget);
+    expect(find.byType(AppHeaderBackground), findsOneWidget);
     expect(find.byKey(const ValueKey('home-safety-hero')), findsOneWidget);
     expect(find.byIcon(Icons.notifications_outlined), findsOneWidget);
 
@@ -101,7 +107,7 @@ void main() {
       find.byKey(const ValueKey('home-safety-hero')),
     );
     final heroDecoration = hero.decoration! as BoxDecoration;
-    expect(heroDecoration.color, AppPalette.primaryGradientMiddle);
+    expect(heroDecoration.color, HomePalette.primaryGradientMiddle);
     expect(heroDecoration.gradient, isNull);
     final heroImage = tester.widget<Image>(
       find.byKey(const ValueKey('home-safety-hero-image')),
@@ -138,10 +144,23 @@ void main() {
     final rescueAction = tester.getRect(
       find.byKey(const ValueKey('quick-action-rescue')),
     );
-    expect(evidenceAction.width, 82);
-    expect(rescueAction.width, 82);
+    final sosStatusAction = tester.getRect(
+      find.byKey(const ValueKey('quick-action-sos-status')),
+    );
+    final circleAction = tester.getRect(
+      find.byKey(const ValueKey('quick-action-circle')),
+    );
+    expect(evidenceAction.width, rescueAction.width);
+    expect(evidenceAction.height, 78);
     expect(rescueAction.left - evidenceAction.right, 12);
-    expect(evidenceAction.left, lessThan(rescueAction.left));
+    expect(evidenceAction.top, rescueAction.top);
+    expect(sosStatusAction.width, evidenceAction.width);
+    expect(circleAction.width, rescueAction.width);
+    expect(circleAction.left - sosStatusAction.right, 12);
+    expect(sosStatusAction.left, evidenceAction.left);
+    expect(circleAction.left, rescueAction.left);
+    expect(sosStatusAction.top - evidenceAction.bottom, 12);
+    expect(sosStatusAction.top, circleAction.top);
     expect(
       tester
           .widget<Icon>(
@@ -160,12 +179,20 @@ void main() {
       tester
           .widget<Icon>(find.byKey(const ValueKey('quick-action-rescue-icon')))
           .icon,
-      Icons.volunteer_activism_rounded,
+      Icons.sos_rounded,
+    );
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey('quick-action-sos-status-icon')),
+          )
+          .icon,
+      Icons.track_changes_rounded,
     );
     final dangerCard = tester.getRect(
       find.byKey(const ValueKey('nearby-danger-card')),
     );
-    expect(dangerCard.top, greaterThan(rescueAction.bottom));
+    expect(dangerCard.top, greaterThan(circleAction.bottom));
     expect(dangerCard.height, greaterThanOrEqualTo(66));
     expect(
       tester
@@ -217,6 +244,165 @@ void main() {
     );
     expect(sosPosition.width, 92);
     expect(sosPosition.height, 92);
+  });
+
+  testWidgets('SOS status action opens the active request tracker', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+    final provider = Provider.of<SosProvider>(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    );
+    final createdAt = DateTime.utc(2026, 11, 4, 7, 30);
+    provider
+      ..isSosActive = true
+      ..triggerState = SosTriggerState.saved
+      ..syncState = SosSyncState.retryPending
+      ..activeSosAccepted = false
+      ..syncErrorMessage = 'No network connection. The app will retry.'
+      ..activeSos = SosModel(
+        id: '019a4f20-1234-7000-8000-123456789abc',
+        ownerUserId: 'user-1',
+        status: SosStatus.open,
+        messageSnapshot: 'Please help me.',
+        settingsSnapshot: const {},
+        latitude: 10.776,
+        longitude: 106.7,
+        locationCapturedAt: createdAt,
+        dangerLevel: 'high',
+        createdAt: createdAt,
+      )
+      ..notifyListeners();
+    await tester.pump();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('quick-action-sos-status')),
+    );
+    await tester.tap(find.byKey(const ValueKey('quick-action-sos-status')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SOS Tracking'), findsOneWidget);
+    expect(find.text('Active SOS request'), findsNothing);
+    expect(find.text('Waiting for connection'), findsNothing);
+    expect(find.text('Request details'), findsNothing);
+    expect(find.text('SOS saved on this device'), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-active-sos-map')), findsOneWidget);
+  });
+
+  testWidgets('SOS tracker shows when a supporter accepts the request', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+    final provider = Provider.of<SosProvider>(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    );
+    final createdAt = DateTime.utc(2026, 11, 5, 8, 15);
+    provider
+      ..isSosActive = true
+      ..triggerState = SosTriggerState.saved
+      ..syncState = SosSyncState.success
+      ..activeSosAccepted = true
+      ..activeSupporterCount = 2
+      ..latestSupporterName = 'Supporter B'
+      ..activeSupporters = [
+        SosTrackingSupporter(
+          rescueRequestId: 'rescue-1',
+          supporterUserId: 'supporter-1',
+          supporterName: 'Supporter A',
+          supporterAvatarUrl: 'https://example.test/supporter.jpg',
+          supporterPhoneNumber: '0909123456',
+          status: 'en_route',
+          respondedAt: DateTime.now().subtract(const Duration(minutes: 4)),
+        ),
+        SosTrackingSupporter(
+          rescueRequestId: 'rescue-2',
+          supporterUserId: 'supporter-2',
+          additionalRescueRequestId: 'additional-1',
+          supporterName: 'Supporter B',
+          status: 'accepted',
+          respondedAt: DateTime.now(),
+        ),
+      ]
+      ..activeAdditionalRescueRequests = [
+        SosTrackingAdditionalRescueRequest(
+          id: 'additional-1',
+          requestingRescueRequestId: 'rescue-1',
+          requestingSupporterUserId: 'supporter-1',
+          reason: 'Need lifting assistance',
+          requestedSupporterCount: 2,
+          acceptedSupporterCount: 1,
+          status: 'active',
+          createdAt: createdAt,
+          expiresAt: createdAt.add(const Duration(minutes: 15)),
+        ),
+      ]
+      ..activeSos = SosModel(
+        id: '019a4f20-1234-7000-8000-123456789abc',
+        serverSosId: '019a4f20-1234-7000-8000-123456789abc',
+        ownerUserId: 'user-1',
+        status: SosStatus.open,
+        messageSnapshot: 'Please help me.',
+        settingsSnapshot: const {},
+        latitude: 10.776,
+        longitude: 106.7,
+        locationCapturedAt: createdAt,
+        dangerLevel: 'high',
+        createdAt: createdAt,
+      )
+      ..notifyListeners();
+    await tester.pump();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('quick-action-sos-status')),
+    );
+    await tester.tap(find.byKey(const ValueKey('quick-action-sos-status')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('A community supporter accepted your SOS'),
+      findsOneWidget,
+    );
+    expect(find.text('Supporters responding'), findsOneWidget);
+    expect(find.text('2 responding'), findsOneWidget);
+    expect(find.text('Primary support'), findsOneWidget);
+    expect(find.text('Reinforcement'), findsOneWidget);
+    expect(find.text('1/2 assigned'), findsOneWidget);
+    expect(find.text('Need lifting assistance'), findsOneWidget);
+    expect(find.text('Supporter A'), findsWidgets);
+    expect(find.text('Supporter B'), findsWidgets);
+    expect(find.text('0909123456'), findsOneWidget);
+    expect(find.text('On the way'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('call-supporter-rescue-1')),
+      findsOneWidget,
+    );
+    final oldReport = find.byKey(const ValueKey('report-supporter-rescue-1'));
+    final newReport = find.byKey(const ValueKey('report-supporter-rescue-2'));
+    expect(tester.widget<TextButton>(oldReport).onPressed, isNotNull);
+    expect(tester.widget<TextButton>(newReport).onPressed, isNull);
+    expect(find.text('Available 3 minutes after acceptance.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('opens the SOS countdown from the Timer navigation item', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const SosApp(enableConnectivitySync: false, requireAuthentication: false),
+    );
+
+    await tester.tap(find.text('Timer'));
+    await tester.pump();
+
+    expect(find.text('SOS countdown timer'), findsOneWidget);
+    expect(find.text('Countdown timer'), findsOneWidget);
+    expect(find.byKey(const Key('create-countdown-timer')), findsOneWidget);
   });
 
   testWidgets('profile exposes Community Credibility after navigation', (
@@ -322,9 +508,7 @@ void main() {
       const SosApp(enableConnectivitySync: false, requireAuthentication: false),
     );
 
-    // This test covers the shortcut overlay only. Drain layout exceptions from
-    // the existing Emergency numbers panel before opening the overlay.
-    while (tester.takeException() != null) {}
+    expect(tester.takeException(), isNull);
 
     final sosCenter = tester.getCenter(find.text('SOS'));
     final shortcutGesture = await tester.startGesture(sosCenter);

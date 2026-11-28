@@ -15,15 +15,32 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 
 ## Configuration
 
+### Emergency push notifications
+
+Foreground emergency alerts work through SignalR. For background/terminated
+delivery, provision Firebase client files locally: place `google-services.json`
+in `android/app/` and add `GoogleService-Info.plist` to the iOS Runner target.
+Both files are intentionally ignored by Git. Android applies the Google Services
+plugin only when its local file exists, so contributors without Firebase access
+can still build the app. The authenticated app registers its current FCM token
+with `PUT /api/notifications/push-token`.
+
+The backend FCM HTTP v1 adapter reads `FirebaseMessaging:ProjectId` and
+`FirebaseMessaging:ServiceAccountPath`. Keep the service-account JSON outside
+the repository and provide these settings through deployment configuration or
+user secrets. An accepted FCM request is recorded only as dispatch acceptance;
+it is not treated as proof that a device received the alert.
+
 ### Android phone over USB or LAN
 
-Start the backend on port 5080. From `SOS.Mobile/`, run:
+From `SOS.Mobile/`, run:
 
 ```powershell
 # Default debug connection: automatically forward port 5080 over ADB.
 flutter run
 
-# Automatically use USB when the selected phone is USB-connected, otherwise LAN.
+# Recommended: ensure the backend is running, then use USB when the selected
+# phone is USB-connected, otherwise LAN.
 ./tools/run_android.ps1
 
 # USB: establish adb reverse and use 127.0.0.1 for both API and SignalR.
@@ -40,7 +57,10 @@ The script discovers ADB even when it is not on PATH. Connect and authorize the
 phone first; wireless deployment requires Android Wireless debugging to be paired
 separately. LAN API access also works when Flutter deploys through a USB cable.
 For LAN, the phone must reach the backend computer and the firewall must allow
-port 5080. USB forwarding is re-established each time the script runs.
+port 5080. If nothing is listening on port 5080, the script starts `SOS.API` and
+waits for it to become ready. Pass `-NoBackendStart` to require a backend that
+was started separately. USB forwarding is re-established and verified each time
+the script runs; launch stops with an actionable error when forwarding fails.
 
 Connection mode is chosen at launch. To change from USB to LAN after unplugging
 the cable, stop the current Flutter run and launch again in LAN mode. This does

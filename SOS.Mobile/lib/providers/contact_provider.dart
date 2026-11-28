@@ -1,31 +1,39 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/contact_repository.dart';
 import '../models/app_failure.dart';
 import '../models/contact_model.dart';
-import '../models/contact_settings.dart';
 import '../models/user_model.dart';
 import '../services/device_contacts_service.dart';
 import 'session_provider.dart';
 
 enum ContactLoadState { idle, loading, loaded, error }
 
-enum ContactConflictResolution { fail, keepLocal }
-
 class ContactProvider extends ChangeNotifier {
-  ContactProvider(this._repository, this._session) {
+  ContactProvider(
+    this._repository,
+    this._session, {
+    DeviceContactsService? deviceContacts,
+  }) : _deviceContacts = deviceContacts ?? DeviceContactsService() {
     _session.addListener(_onSessionChanged);
+    final user = _session.currentUser;
+    if (_session.hasAuthenticatedSession && user != null) {
+      unawaited(load(user));
+    }
   }
 
   final ContactRepository _repository;
   final SessionProvider _session;
+  final DeviceContactsService _deviceContacts;
   ContactLoadState state = ContactLoadState.idle;
   List<ContactModel> contacts = const [];
-  String smsContent = '';
   DateTime? settingsUpdatedAt;
   bool saving = false;
   AppFailure? failure;
   String? _userId;
+  String? get ownerUserId => _userId;
   int _revision = 0;
   bool _disposed = false;
 
@@ -35,6 +43,13 @@ class ContactProvider extends ChangeNotifier {
   }
 
   Future<void> load(UserModel user) async {
+    if (!_session.hasAuthenticatedSession ||
+        _session.currentUser?.id != user.id) {
+      return;
+    }
+    // Do not let a background summary refresh race with an in-flight edit and
+    // restore the pre-edit snapshot after the save finishes.
+    if (saving && _userId == user.id) return;
     if (_userId != user.id) {
       contacts = const [];
       _userId = user.id;
@@ -62,15 +77,7 @@ class ContactProvider extends ChangeNotifier {
           : null;
       if (revision != _revision || _userId != user.id) return;
       contacts = loaded?.contacts ?? legacyContacts ?? [];
-      smsContent = loaded?.smsContent ?? user.contentTemplate;
       settingsUpdatedAt = loaded?.settingsUpdatedAt;
-      if (loaded?.settingsUpdatedAt != null) {
-        await _session.applyContactSmsContent(
-          user.id,
-          loaded!.smsContent,
-          loaded.settingsUpdatedAt!,
-        );
-      }
       if (revision != _revision || _userId != user.id) return;
       state = ContactLoadState.loaded;
     } on AppFailure catch (error) {
@@ -90,17 +97,18 @@ class ContactProvider extends ChangeNotifier {
   }
 
   Future<void> save(
-    List<Map<String, dynamic>> draft,
-    String content, {
-    ContactConflictResolution conflictResolution =
-        ContactConflictResolution.fail,
+    List<Map<String, dynamic>> draft, {
+    String? expectedOwnerUserId,
   }) async {
     final user = _session.currentUser;
     final revision = settingsUpdatedAt;
-    final sessionRevision = _revision;
     if (user == null) {
       throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
     }
+    if (expectedOwnerUserId != null && expectedOwnerUserId != user.id) {
+      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
+    }
+    final sosContent = user.contentTemplate;
     if (state != ContactLoadState.loaded || _userId != user.id) {
       throw const AppFailure(
         FailureKind.validation,
@@ -119,6 +127,9 @@ class ContactProvider extends ChangeNotifier {
         'Unable to save contact settings. Please try again.',
       );
     }
+    // Invalidate reads that started before this mutation. Their repository
+    // result must not overwrite the newly saved contact list.
+    final sessionRevision = ++_revision;
     saving = true;
     notifyListeners();
     try {
@@ -130,44 +141,11 @@ class ContactProvider extends ChangeNotifier {
           sessionRevision == _revision &&
           _session.hasAuthenticatedSession &&
           _session.currentUser?.id == user.id;
-      var saveRevision = revision;
-      ContactSettings saved;
-      try {
-        saved = await repository.saveSettings(
-          user,
-          _settingsBody(saveRevision, content, draft),
-          isCurrentSession: isCurrentSession,
-        );
-      } on AppFailure catch (error) {
-        if (error.kind != FailureKind.conflict ||
-            conflictResolution != ContactConflictResolution.keepLocal) {
-          rethrow;
-        }
-
-        final latest = await repository.getSettings(
-          user,
-          isCurrentSession: isCurrentSession,
-        );
-        saveRevision = latest.settingsUpdatedAt;
-        final latestIds = latest.contacts
-            .map((contact) => contact.contactId)
-            .toSet();
-        final retryDraft = draft.map((item) {
-          final copy = Map<String, dynamic>.from(item);
-          final contactId = copy['contactId'];
-          if (contactId is String && !latestIds.contains(contactId)) {
-            // Another local edit removed this contact after the draft loaded.
-            // Keeping the draft recreates it with a new local ID.
-            copy['contactId'] = null;
-          }
-          return copy;
-        }).toList();
-        saved = await repository.saveSettings(
-          user,
-          _settingsBody(saveRevision, content, retryDraft),
-          isCurrentSession: isCurrentSession,
-        );
-      }
+      final saved = await repository.saveSettings(
+        user,
+        _settingsBody(revision, sosContent, draft),
+        isCurrentSession: isCurrentSession,
+      );
       if (sessionRevision != _revision || _userId != user.id) {
         throw const AppFailure(
           FailureKind.unauthorized,
@@ -175,14 +153,8 @@ class ContactProvider extends ChangeNotifier {
         );
       }
       contacts = saved.contacts;
-      smsContent = saved.smsContent;
       settingsUpdatedAt = saved.settingsUpdatedAt;
       notifyListeners();
-      await _session.applyContactSmsContent(
-        user.id,
-        saved.smsContent,
-        saved.settingsUpdatedAt!,
-      );
     } finally {
       saving = false;
       notifyListeners();
@@ -200,17 +172,30 @@ class ContactProvider extends ChangeNotifier {
   };
 
   Future<int> autoAddSuggestedContacts(
-    List<Map<String, dynamic>> draft,
-    String content,
-  ) async {
+    List<Map<String, dynamic>> draft, {
+    String? expectedOwnerUserId,
+  }) async {
     if (saving) {
       throw const AppFailure(
         FailureKind.conflict,
         'Contact settings are being saved. Please try again shortly.',
       );
     }
-    final device = DeviceContactsService();
-    final suggestions = device.familySuggestions(await device.readContacts());
+    final user = _session.currentUser;
+    final operationRevision = _revision;
+    if (user == null ||
+        _userId != user.id ||
+        (expectedOwnerUserId != null && expectedOwnerUserId != user.id)) {
+      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
+    }
+    final suggestions = _deviceContacts.familySuggestions(
+      await _deviceContacts.readContacts(),
+    );
+    if (operationRevision != _revision ||
+        _session.currentUser?.id != user.id ||
+        _userId != user.id) {
+      throw const AppFailure(FailureKind.unauthorized, 'Please sign in again.');
+    }
     final phones = draft
         .map((item) => item['phoneNumber']?.toString())
         .whereType<String>()
@@ -242,21 +227,23 @@ class ContactProvider extends ChangeNotifier {
       added++;
     }
     if (added == 0) return 0;
-    await save(merged, content);
+    await save(merged, expectedOwnerUserId: user.id);
     return added;
   }
 
   void _onSessionChanged() {
-    final currentId = _session.currentUser?.id;
-    if (_userId == null || currentId == _userId) return;
+    final user = _session.currentUser;
+    final currentId = _session.hasAuthenticatedSession ? user?.id : null;
+    if (currentId == _userId) return;
     ++_revision;
     _userId = null;
     contacts = const [];
-    smsContent = '';
     settingsUpdatedAt = null;
+    saving = false;
     failure = null;
     state = ContactLoadState.idle;
     notifyListeners();
+    if (currentId != null && user != null) unawaited(load(user));
   }
 
   @override

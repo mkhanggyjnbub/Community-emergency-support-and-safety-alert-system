@@ -21,7 +21,7 @@ public sealed class PenaltiesController : ControllerBase
     }
 
     [HttpGet]
-    [Authorize(Roles = "Administrator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<PenaltyListDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Get(
@@ -43,7 +43,7 @@ public sealed class PenaltiesController : ControllerBase
     }
 
     [HttpGet("{penaltyId:guid}")]
-    [Authorize(Roles = "Administrator,Customer,Supporter")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator,Customer,Supporter")]
     [ProducesResponseType(typeof(ApiResponse<PenaltyDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(
@@ -94,46 +94,32 @@ public sealed class PenaltiesController : ControllerBase
         {
             return BadRequest(ApiResponse<object>.Fail(exception.Message));
         }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
     }
 
     [HttpPut("{penaltyId:guid}")]
     [Authorize(Roles = "Administrator")]
     [ProducesResponseType(typeof(ApiResponse<PenaltyDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Update(
         Guid penaltyId,
         [FromBody] UpdatePenaltyDto request,
         CancellationToken cancellationToken)
     {
-        try
+        if (!TryGetStaffId(out var staffId))
         {
-            var result = await _service.UpdateAsync(penaltyId, request, cancellationToken);
-            return Ok(ApiResponse<PenaltyDto>.Ok(result, "Penalty updated successfully."));
+            return Unauthorized(ApiResponse<object>.Fail("A valid staff session is required."));
         }
-        catch (ArgumentException exception)
-        {
-            return BadRequest(ApiResponse<object>.Fail(exception.Message));
-        }
-        catch (KeyNotFoundException exception)
-        {
-            return NotFound(ApiResponse<object>.Fail(exception.Message));
-        }
-    }
 
-    [HttpDelete("{penaltyId:guid}")]
-    [Authorize(Roles = "Administrator")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Delete(
-        Guid penaltyId,
-        CancellationToken cancellationToken)
-    {
         try
         {
-            await _service.DeleteAsync(penaltyId, cancellationToken);
-            return NoContent();
+            var result = await _service.UpdateAsync(penaltyId, request, staffId, cancellationToken);
+            return Ok(ApiResponse<PenaltyDto>.Ok(result, "Penalty version saved successfully."));
         }
         catch (ArgumentException exception)
         {
@@ -146,6 +132,29 @@ public sealed class PenaltiesController : ControllerBase
         catch (InvalidOperationException exception)
         {
             return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+    }
+
+    [HttpDelete("{penaltyId:guid}")]
+    [Authorize(Roles = "Administrator")]
+    [ProducesResponseType(typeof(ApiResponse<DeletePenaltyResultDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(
+        Guid penaltyId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _service.DeleteAsync(penaltyId, cancellationToken);
+            return Ok(ApiResponse<DeletePenaltyResultDto>.Ok(result, result.Message));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(ApiResponse<object>.Fail(exception.Message));
         }
     }
 

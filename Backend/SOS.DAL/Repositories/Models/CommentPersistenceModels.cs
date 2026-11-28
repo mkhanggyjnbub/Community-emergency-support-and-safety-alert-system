@@ -3,7 +3,10 @@ namespace SOS.DAL.Repositories.Models;
 public sealed record CommentTargetData(
     string TargetType,
     Guid TargetId,
-    string Status);
+    string Status,
+    string? Name = null,
+    string? Description = null,
+    Guid? OwnerUserId = null);
 
 public sealed record CommentData(
     Guid CommentId,
@@ -26,4 +29,5 @@ public sealed record CommentDeleteData(
     Guid AuthorUserId,
     string Status,
     string TargetType,
-    Guid TargetId);
+    Guid TargetId,
+    string Content);

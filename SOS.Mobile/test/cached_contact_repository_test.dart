@@ -19,6 +19,7 @@ void main() {
     registerFallbackValue(user);
     registerFallbackValue(_identitySettings);
     registerFallbackValue(_currentSessionFallback);
+    registerFallbackValue(const ContactSettings([], '', null));
   });
 
   test(
@@ -74,6 +75,55 @@ void main() {
     },
   );
 
+  test('BR081-01 loads local settings only for the signed-in owner', () async {
+    final dao = _ContactDaoMock();
+    final other = UserModel(
+      id: 'user-2',
+      fullName: 'Other User',
+      email: 'other@example.test',
+    );
+    final owned = ContactSettings([_contact()], 'Mine', revision);
+    final empty = ContactSettings(const [], '', null);
+    when(() => dao.getSettings(user)).thenAnswer((_) async => owned);
+    when(() => dao.getSettings(other)).thenAnswer((_) async => empty);
+    final repository = CachedContactRepository(dao);
+
+    expect(
+      await repository.getSettings(user, isCurrentSession: () => true),
+      same(owned),
+    );
+    expect(
+      await repository.getSettings(other, isCurrentSession: () => true),
+      same(empty),
+    );
+    verify(() => dao.getSettings(user)).called(1);
+    verify(() => dao.getSettings(other)).called(1);
+    verifyNoMoreInteractions(dao);
+  });
+
+  test(
+    'rejects local results when the session changes during the read',
+    () async {
+      final dao = _ContactDaoMock();
+      var current = true;
+      when(() => dao.getSettings(user)).thenAnswer((_) async {
+        current = false;
+        return ContactSettings([_contact()], 'Private', revision);
+      });
+      final repository = CachedContactRepository(dao);
+
+      await expectLater(
+        repository.getSettings(user, isCurrentSession: () => current),
+        throwsA(
+          isA<AppFailure>().having(
+            (failure) => failure.kind,
+            'kind',
+            FailureKind.unauthorized,
+          ),
+        ),
+      );
+    },
+  );
   test('UT065-03 saveSettings rejects duplicate contact IDs', () async {
     final current = ContactSettings([_contact()], 'Old message', revision);
     final harness = _Harness(current);

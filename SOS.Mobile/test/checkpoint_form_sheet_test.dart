@@ -1,5 +1,5 @@
 import 'package:community_emergency_sos/presentation/screens/map/checkpoint_form_sheet.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -31,6 +31,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Create checkpoint'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Cancel'));
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
@@ -72,11 +73,13 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'Updated name');
     await tester.enterText(find.byType(TextField).at(1), 'Updated description');
 
+    await tester.ensureVisible(find.text('Submit for approval'));
     await tester.tap(find.text('Submit for approval'));
     await tester.pumpAndSettle();
 
     expect(result?.name, 'Updated name');
     expect(result?.description, 'Updated description');
+    expect(result?.expiresAt, isNotNull);
     expect(tester.takeException(), isNull);
   });
 }

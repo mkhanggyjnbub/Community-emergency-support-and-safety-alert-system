@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Point Restore Requests | Community SOS</title>
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
+  <link rel="stylesheet" href="../../css/style.css">
+  <link rel="stylesheet" href="../../css/layout/layout.css">
+  <link rel="stylesheet" href="../../css/components/components.css">
+  <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/user-management.css">
+  <link rel="stylesheet" href="../../css/pages/account-management.css">
+  <link rel="stylesheet" href="../../css/pages/report-management.css">
+  <link rel="stylesheet" href="../../css/components/ui.css">
+</head>
+<body class="account-page report-management-page">
+  <div class="app-shell">
+    <main class="page-content">
+      <div class="account-workspace">
+        <header class="account-heading"><div><h1>Point Restore Requests</h1></div></header>
+        <p id="restorePageMessage" role="status" aria-live="polite"></p>
+        <form id="restoreFilters" class="report-filters" hidden>
+          <label id="restoreSearchLabel" for="restoreSearch">Account</label>
+          <input id="restoreSearch" class="search-input" placeholder="Search by name or email…" maxlength="200">
+          <label for="restoreStatus">Status</label>
+          <select id="restoreStatus" class="filter-select">
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="">All statuses</option>
+          </select>
+          <button class="btn-primary" type="submit">Apply filters</button>
+        </form>
+        <section id="restoreAccounts" hidden aria-label="Accounts with restore requests">
+          <div class="account-data-panel"><div class="user-table-container">
+            <table class="user-table">
+              <thead><tr><th>Full name</th><th>Email</th><th>Role</th><th>Requests</th><th>Actions</th></tr></thead>
+              <tbody id="restoreAccountsBody"></tbody>
+            </table>
+          </div></div>
+        </section>
+        <section id="restoreRequests" hidden aria-labelledby="restoreAccountHeading">
+          <div class="report-section-heading">
+            <button id="restoreBack" type="button" class="btn-outline">← Accounts</button>
+            <h2 id="restoreAccountHeading"></h2>
+          </div>
+          <div class="report-filters">
+            <label for="restorePointType">Point type</label>
+            <select id="restorePointType" class="filter-select">
+              <option value="credibility">Credibility</option>
+              <option value="support">Support Points</option>
+            </select>
+          </div>
+          <div class="account-data-panel"><div class="user-table-container">
+            <table class="user-table">
+              <thead><tr><th>Deduction</th><th>Original reason</th><th>Request reason</th><th>Status</th><th>Submitted</th><th>Actions</th></tr></thead>
+              <tbody id="restoreRequestsBody"></tbody>
+            </table>
+          </div></div>
+        </section>
+        <nav id="restorePagination" class="account-pagination" aria-label="Restore request pages" hidden>
+          <button id="restorePagePrevious" type="button">Previous</button>
+          <span id="restorePageInfo" aria-live="polite"></span>
+          <button id="restorePageNext" type="button">Next</button>
+        </nav>
+      </div>
+    </main>
+  </div>
+  <dialog class="report-detail-dialog restore-review-dialog" id="reviewRestoreModal" aria-modal="true" aria-labelledby="reviewRestoreTitle">
+    <div>
+      <div class="report-detail-header">
+        <h2 id="reviewRestoreTitle">Review request</h2>
+        <button type="button" class="report-detail-close" id="closeReviewRestoreModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="report-detail-content">
+        <dl class="restore-review-summary">
+          <div><dt>Deduction</dt><dd id="reviewDeduction">-</dd></div>
+          <div><dt>Original reason</dt><dd id="reviewOriginalReason">-</dd></div>
+          <div><dt>Request reason</dt><dd id="reviewRequestReason">-</dd></div>
+        </dl>
+        <button type="button" class="btn-outline" id="viewOriginalReport" hidden>View original report</button>
+        <form id="reviewRestoreForm">
+          <div class="form-group">
+            <label for="reviewDecision">Decision *</label>
+            <select id="reviewDecision" class="form-control" required>
+              <option value="approved">Approve</option>
+              <option value="rejected">Reject</option>
+            </select>
+          </div>
+          <div class="form-group" id="restoredPointsGroup">
+            <label for="reviewRestoredPoints">Points to restore *</label>
+            <input type="number" id="reviewRestoredPoints" class="form-control" min="1" step="1" required>
+            <small id="reviewPointsHint"></small>
+          </div>
+          <div class="form-group">
+            <label for="reviewNote">Review note *</label>
+            <textarea id="reviewNote" class="form-control" rows="4" minlength="5" maxlength="1000" required></textarea>
+          </div>
+        </form>
+        <p id="reviewAppealImpact" class="account-hint" hidden></p>
+        <p class="credibility-feedback" id="reviewRestoreFeedback" role="alert"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancelReviewRestore">Cancel</button>
+        <button type="submit" form="reviewRestoreForm" class="btn btn-primary" id="submitReviewRestore">Confirm</button>
+      </div>
+    </div>
+  </dialog>
+  <script type="module" src="../../js/app.js"></script>
+  <script type="module" src="../../js/pages/restore-requests.js?v=2"></script>
+</body>
+</html>

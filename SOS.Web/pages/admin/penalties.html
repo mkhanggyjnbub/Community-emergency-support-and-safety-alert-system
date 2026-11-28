@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="../../css/pages/violation-behaviors.css">
   <link rel="stylesheet" href="../../css/pages/account-management.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body class="account-page behavior-page">
   <div class="app-shell">
@@ -18,11 +19,11 @@
       <div class="account-workspace behavior-workspace">
         <header class="behavior-heading account-heading">
           <div>
-            <p class="behavior-heading__eyebrow">Administrator · Rule enforcement</p>
-            <h1>Penalty Management</h1>
-            <p class="account-description">Configure credibility deductions and account suspensions for violation behaviors.</p>
+            <p class="behavior-heading__eyebrow">Rule enforcement</p>
+            <h1>Penalties</h1>
+            <p class="account-description">Manage point deductions and suspensions.</p>
           </div>
-          <button type="button" class="btn btn-primary" data-create>+ Create penalty</button>
+          <button type="button" class="btn btn-primary" data-create>+ New penalty</button>
         </header>
 
         <p class="behavior-feedback" data-feedback role="alert" tabindex="-1" hidden></p>
@@ -30,13 +31,14 @@
         <div class="behavior-audience-tabs" role="tablist" aria-label="Penalty audience">
           <button type="button" role="tab" aria-selected="true" data-audience="customer">Customer</button>
           <button type="button" role="tab" aria-selected="false" data-audience="supporter">Supporter</button>
+          <button type="button" role="tab" aria-selected="false" data-audience="general">General</button>
         </div>
 
         <section class="behavior-table-card" aria-labelledby="list-title">
-          <div class="behavior-table-card__header"><div><h2 id="list-title">Configured penalties</h2><p data-list-description>Penalties applicable to customers.</p></div></div>
+          <div class="behavior-table-card__header"><div><h2 id="list-title">Penalties</h2><p data-list-description>Customer penalties.</p></div></div>
           <div class="behavior-table-wrap">
             <table class="behavior-table">
-              <thead><tr><th scope="col">Penalty</th><th scope="col">Behavior</th><th scope="col">Deduction</th><th scope="col">Suspension</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+              <thead><tr><th scope="col">Name</th><th scope="col">Behavior</th><th scope="col">Credibility</th><th scope="col">Support Points</th><th scope="col">Suspension</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
               <tbody data-penalty-rows></tbody>
             </table>
           </div>
@@ -49,22 +51,26 @@
 
         <dialog class="behavior-dialog" data-editor>
           <form data-editor-form>
-            <div class="behavior-dialog__header"><h2 data-editor-title>Create penalty</h2><p>Set the consequence applied for a defined violation.</p></div>
-            <label>Violation behavior<select name="behaviorId" required><option value="">Select a behavior</option></select></label>
-            <label>Penalty name<input name="penaltyName" required minlength="2" maxlength="150"></label>
-            <label>Credibility deduction<input name="credibilityDeduction" type="number" required min="0" step="1"></label>
+            <div class="behavior-dialog__header"><h2 data-editor-title>Create penalty</h2></div>
+            <p class="penalty-version-note">Only one penalty per behavior can be active. Activating another preserves the previous version.</p>
+            <label>Behavior<select name="behaviorId" required><option value="">Select a behavior</option></select></label>
+            <p class="penalty-behavior-note" data-behavior-note>Select a behavior to see which consequences are available.</p>
+            <label>Name<input name="penaltyName" required minlength="2" maxlength="150"></label>
+            <label>Credibility deduction<input name="credibilityDeduction" type="number" required min="0" max="40" step="1"></label>
+            <label>Support Point deduction<input name="supportPointDeduction" type="number" required min="0" step="1"></label>
             <label>Suspension (minutes)<input name="suspensionMinutes" type="number" required min="0" step="1"></label>
-            <label class="behavior-checkbox"><input name="isActive" type="checkbox" checked>Active and available for enforcement</label>
+            <label class="behavior-checkbox"><input name="isPermanentSuspension" type="checkbox">Permanent suspension</label>
+            <label class="behavior-checkbox"><input name="isActive" type="checkbox" checked>Active</label>
             <p class="behavior-dialog__error" data-editor-error role="alert" tabindex="-1"></p>
-            <div class="behavior-dialog__actions"><button type="button" class="btn btn-secondary" data-editor-cancel>Cancel</button><button type="submit" class="btn btn-primary">Save penalty</button></div>
+            <div class="behavior-dialog__actions"><button type="button" class="btn btn-secondary" data-editor-cancel>Cancel</button><button type="submit" class="btn btn-primary">Save</button></div>
           </form>
         </dialog>
 
         <dialog class="behavior-dialog" data-delete-dialog>
           <div class="behavior-dialog__header"><h2>Delete penalty?</h2><p data-delete-name></p></div>
-          <p>This is only allowed when no violation record uses this penalty. Otherwise, edit it and set it inactive.</p>
+          <p>An unused penalty will be deleted. If violation history references it, the penalty will be deactivated instead.</p>
           <p class="behavior-dialog__error" data-delete-error role="alert" tabindex="-1"></p>
-          <div class="behavior-dialog__actions"><button type="button" class="btn btn-secondary" data-delete-cancel>Cancel</button><button type="button" class="btn btn-danger-outline" data-confirm-delete>Delete penalty</button></div>
+          <div class="behavior-dialog__actions"><button type="button" class="btn btn-secondary" data-delete-cancel>Cancel</button><button type="button" class="btn btn-danger-outline" data-confirm-delete>Delete</button></div>
         </dialog>
       </div>
     </main>

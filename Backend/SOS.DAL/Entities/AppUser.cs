@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using NetTopologySuite.Geometries;
 
 namespace SOS.DAL.Entities;
 
@@ -19,7 +20,17 @@ public partial class AppUser
 
     public string? Address { get; set; }
 
+    public string? ProvinceCode { get; set; }
+
+    public string? CommuneCode { get; set; }
+
     public string? SupporterStatus { get; set; }
+
+    public bool IsAvailableForSupport { get; set; }
+
+    public Point? SupportLocation { get; set; }
+
+    public DateTime? SupportLocationCapturedAt { get; set; }
 
     public string Email { get; set; } = null!;
 
@@ -30,6 +41,12 @@ public partial class AppUser
     public string? AvatarUrl { get; set; }
 
     public string Status { get; set; } = null!;
+
+    public DateTime? SuspendedFrom { get; set; }
+
+    public DateTime? SuspendedUntil { get; set; }
+
+    public bool SuspensionIsPermanent { get; set; }
 
     public DateTime? EmailVerifiedAt { get; set; }
 
@@ -56,6 +73,9 @@ public partial class AppUser
     public DateTime SosSettingsUpdatedAt { get; set; }
 
     public virtual ICollection<AiAnalysisResult> AiAnalysisResults { get; set; } = new List<AiAnalysisResult>();
+
+    public virtual ICollection<AdditionalRescueRequest> AdditionalRescueRequests { get; set; } =
+        new List<AdditionalRescueRequest>();
 
     public virtual ICollection<AiChatLog> AiChatLogs { get; set; } = new List<AiChatLog>();
 
@@ -104,6 +124,8 @@ public partial class AppUser
     public virtual ICollection<SosShortcut> SosShortcuts { get; set; } = new List<SosShortcut>();
 
     public virtual ICollection<SupportPointHistory> SupportPointHistories { get; set; } = new List<SupportPointHistory>();
+
+    public virtual ICollection<SupporterPresence> SupporterPresences { get; set; } = new List<SupporterPresence>();
 
     public virtual SupporterPerformance? SupporterPerformance { get; set; }
 

@@ -12,7 +12,12 @@ public sealed record DangerZoneData(
     Guid? CreatedByStaffId,
     string? CreatedBy,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? ExpiresAt = null)
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record SaveDangerZoneData(
     Guid ZoneId,
@@ -22,4 +27,5 @@ public sealed record SaveDangerZoneData(
     string RiskLevel,
     string Status,
     Guid CreatedByStaffId,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? ExpiresAt = null);

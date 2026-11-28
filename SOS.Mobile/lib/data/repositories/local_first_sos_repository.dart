@@ -9,9 +9,11 @@ import '../../services/storage_service.dart';
 import '../local/dao/sos_dao.dart';
 import '../remote/api_client.dart';
 import '../remote/sos_api.dart';
+import 'remote_failure.dart';
 import 'sos_repository.dart';
 
-class LocalFirstSosRepository implements SosRepository {
+class LocalFirstSosRepository
+    implements SosRepository, SosTrackingRepository, SosMapDetailRepository {
   const LocalFirstSosRepository(this._dao, this._api, this._storageService);
 
   final SosDao _dao;
@@ -27,8 +29,17 @@ class LocalFirstSosRepository implements SosRepository {
   }
 
   @override
-  Future<void> enqueueClose(String sosId, DateTime closedAt) =>
-      _dao.enqueueClose(sosId, closedAt);
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) => _dao.enqueueClose(
+    sosId,
+    closedAt,
+    reasonCode: reasonCode,
+    reasonDetail: reasonDetail,
+  );
 
   @override
   Future<List<SosModel>> getActiveRequests() async {
@@ -40,6 +51,35 @@ class LocalFirstSosRepository implements SosRepository {
 
   @override
   Future<List<ActiveSosMapItem>> getVisibleActiveRequests() => _api.getActive();
+
+  @override
+  Future<SosMapDetails> getMapDetails(String sosRequestId) =>
+      _api.getMapDetails(sosRequestId);
+
+  @override
+  Future<void> markCompletedByServer(String sosId) =>
+      _dao.markCompletedByServer(sosId);
+
+  @override
+  Future<SosTrackingSnapshot> getTracking(String sosRequestId) =>
+      _api.getTracking(sosRequestId);
+
+  @override
+  Future<SosCompletionDecision> confirmCompletion(String sosRequestId) =>
+      _api.confirmCompletion(sosRequestId);
+
+  @override
+  Future<SosCompletionDecision> continueSupport(
+    String sosRequestId, {
+    required String reason,
+    String? description,
+    String? imagePath,
+  }) => _api.continueSupport(
+    sosRequestId,
+    reason: reason,
+    description: description,
+    imagePath: imagePath,
+  );
 
   @override
   Future<bool> hasPermanentFailure(String sosId) =>
@@ -108,7 +148,12 @@ class LocalFirstSosRepository implements SosRepository {
     )).where((item) => item.sosId == sosId).firstOrNull;
     if (close == null || !await _dao.claimCloseForSync(sosId)) return false;
     try {
-      await _api.close(sos!, close.closedAt);
+      await _api.close(
+        sos!,
+        close.closedAt,
+        reasonCode: close.reasonCode,
+        reasonDetail: close.reasonDetail,
+      );
       await _dao.markCloseSyncSuccess(sosId);
       return true;
     } catch (error) {
@@ -156,10 +201,11 @@ class LocalFirstSosRepository implements SosRepository {
                 error.statusCode == 429 ||
                 error.statusCode >= 500));
     if (retryable) {
+      final displayError = remoteFailureMessage(error);
       if (operation == 'CREATE') {
-        await _dao.markSyncRetry(sosId, error);
+        await _dao.markSyncRetry(sosId, displayError);
       } else {
-        await _dao.markCloseSyncRetry(sosId, error);
+        await _dao.markCloseSyncRetry(sosId, displayError);
       }
       return false;
     }

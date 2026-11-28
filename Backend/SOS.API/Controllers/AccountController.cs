@@ -9,7 +9,7 @@ namespace SOS.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+[Authorize(Roles = "Administrator")]
 [Authorize(Policy = "StaffAccountManagement")]
 public sealed class AccountController : ControllerBase
 {
@@ -75,6 +75,17 @@ public sealed class AccountController : ControllerBase
             return NotFound(ApiResponse<bool>.Fail("Account not found or update failed."));
         }
         return Ok(ApiResponse<bool>.Ok(true));
+    }
+
+    [HttpPut("{code}/supporter")]
+    [Authorize(Roles = "Administrator")]
+    public async Task<ActionResult<ApiResponse<PromoteSupporterResponse>>> PromoteToSupporter(
+        [FromRoute] string code, CancellationToken cancellationToken = default)
+    {
+        var result = await _accountService.PromoteToSupporterAsync(code, cancellationToken);
+        if (result is null) return NotFound(ApiResponse<PromoteSupporterResponse>.Fail("User account not found."));
+        return Ok(ApiResponse<PromoteSupporterResponse>.Ok(result,
+            result.Changed ? "Customer promoted to Supporter successfully. Please sign in again." : "This account is already a Supporter."));
     }
 
     [HttpPost]

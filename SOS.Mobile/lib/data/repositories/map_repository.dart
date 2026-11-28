@@ -6,8 +6,10 @@ import '../../models/checkpoint_model.dart';
 import '../../models/dangerous_route_model.dart';
 import '../../models/danger_zone_model.dart';
 import '../../models/location_model.dart';
+import '../../models/map_directions_model.dart';
 import '../../models/safety_verification_model.dart';
 import '../remote/api_client.dart';
+import '../../utils/credibility_access_error.dart';
 import '../remote/map_api.dart';
 
 abstract interface class MapRepository {
@@ -31,6 +33,20 @@ abstract interface class MapRepository {
   Future<CheckpointChangeRequestModel> requestCheckpointDelete(
     String checkpointId,
   );
+}
+
+abstract interface class DirectionsRepository {
+  Future<MapDirectionsPlan> getDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  });
+}
+
+abstract interface class SafeDirectionsRepository {
+  Future<MapDirectionsPlan> getSafeDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  });
 }
 
 abstract interface class SafetyVerificationRepository {
@@ -70,7 +86,9 @@ class RemoteMapRepository
         MapRepository,
         DangerousRouteRepository,
         DangerZoneRepository,
-        SafetyVerificationRepository {
+        SafetyVerificationRepository,
+        DirectionsRepository,
+        SafeDirectionsRepository {
   const RemoteMapRepository(this._api);
 
   final MapApi _api;
@@ -85,6 +103,22 @@ class RemoteMapRepository
   @override
   Future<LocationDetail> getPlaceDetail(String refId) =>
       _guard(() => _api.getPlaceDetail(refId));
+
+  @override
+  Future<MapDirectionsPlan> getDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  }) => _guard(
+    () => _api.getDirections(origin: origin, destination: destination),
+  );
+
+  @override
+  Future<MapDirectionsPlan> getSafeDirections({
+    required RouteCoordinate origin,
+    required RouteCoordinate destination,
+  }) => _guard(
+    () => _api.getSafeDirections(origin: origin, destination: destination),
+  );
 
   @override
   Future<List<CheckpointModel>> getCheckpoints() => _guard(_api.getCheckpoints);
@@ -136,8 +170,7 @@ class RemoteMapRepository
       _guard(_api.getDangerousRoutes);
 
   @override
-  Future<List<DangerZoneModel>> getDangerZones() =>
-      _guard(_api.getDangerZones);
+  Future<List<DangerZoneModel>> getDangerZones() => _guard(_api.getDangerZones);
 
   @override
   Future<List<DangerousRouteModel>> getOwnedDangerousRoutes() =>
@@ -165,8 +198,14 @@ class RemoteMapRepository
     } on ApiException catch (error) {
       throw AppFailure(
         _failureKind(error.statusCode),
-        _messageForStatus(error.statusCode),
+        credibilityAccessMessage(
+              error.code,
+              retryAfterSeconds: error.retryAfterSeconds,
+            ) ??
+            _messageForStatus(error.statusCode),
         statusCode: error.statusCode,
+        code: error.code,
+        retryAfterSeconds: error.retryAfterSeconds,
       );
     } on TimeoutException {
       throw const AppFailure(

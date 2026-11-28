@@ -1,11 +1,46 @@
 import '../../constants/api_constants.dart';
 import '../../models/credibility_model.dart';
+import '../../models/penalty_appeal_model.dart';
 import 'api_client.dart';
 
 class CredibilityApiService {
   const CredibilityApiService(this._client);
 
   final ApiClient _client;
+
+  Future<PenaltyAppealPageModel> fetchPenaltyAppeals(int page) async =>
+      PenaltyAppealPageModel.fromJson(
+        _dataMap(await _client.get('/penalty-appeals/mine?page=$page')),
+      );
+
+  Future<PenaltyAppealModel> fetchPenaltyAppeal(String id) async =>
+      PenaltyAppealModel(
+        _dataMap(
+          await _client.get('/penalty-appeals/mine/${Uri.encodeComponent(id)}'),
+        ),
+      );
+
+  Future<PenaltyAppealModel> submitPenaltyAppeal(
+    String id,
+    String reason,
+  ) async => PenaltyAppealModel(
+    _dataMap(
+      await _client.post(
+        '/penalty-appeals/mine/${Uri.encodeComponent(id)}',
+        body: {'reason': reason},
+      ),
+    ),
+  );
+
+  Future<CredibilityAccessStatusModel> fetchAccessStatus({
+    String? targetUserId,
+  }) async {
+    final path = targetUserId == null || targetUserId.isEmpty
+        ? '${ApiConstants.credibility}/access'
+        : '${ApiConstants.credibility}/users/${Uri.encodeComponent(targetUserId)}/access';
+    final response = await _client.get(path);
+    return CredibilityAccessStatusModel.fromJson(_dataMap(response));
+  }
 
   Future<CredibilityModel> fetchCurrentCredibility({
     String? targetUserId,
@@ -71,6 +106,16 @@ class CredibilityApiService {
       },
     );
     return CredibilityRestoreRequestModel.fromJson(_dataMap(response));
+  }
+
+  Future<CredibilityCheckInModel> fetchCheckInStatus() async {
+    final response = await _client.get('${ApiConstants.credibility}/check-in');
+    return CredibilityCheckInModel.fromJson(_dataMap(response));
+  }
+
+  Future<CredibilityCheckInModel> checkIn() async {
+    final response = await _client.post('${ApiConstants.credibility}/check-in');
+    return CredibilityCheckInModel.fromJson(_dataMap(response));
   }
 
   Map<String, dynamic> _dataMap(Object? response) {

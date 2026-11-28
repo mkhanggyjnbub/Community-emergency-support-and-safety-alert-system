@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using SOS.BLL.DTOs.Comments;
+using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
+using SOS.BLL.Policies.Credibility;
 using SOS.Shared.Constants;
 using SOS.Shared.Responses;
 
@@ -18,11 +20,16 @@ public sealed class CommentsController : ControllerBase
     private const string CommentDeleters = "Customer,Supporter,MapModerator";
     private readonly ICommentService _commentService;
     private readonly IReportService _reportService;
+    private readonly ICredibilityAccessService _credibilityAccessService;
 
-    public CommentsController(ICommentService commentService, IReportService reportService)
+    public CommentsController(
+        ICommentService commentService,
+        IReportService reportService,
+        ICredibilityAccessService credibilityAccessService)
     {
         _commentService = commentService;
         _reportService = reportService;
+        _credibilityAccessService = credibilityAccessService;
     }
 
     [AllowAnonymous]
@@ -59,19 +66,66 @@ public sealed class CommentsController : ControllerBase
     }
 
     [Authorize(Roles = CommentAuthors)]
-    [EnableRateLimiting("comments")]
     [HttpPost]
     [ProducesResponseType<CommentResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<CommentCreateErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<CommentResponse>> Create(
         [FromBody] CreateCommentRequest request,
         CancellationToken cancellationToken)
     {
         var userId = ResolveSubjectId(AuthConstants.UserLoginType);
         if (userId is null) return Unauthorized(ApiResponse<object>.Fail("A user account is required."));
+        var requestId = request.ClientRequestId?.ToString("N")
+            ?? Request.Headers["Idempotency-Key"].FirstOrDefault()
+            ?? Guid.NewGuid().ToString("N");
+        var lease = await _credibilityAccessService.CheckAndReserveUsageAsync(
+            userId.Value,
+            CredibilityFeatureCodes.CommentCreate,
+            requestId,
+            cancellationToken);
+        var domainSaved = false;
         try
         {
             var created = await _commentService.CreateAsync(userId.Value, request, cancellationToken);
+            domainSaved = true;
+            if (lease.UsageReserved)
+                await _credibilityAccessService.CompleteUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.CommentCreate, requestId, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, created);
+        }
+        catch (CommentRateLimitExceededException exception)
+        {
+            Response.Headers.RetryAfter = exception.RetryAfterSeconds.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            return StatusCode(
+                StatusCodes.Status429TooManyRequests,
+                new CommentCreateErrorResponse(
+                    "COMMENT_RATE_LIMIT_EXCEEDED",
+                    exception.Message,
+                    exception.RetryAfterSeconds));
+        }
+        catch (DuplicateCommentException exception)
+        {
+            return Conflict(new CommentCreateErrorResponse("DUPLICATE_COMMENT", exception.Message));
+        }
+        catch (InvalidCommentInputException exception)
+        {
+            return BadRequest(new CommentCreateErrorResponse("INVALID_INPUT", exception.Message));
+        }
+        catch (CommentModerationUnavailableException exception)
+        {
+            Response.Headers.RetryAfter = "5";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new CommentCreateErrorResponse("COMMENT_MODERATION_UNAVAILABLE", exception.Message, 5));
+        }
+        catch (CommentRateLimitUnavailableException exception)
+        {
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                new CommentCreateErrorResponse("COMMENT_RATE_LIMIT_UNAVAILABLE", exception.Message));
         }
         catch (ArgumentException exception)
         {
@@ -84,6 +138,12 @@ public sealed class CommentsController : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound(ApiResponse<object>.Fail("Map item was not found or is not publicly visible."));
+        }
+        finally
+        {
+            if (!domainSaved && lease.UsageReserved)
+                await _credibilityAccessService.ReleaseUsageAsync(
+                    userId.Value, CredibilityFeatureCodes.CommentCreate, requestId, CancellationToken.None);
         }
     }
 
@@ -123,7 +183,6 @@ public sealed class CommentsController : ControllerBase
     }
 
     [Authorize(Roles = CommentAuthors)]
-    [EnableRateLimiting("comments")]
     [HttpPost("{commentId:guid}/reports")]
     [ProducesResponseType<CommentReportResponse>(StatusCodes.Status201Created)]
     public async Task<ActionResult<CommentReportResponse>> Report(
@@ -149,6 +208,10 @@ public sealed class CommentsController : ControllerBase
         catch (InvalidOperationException exception)
         {
             return Conflict(ApiResponse<object>.Fail(exception.Message));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(exception.Message));
         }
         catch (KeyNotFoundException)
         {

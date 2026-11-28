@@ -45,7 +45,7 @@ class LocalFirstEvidenceRepository implements EvidenceRepository {
     String pin,
     String confirmation,
   ) async {
-    final status = await _guard(() => _api.setPin(userId, pin, confirmation));
+    final status = await _guard(() => _api.createPin(userId, pin, confirmation));
     await _accessCache.save(userId, status);
     return status;
   }
@@ -57,6 +57,28 @@ class LocalFirstEvidenceRepository implements EvidenceRepository {
     String newPin,
     String confirmation,
   ) => _guard(() => _api.changePin(userId, currentPin, newPin, confirmation));
+
+  @override
+  Future<int> requestPinRecovery(String userId) =>
+      _guard(() => _api.requestPinRecovery(userId));
+
+  @override
+  Future<String> verifyPinRecoveryOtp(String userId, String otp) =>
+      _guard(() => _api.verifyPinRecoveryOtp(userId, otp));
+
+  @override
+  Future<EvidenceAccessStatus> resetPin(
+    String userId,
+    String recoveryToken,
+    String newPin,
+    String confirmation,
+  ) async {
+    final status = await _guard(
+      () => _api.resetPin(userId, recoveryToken, newPin, confirmation),
+    );
+    await _accessCache.save(userId, status);
+    return status;
+  }
 
   @override
   Future<void> setAccess(String userId, bool enabled, {String? pin}) async {

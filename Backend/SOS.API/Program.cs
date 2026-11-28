@@ -3,6 +3,12 @@ using Microsoft.Extensions.FileProviders;
 using SOS.API.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+    SOS.API.Configurations.ReverseProxyConfiguration.Configure(options, builder.Configuration));
+builder.Services.AddHttpsRedirection(options =>
+    builder.Configuration.GetSection("HttpsRedirection").Bind(options));
+// Local catalog file, copied alongside published API files. No Excel dependency.
+builder.Services.AddSingleton(SOS.API.Configurations.ProfileAddressConfiguration.Load(builder.Environment.ContentRootPath));
 const string developmentWebCorsPolicy = "DevelopmentWeb";
 
 if (builder.Environment.IsDevelopment())
@@ -43,6 +49,9 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
+// Resolve the original HTTPS scheme before redirects, authentication and audit.
+app.UseForwardedHeaders();
+app.UseMiddleware<SOS.API.Middleware.SystemActivityMiddleware>();
 app.UseApiExceptionHandling();
 
 if (app.Environment.IsDevelopment())
@@ -91,7 +100,7 @@ app.UseRateLimiter();
 app.MapControllers();
 
 app.MapHub<SOS.API.Hubs.SafetyAlertHub>(
-    "/hubs/safety-alerts"
+    "/hubs/safety-alerts", options => options.CloseOnAuthenticationExpiration = true
 );
 
 app.Run();

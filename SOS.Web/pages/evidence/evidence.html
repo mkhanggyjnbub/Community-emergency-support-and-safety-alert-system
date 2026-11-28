@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
   <link rel="stylesheet" href="../../css/pages/evidence.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body>
   <div class="app-shell">
@@ -18,14 +19,16 @@
         <header class="evidence__title-row">
           <div>
             <h1 id="evidence-title">Evidence</h1>
-            <p>Evidence is view-only on the web. Images and audio are protected by your account PIN.</p>
+            <p>Manage your protection PIN and securely view Evidence files from this browser.</p>
           </div>
         </header>
 
         <div class="evidence__access" data-access-status role="status">
           <span class="evidence__access-mark" aria-hidden="true"></span>
           <div><strong data-access-title>Checking Evidence protection</strong><p data-access-description>Please wait a moment.</p></div>
-          <button type="button" class="button button--text" data-lock hidden>Lock</button>
+          <div class="evidence__access-actions">
+            <button type="button" class="button button--secondary" data-pin-manage hidden>Create PIN</button>
+          </div>
         </div>
 
         <div class="evidence__toolbar">
@@ -57,10 +60,25 @@
 
   <dialog class="evidence-dialog" data-pin-dialog aria-labelledby="pin-dialog-title">
     <form method="dialog" class="evidence-dialog__panel" data-pin-form>
-      <header><div><h2 id="pin-dialog-title">Unlock Evidence</h2><p>Enter your 6-digit PIN to view files and details.</p></div><button type="button" class="evidence-dialog__close" data-close aria-label="Close">×</button></header>
+      <header><div><h2 id="pin-dialog-title">Verify Evidence PIN</h2><p>Enter your 6-digit PIN to view this Evidence. You will be asked again next time.</p></div><button type="button" class="evidence-dialog__close" data-close aria-label="Close">×</button></header>
       <label>PIN Evidence<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
       <p class="evidence-dialog__error" data-dialog-error role="alert" hidden></p>
-      <footer><button type="button" class="button button--secondary" data-cancel>Cancel</button><button type="submit" class="button button--primary" data-pin-submit>Unlock</button></footer>
+      <footer><button type="button" class="button button--secondary" data-cancel>Cancel</button><button type="submit" class="button button--primary" data-pin-submit>View Evidence</button></footer>
+    </form>
+  </dialog>
+
+  <dialog class="evidence-dialog" data-pin-manage-dialog aria-labelledby="pin-manage-title">
+    <form method="dialog" class="evidence-dialog__panel" data-pin-manage-form>
+      <header>
+        <div><h2 id="pin-manage-title" data-pin-manage-title>Create Evidence PIN</h2><p data-pin-manage-description>Create a 6-digit PIN to protect your Evidence files.</p></div>
+        <button type="button" class="evidence-dialog__close" data-close aria-label="Close">×</button>
+      </header>
+      <label data-current-pin-field hidden>Current PIN<input name="currentPin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off"></label>
+      <label><span data-new-pin-label>New PIN</span><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
+      <label><span data-confirm-pin-label>Confirm PIN</span><input name="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
+      <p class="evidence-dialog__hint">Use exactly 6 digits. Do not share this PIN with anyone.</p>
+      <p class="evidence-dialog__error" data-pin-manage-error role="alert" hidden></p>
+      <footer><button type="button" class="button button--secondary" data-cancel>Cancel</button><button type="submit" class="button button--primary" data-pin-manage-submit>Create PIN</button></footer>
     </form>
   </dialog>
 

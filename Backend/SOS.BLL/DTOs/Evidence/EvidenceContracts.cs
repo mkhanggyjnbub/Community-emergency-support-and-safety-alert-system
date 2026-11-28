@@ -5,7 +5,7 @@ public sealed record EvidenceAccessStatusResponse(
     bool HasPin,
     DateTime? LockedUntil);
 
-public sealed record SetEvidencePinRequest(
+public sealed record CreateEvidencePinRequest(
     Guid UserId,
     string Pin,
     string ConfirmPin);
@@ -13,6 +13,22 @@ public sealed record SetEvidencePinRequest(
 public sealed record ChangeEvidencePinRequest(
     Guid UserId,
     string CurrentPin,
+    string NewPin,
+    string ConfirmNewPin);
+
+public sealed record RequestEvidencePinRecoveryRequest(Guid UserId);
+
+public sealed record EvidencePinRecoveryChallengeResponse(int ExpiresInSeconds);
+
+public sealed record VerifyEvidencePinRecoveryRequest(Guid UserId, string Otp);
+
+public sealed record EvidencePinRecoveryVerificationResponse(
+    string RecoveryToken,
+    DateTime ExpiresAt);
+
+public sealed record ResetEvidencePinRequest(
+    Guid UserId,
+    string RecoveryToken,
     string NewPin,
     string ConfirmNewPin);
 

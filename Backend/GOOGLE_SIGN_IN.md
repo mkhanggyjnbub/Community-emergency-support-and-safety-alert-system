@@ -1,5 +1,8 @@
 # Direct Google sign-in
 
+Android WAN deployment, HTTPS reverse proxy and release build instructions:
+[WAN_GOOGLE_LOGIN.md](WAN_GOOGLE_LOGIN.md).
+
 Google proves identity; SOS.API continues to issue its existing access and refresh tokens.
 No Firebase Authentication or new database migration is required: `app_user.google_sub`
 is already unique and `password_hash` / `phone_number` are nullable.
@@ -98,3 +101,14 @@ blocked accounts, registration conflicts and third-party email linking before re
 References:
 - https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
 - https://pub.dev/packages/google_sign_in
+
+## Account-domain access errors
+
+A verified Google identity belonging to Staff cannot sign in through USER login,
+and an existing Customer/Supporter cannot sign in through STAFF login. The API
+returns HTTP 403 with `You do not have permission to access this application.`
+No account is created/linked and no application session is issued for this path.
+A new Google identity still registers a Customer through USER login; an unknown
+identity cannot create a Staff account through STAFF login. Correct Staff login
+continues to preserve the existing staff role. Clients must not persist an
+opposite-domain response as a successful login.

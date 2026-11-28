@@ -15,6 +15,7 @@ Future<T> guardRemoteRequest<T>(Future<T> Function() request) async {
       _failureKind(error.statusCode),
       _responseMessage(error.message),
       statusCode: error.statusCode,
+      code: error.code,
       retryAfterSeconds: error.retryAfterSeconds,
     );
   } on TimeoutException {
@@ -43,6 +44,24 @@ Future<T> guardRemoteRequest<T>(Future<T> Function() request) async {
       'The server returned invalid data.',
     );
   }
+}
+
+/// Converts transport failures into text that is safe to persist and show in
+/// the UI. In particular, do not expose development hosts, ports or raw socket
+/// exception details from offline sync records.
+String remoteFailureMessage(Object error) {
+  if (error is AppFailure) return error.message;
+  if (error is TimeoutException) {
+    return 'The server did not respond in time. Check your network connection.';
+  }
+  if (error is SocketException || error is http.ClientException) {
+    return 'Cannot connect to the server. Check that the backend is running and try again.';
+  }
+  if (error is ApiException) return _responseMessage(error.message);
+  if (error is FormatException || error is TypeError) {
+    return 'The server returned invalid data.';
+  }
+  return error.toString().replaceFirst('Bad state: ', '');
 }
 
 FailureKind _failureKind(int statusCode) => switch (statusCode) {

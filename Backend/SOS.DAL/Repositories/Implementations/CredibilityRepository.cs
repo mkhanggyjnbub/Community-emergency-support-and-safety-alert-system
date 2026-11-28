@@ -81,6 +81,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
 
         var items = await query
             .Include(h => h.PointRestoreRequests)
+            .Include(h => h.ViolationRecord)
             .OrderByDescending(h => h.CreatedAt)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
@@ -96,6 +97,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
         return _dbContext.CredibilityHistories
             .AsNoTracking()
             .Include(history => history.PointRestoreRequests)
+            .Include(history => history.ViolationRecord).ThenInclude(record => record!.SourceReport)
             .FirstOrDefaultAsync(history => history.HistoryId == historyId, cancellationToken);
     }
 
@@ -145,13 +147,13 @@ public sealed class CredibilityRepository : ICredibilityRepository
         string? status,
         int pageNumber,
         int pageSize,
+        string staffRole,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.PointRestoreRequests
-            .AsNoTracking()
+        var query = RestoreRequestQueries.ForStaff(_dbContext, staffRole)
             .Where(request => request.CredibilityHistoryId != null)
             .Include(request => request.RequesterUser)
-            .Include(request => request.CredibilityHistory)
+            .Include(request => request.CredibilityHistory).ThenInclude(history => history!.ViolationRecord)
             .AsQueryable();
 
         if (requesterUserId.HasValue)
@@ -167,6 +169,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
         var totalCount = await query.CountAsync(cancellationToken);
         var items = await query
             .OrderByDescending(request => request.CreatedAt)
+            .ThenByDescending(request => request.RestoreRequestId)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -174,14 +177,44 @@ public sealed class CredibilityRepository : ICredibilityRepository
         return (items, totalCount);
     }
 
+    public async Task<(List<(Guid UserId, string FullName, string Email, string Role, int RequestCount, int CredibilityCount)> Items, int TotalCount)> GetRestoreAccountsAsync(
+        string staffRole, string? status, string? search, int pageNumber, int pageSize, CancellationToken cancellationToken)
+    {
+        var requests = RestoreRequestQueries.ForStaff(_dbContext, staffRole);
+        if (!string.IsNullOrWhiteSpace(status))
+            requests = requests.Where(request => request.Status == status);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.ToLowerInvariant();
+            requests = requests.Where(request => request.RequesterUser.FullName.ToLower().Contains(term) ||
+                request.RequesterUser.Email.ToLower().Contains(term));
+        }
+
+        var accounts = requests.GroupBy(request => new
+        {
+            request.RequesterUserId,
+            request.RequesterUser.FullName,
+            request.RequesterUser.Email,
+            request.RequesterUser.UserType
+        }).Select(group => new { group.Key, Count = group.Count(), CredibilityCount = group.Count(request => request.CredibilityHistoryId != null) });
+        var totalCount = await accounts.CountAsync(cancellationToken);
+        var items = await accounts.OrderByDescending(account => account.Count)
+            .ThenBy(account => account.Key.FullName)
+            .ThenBy(account => account.Key.RequesterUserId)
+            .Skip((pageNumber - 1) * pageSize).Take(pageSize)
+            .ToListAsync(cancellationToken);
+        return (items.Select(account => (account.Key.RequesterUserId, account.Key.FullName,
+            account.Key.Email, account.Key.UserType, account.Count, account.CredibilityCount)).ToList(), totalCount);
+    }
+
     public Task<PointRestoreRequest?> GetRestoreRequestByIdAsync(
         Guid restoreRequestId,
+        string staffRole,
         CancellationToken cancellationToken = default)
     {
-        return _dbContext.PointRestoreRequests
-            .AsNoTracking()
+        return RestoreRequestQueries.ForStaff(_dbContext, staffRole)
             .Include(request => request.RequesterUser)
-            .Include(request => request.CredibilityHistory)
+            .Include(request => request.CredibilityHistory).ThenInclude(history => history!.ViolationRecord)
             .FirstOrDefaultAsync(
                 request => request.RestoreRequestId == restoreRequestId &&
                            request.CredibilityHistoryId != null,
@@ -191,6 +224,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
     public async Task<PointRestoreRequest> ReviewRestoreRequestAsync(
         Guid restoreRequestId,
         Guid reviewerStaffId,
+        string staffRole,
         string decision,
         int? restoredPoints,
         string reviewNote,
@@ -201,10 +235,11 @@ public sealed class CredibilityRepository : ICredibilityRepository
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            var request = await _dbContext.PointRestoreRequests
-                .AsNoTracking()
+            var visibleRequests = RestoreRequestQueries.ForStaff(_dbContext, staffRole)
+                .Where(item => !item.CredibilityHistory!.IdempotencyKey.StartsWith(ViolationRecord.AppealAnchorPrefix));
+            var request = await visibleRequests
                 .Include(item => item.RequesterUser)
-                .Include(item => item.CredibilityHistory)
+                .Include(item => item.CredibilityHistory).ThenInclude(history => history!.ViolationRecord)
                 .FirstOrDefaultAsync(
                     item => item.RestoreRequestId == restoreRequestId &&
                             item.CredibilityHistoryId != null,
@@ -212,7 +247,8 @@ public sealed class CredibilityRepository : ICredibilityRepository
                 ?? throw new KeyNotFoundException($"Restore request with ID '{restoreRequestId}' was not found.");
 
             var affectedRows = await _dbContext.PointRestoreRequests
-                .Where(item => item.RestoreRequestId == restoreRequestId && item.Status == "pending")
+                .Where(item => item.RestoreRequestId == restoreRequestId && item.Status == "pending" &&
+                    visibleRequests.Select(visible => visible.RestoreRequestId).Contains(item.RestoreRequestId))
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(item => item.Status, decision)
@@ -234,19 +270,23 @@ public sealed class CredibilityRepository : ICredibilityRepository
                     cancellationToken)
                     ?? throw new KeyNotFoundException("The requester account was not found.");
 
-                var pointDelta = restoredPoints!.Value;
-                user.CredibilityScore += pointDelta;
+                var pointDelta = Math.Min(restoredPoints!.Value, Math.Max(0, 100 - user.CredibilityScore));
                 user.UpdatedAt = reviewedAt;
-                await _dbContext.CredibilityHistories.AddAsync(new CredibilityHistory
+                if (pointDelta > 0)
                 {
-                    HistoryId = Guid.NewGuid(),
-                    UserId = user.AppUserId,
-                    PointDelta = pointDelta,
-                    BalanceAfter = user.CredibilityScore,
-                    Reason = historyReason,
-                    IdempotencyKey = $"credibility-restore:{restoreRequestId:N}",
-                    CreatedAt = reviewedAt
-                }, cancellationToken);
+                    user.CredibilityScore += pointDelta;
+                    await _dbContext.CredibilityHistories.AddAsync(new CredibilityHistory
+                    {
+                        HistoryId = Guid.NewGuid(),
+                        UserId = user.AppUserId,
+                        PointDelta = pointDelta,
+                        BalanceAfter = user.CredibilityScore,
+                        Reason = historyReason,
+                        IdempotencyKey = $"credibility-restore:{restoreRequestId:N}",
+                        CreatedAt = reviewedAt
+                    }, cancellationToken);
+                }
+                restoredPoints = pointDelta;
                 await _dbContext.SaveChangesAsync(cancellationToken);
             }
 
@@ -303,7 +343,7 @@ public sealed class CredibilityRepository : ICredibilityRepository
             user.CredibilityScore = (int)Math.Clamp(
                 (long)previousScore + pointDelta,
                 0,
-                int.MaxValue);
+                100);
             var appliedDelta = user.CredibilityScore - previousScore;
             if (appliedDelta == 0)
             {
@@ -323,6 +363,11 @@ public sealed class CredibilityRepository : ICredibilityRepository
                 CreatedAt = DateTime.UtcNow
             };
 
+            // Register this as a new row explicitly. Adding an entity with a
+            // pre-generated Guid only through the navigation collection can
+            // make EF treat it as an existing row and issue an UPDATE, which
+            // then raises DbUpdateConcurrencyException because the history ID
+            // does not exist yet.
             await _dbContext.CredibilityHistories.AddAsync(historyEntry, cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -335,4 +380,101 @@ public sealed class CredibilityRepository : ICredibilityRepository
             throw;
         }
     }
+
+    public Task<CredibilityCheckIn?> GetLatestCheckInAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.CredibilityCheckIns
+            .AsNoTracking()
+            .Where(item => item.UserId == userId)
+            .OrderByDescending(item => item.CheckInDate)
+            .ThenByDescending(item => item.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<(CredibilityCheckIn CheckIn, int CredibilityScore)> CheckInAsync(
+        Guid userId,
+        DateOnly checkInDate,
+        int rewardIntervalDays,
+        int baseRewardPoints,
+        int maximumStreakBonusPoints,
+        int maximumScore,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var user = await _dbContext.AppUsers
+                .FirstOrDefaultAsync(item => item.AppUserId == userId, cancellationToken)
+                ?? throw new KeyNotFoundException($"User with ID '{userId}' was not found.");
+
+            if (!string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Only an active account can perform a daily check-in.");
+            }
+
+            var existing = await _dbContext.CredibilityCheckIns
+                .FirstOrDefaultAsync(
+                    item => item.UserId == userId && item.CheckInDate == checkInDate,
+                    cancellationToken);
+            if (existing is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return (existing, user.CredibilityScore);
+            }
+
+            var previous = await _dbContext.CredibilityCheckIns
+                .AsNoTracking()
+                .Where(item => item.UserId == userId && item.CheckInDate < checkInDate)
+                .OrderByDescending(item => item.CheckInDate)
+                .FirstOrDefaultAsync(cancellationToken);
+            var streakDays = previous?.CheckInDate == checkInDate.AddDays(-1)
+                ? previous.StreakDays + 1
+                : 1;
+            var completedMilestones = streakDays / rewardIntervalDays;
+            var streakBonus = Math.Min(completedMilestones, maximumStreakBonusPoints);
+            var requestedReward = streakDays % rewardIntervalDays == 0
+                ? baseRewardPoints + streakBonus
+                : 0;
+            var appliedReward = Math.Min(requestedReward, Math.Max(0, maximumScore - user.CredibilityScore));
+            var now = DateTime.UtcNow;
+            var checkIn = new CredibilityCheckIn
+            {
+                CheckInId = Guid.NewGuid(),
+                UserId = userId,
+                CheckInDate = checkInDate,
+                StreakDays = streakDays,
+                RewardPoints = appliedReward,
+                CreatedAt = now
+            };
+
+            await _dbContext.CredibilityCheckIns.AddAsync(checkIn, cancellationToken);
+            if (appliedReward > 0)
+            {
+                user.CredibilityScore += appliedReward;
+                user.UpdatedAt = now;
+                await _dbContext.CredibilityHistories.AddAsync(new CredibilityHistory
+                {
+                    HistoryId = Guid.NewGuid(),
+                    UserId = userId,
+                    PointDelta = appliedReward,
+                    BalanceAfter = user.CredibilityScore,
+                    Reason = $"Daily check-in reward for a {streakDays}-day streak.",
+                    IdempotencyKey = $"credibility-check-in:{userId:N}:{checkInDate:yyyyMMdd}",
+                    CreatedAt = now
+                }, cancellationToken);
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (checkIn, user.CredibilityScore);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
 }

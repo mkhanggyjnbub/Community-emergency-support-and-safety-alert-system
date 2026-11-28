@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using SOS.API.Controllers;
 using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.SosRequests;
@@ -27,7 +28,9 @@ public sealed class SosRequestControllerTests
     {
         var authenticatedUserId = Guid.NewGuid();
         var service = new SosRequestServiceStub();
-        var controller = new SosRequestController(service)
+        var controller = new SosRequestController(
+            service,
+            Mock.Of<ISosCompletionService>())
         {
             ControllerContext = new ControllerContext
             {
@@ -59,6 +62,32 @@ public sealed class SosRequestControllerTests
         Assert.AreEqual(authenticatedUserId, service.CreateRequesterUserId);
     }
 
+    [TestMethod]
+    public void GetTracking_AllowsDispatcherAndRequestingUsers()
+    {
+        var method = typeof(SosRequestController).GetMethod(nameof(SosRequestController.GetTracking));
+        var attribute = method?.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.IsNotNull(attribute);
+        Assert.AreEqual("Dispatcher,Customer,Supporter", attribute.Roles);
+    }
+
+    [TestMethod]
+    [DataRow(nameof(SosRequestController.ConfirmCompletion))]
+    [DataRow(nameof(SosRequestController.ContinueSupport))]
+    public void CompletionResponse_AllowsCustomerAndSupporterRequesters(string methodName)
+    {
+        var method = typeof(SosRequestController).GetMethod(methodName);
+        var attribute = method?.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.IsNotNull(attribute);
+        Assert.AreEqual("Customer,Supporter", attribute.Roles);
+    }
+
     private sealed class SosRequestServiceStub : ISosRequestService
     {
         public Guid? CreateRequesterUserId { get; private set; }
@@ -67,6 +96,16 @@ public sealed class SosRequestControllerTests
             Guid actorId, string loginType, string role,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ActiveSosMapResponse>>([]);
+
+        public Task<SosTrackingResponse> GetTrackingForDispatcherAsync(
+            Guid sosRequestId, string loginType, string role,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SosTrackingResponse> GetTrackingForRequesterAsync(
+            Guid sosRequestId, Guid requesterUserId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
         public Task<CreateSosResponse> CreateAsync(
             Guid requesterUserId,

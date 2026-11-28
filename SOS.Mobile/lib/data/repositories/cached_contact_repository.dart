@@ -5,20 +5,17 @@ import '../../models/user_model.dart';
 import '../../services/device_contacts_service.dart';
 import '../../utils/uuid_v7.dart';
 import '../local/dao/contact_dao.dart';
-import '../remote/contact_api.dart';
 import 'contact_repository.dart';
-import 'remote_failure.dart';
 
-/// Local-first contact settings with server synchronization for Web access.
+/// SQLite-backed contact settings for the authenticated device account.
 class CachedContactRepository
     implements
         ContactManagementRepository,
         ContactSettingsRepository,
         EmergencyContactRepository {
-  const CachedContactRepository(this._dao, [this._api]);
+  const CachedContactRepository(this._dao);
 
   final ContactDao _dao;
-  final ContactApi? _api;
 
   void _checkSession(bool Function() current) {
     if (!current()) {
@@ -38,22 +35,7 @@ class CachedContactRepository
     _checkSession(isCurrentSession);
     final local = await _dao.getSettings(user);
     _checkSession(isCurrentSession);
-    final api = _api;
-    if (api == null) return local;
-    try {
-      final remote = await _getRemoteSettings(api);
-      _checkSession(isCurrentSession);
-      if (local.pendingSync ||
-          (local.contacts.isNotEmpty && remote.contacts.isEmpty)) {
-        return await _pushLocalWithRetry(user, local, remote, isCurrentSession);
-      }
-      await _dao.replaceSettings(user, remote);
-      _checkSession(isCurrentSession);
-      return remote;
-    } on AppFailure catch (failure) {
-      if (!_canDeferSync(failure)) rethrow;
-      return local;
-    }
+    return local;
   }
 
   @override
@@ -69,7 +51,28 @@ class CachedContactRepository
     Map<String, dynamic> body, {
     required bool Function() isCurrentSession,
   }) async {
-    final local = await _dao.changeSettings(user, (current) {
+    final revisionValue = body['settingsUpdatedAt'];
+    final expectedRevision = revisionValue == null
+        ? null
+        : DateTime.tryParse(revisionValue as String)?.toUtc();
+    if (revisionValue != null && expectedRevision == null) {
+      throw const AppFailure(
+        FailureKind.validation,
+        'Settings revision is invalid.',
+      );
+    }
+    return _dao.changeSettings(user, (current) {
+      final currentRevision = current.settingsUpdatedAt?.toUtc();
+      final revisionMatches = currentRevision == null
+          ? expectedRevision == null
+          : expectedRevision != null &&
+                currentRevision.isAtSameMomentAs(expectedRevision);
+      if (!revisionMatches) {
+        throw const AppFailure(
+          FailureKind.conflict,
+          'Settings have changed. Please reload before saving.',
+        );
+      }
       final existing = {
         for (final item in current.contacts) item.contactId: item,
       };
@@ -78,28 +81,13 @@ class CachedContactRepository
       final contacts = <ContactModel>[];
       for (final value in drafts) {
         final draft = Map<String, dynamic>.from(value as Map);
-        var id = draft['contactId'] as String?;
-        var old = id == null ? null : existing[id];
+        final id = draft['contactId'] as String?;
+        final old = id == null ? null : existing[id];
         if (id != null && old == null) {
-          final draftPhone = draft['phoneNumber'] as String?;
-          final normalizedDraftPhone = draftPhone == null
-              ? null
-              : DeviceContactsService.normalizePhone(draftPhone);
-          if (normalizedDraftPhone != null) {
-            for (final candidate in current.contacts) {
-              final candidatePhone = candidate.phoneNumber;
-              if (candidatePhone != null &&
-                  DeviceContactsService.normalizePhone(candidatePhone) ==
-                      normalizedDraftPhone) {
-                old = candidate;
-                id = candidate.contactId;
-                break;
-              }
-            }
-          }
-          // A server sync can replace a temporary local ID. If no matching
-          // phone remains, keep the user's draft by recreating the contact.
-          if (old == null) id = null;
+          throw const AppFailure(
+            FailureKind.notFound,
+            'This contact no longer exists.',
+          );
         }
         final contactId = id ?? UuidV7.generate();
         if (!ids.add(contactId)) {
@@ -137,83 +125,6 @@ class CachedContactRepository
         normalize: true,
       );
     }, isCurrentSession: isCurrentSession);
-    final api = _api;
-    if (api == null) return local;
-    try {
-      final remote = await _getRemoteSettings(api);
-      return await _pushLocalWithRetry(user, local, remote, isCurrentSession);
-    } on AppFailure catch (failure) {
-      if (!_canDeferSync(failure)) rethrow;
-      return local;
-    }
-  }
-
-  bool _canDeferSync(AppFailure failure) =>
-      failure.kind == FailureKind.network || failure.kind == FailureKind.server;
-
-  Future<ContactSettings> _getRemoteSettings(ContactApi api) =>
-      guardRemoteRequest(
-        () async => ContactSettings.fromJson(
-          Map<String, dynamic>.from(await api.getSettings() as Map),
-        ),
-      );
-
-  Future<ContactSettings> _pushLocal(
-    UserModel user,
-    ContactSettings local,
-    ContactSettings remote,
-    bool Function() isCurrentSession,
-  ) async {
-    _checkSession(isCurrentSession);
-    final remoteIds = remote.contacts.map((item) => item.contactId).toSet();
-    final saved = await guardRemoteRequest(
-      () async => ContactSettings.fromJson(
-        Map<String, dynamic>.from(
-          await _api!.saveSettings({
-                'settingsUpdatedAt': remote.settingsUpdatedAt
-                    ?.toUtc()
-                    .toIso8601String(),
-                'smsContent': local.smsContent,
-                'contacts': [
-                  for (var index = 0; index < local.contacts.length; index++)
-                    {
-                      'contactId':
-                          remoteIds.contains(local.contacts[index].contactId)
-                          ? local.contacts[index].contactId
-                          : null,
-                      'contactName': local.contacts[index].contactName,
-                      'phoneNumber': local.contacts[index].phoneNumber,
-                      'smsEnabled': local.contacts[index].smsEnabled,
-                      'callEnabled': local.contacts[index].callEnabled,
-                      'shareLocation': true,
-                      'priorityOrder': index + 1,
-                    },
-                ],
-              })
-              as Map,
-        ),
-      ),
-    );
-    _checkSession(isCurrentSession);
-    await _dao.replaceSettings(user, saved);
-    _checkSession(isCurrentSession);
-    return saved;
-  }
-
-  Future<ContactSettings> _pushLocalWithRetry(
-    UserModel user,
-    ContactSettings local,
-    ContactSettings remote,
-    bool Function() isCurrentSession,
-  ) async {
-    try {
-      return await _pushLocal(user, local, remote, isCurrentSession);
-    } on AppFailure catch (failure) {
-      if (failure.kind != FailureKind.conflict) rethrow;
-      final latest = await _getRemoteSettings(_api!);
-      _checkSession(isCurrentSession);
-      return _pushLocal(user, local, latest, isCurrentSession);
-    }
   }
 
   @override

@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/theme.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../providers/safety_circle_provider.dart';
+import '../../components/credibility_access_guard.dart';
 import '../../components/notification_bell.dart';
 
 class SafetyCircleDetailScreen extends StatelessWidget {
@@ -28,6 +30,7 @@ class SafetyCircleDetailScreen extends StatelessWidget {
         final members = ownCircle?.members ?? membership!.members;
         return Scaffold(
           appBar: AppBar(
+            flexibleSpace: const AppHeaderBackground(),
             title: Text(
               ownCircle != null ? 'My Safety Circle' : 'Circle details',
             ),
@@ -86,52 +89,67 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                   child: Text('No members in this Circle yet.'),
                 ),
               for (final person in members)
-                ListTile(
-                  leading: CircleAvatar(
-                    backgroundImage: person.avatarUrl?.isNotEmpty == true
-                        ? NetworkImage(person.avatarUrl!)
-                        : null,
-                    child: person.avatarUrl?.isNotEmpty == true
-                        ? null
-                        : const Icon(Icons.person_outline),
+                Card(
+                  margin: const EdgeInsets.only(top: 12),
+                  elevation: 0,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
                   ),
-                  title: Text(person.displayName),
-                  subtitle: ownCircle == null
-                      ? null
-                      : Text(
-                          circles.verified
-                              ? '${person.name} · ${person.status} · location ${person.locationSharingConsent ? 'on' : 'off'}'
-                              : '${person.name} · saved membership; sharing unverified',
-                        ),
-                  onTap: () => _showMemberProfile(context, person),
-                  trailing: ownCircle != null && person.memberId != null
-                      ? PopupMenuButton<String>(
-                          enabled: !circles.busy && circles.verified,
-                          onSelected: (action) =>
-                              _memberAction(context, circles, person, action),
-                          itemBuilder: (_) => person.status == 'invited'
-                              ? const [
-                                  PopupMenuItem(
-                                    value: 'approve',
-                                    child: Text('Approve request'),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'decline',
-                                    child: Text('Decline request'),
-                                  ),
-                                ]
-                              : const [
-                                  PopupMenuItem(
-                                    value: 'name',
-                                    child: Text('Edit display name'),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text('Remove member'),
-                                  ),
-                                ],
-                        )
-                      : null,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    leading: CircleAvatar(
+                      backgroundImage: person.avatarUrl?.isNotEmpty == true
+                          ? NetworkImage(person.avatarUrl!)
+                          : null,
+                      child: person.avatarUrl?.isNotEmpty == true
+                          ? null
+                          : const Icon(Icons.person_outline),
+                    ),
+                    title: Text(person.displayName),
+                    subtitle: ownCircle == null
+                        ? null
+                        : Text(
+                            circles.verified
+                                ? '${person.name} · ${person.status} · location ${person.locationSharingConsent ? 'on' : 'off'}'
+                                : '${person.name} · saved membership; sharing unverified',
+                          ),
+                    onTap: () => _showMemberProfile(context, person),
+                    trailing: ownCircle != null && person.memberId != null
+                        ? PopupMenuButton<String>(
+                            enabled: !circles.busy,
+                            onSelected: (action) =>
+                                _memberAction(context, circles, person, action),
+                            itemBuilder: (_) => person.status == 'invited'
+                                ? const [
+                                    PopupMenuItem(
+                                      value: 'approve',
+                                      child: Text('Approve request'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'decline',
+                                      child: Text('Decline request'),
+                                    ),
+                                  ]
+                                : const [
+                                    PopupMenuItem(
+                                      value: 'name',
+                                      child: Text('Edit name'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'delete',
+                                      child: Text('Delete'),
+                                    ),
+                                  ],
+                          )
+                        : null,
+                  ),
                 ),
             ],
           ),
@@ -262,19 +280,31 @@ class SafetyCircleDetailScreen extends StatelessWidget {
     CirclePerson person,
     String action,
   ) async {
+    if (!await ensureCredibilityFeatureAccess(
+      context,
+      'SAFETY_CIRCLE_MANAGE',
+      action: switch (action) {
+        'name' => 'rename Safety Circle members',
+        'delete' => 'remove Safety Circle members',
+        _ => 'review Safety Circle join requests',
+      },
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
     final memberId = person.memberId!;
     try {
       if (action == 'name') {
-        final controller = TextEditingController(
-          text: person.evocativeName ?? person.name,
-        );
+        var pendingName = person.evocativeName ?? person.name;
         final name = await showDialog<String>(
           context: context,
           builder: (dialog) => AlertDialog(
             title: const Text('Display name'),
-            content: TextField(
-              controller: controller,
+            content: TextFormField(
+              initialValue: pendingName,
+              autofocus: true,
               maxLength: 50,
+              onChanged: (value) => pendingName = value,
               decoration: const InputDecoration(labelText: 'Name'),
             ),
             actions: [
@@ -283,15 +313,15 @@ class SafetyCircleDetailScreen extends StatelessWidget {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () => Navigator.pop(dialog, controller.text.trim()),
+                onPressed: () => Navigator.pop(dialog, pendingName.trim()),
                 child: const Text('Save'),
               ),
             ],
           ),
         );
-        controller.dispose();
         if (name == null) return;
         if (name.isEmpty) throw ArgumentError('Enter a display name.');
+        if (!context.mounted) return;
         await circles.updateName(memberId, name);
       } else {
         final confirmed = await showDialog<bool>(

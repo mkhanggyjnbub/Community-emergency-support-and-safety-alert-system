@@ -1,6 +1,7 @@
 import { accountService } from '../services/accountService.js';
 import { validator } from '../utils/validator.js';
 import { accountPageLink, accountPageParameters } from '../utils/accountNavigation.js';
+import { showNotice } from '../components/systemDialog.js';
 
 const tabButtons = document.querySelectorAll('.user-management-tab');
 const accountTypeInput = document.getElementById('accountType');
@@ -119,7 +120,11 @@ const accountTypeInput = document.getElementById('accountType');
       if (accountType === 'user' && !validator.isStrongPassword(password)) throw new Error('User password needs at least 8 characters, uppercase, lowercase, a number and a special character.');
       const newAccount = await accountService.createAccount(data);
       if (newAccount) {
-        alert('Account created with Pending status. Ask the account owner to use Forgot Password on the matching User/Staff sign-in page to verify their email and set a password before signing in.');
+        await showNotice({
+          title: 'Account created',
+          message: 'The account is pending verification. Ask the account owner to use Forgot Password on the matching User or Staff sign-in page to verify their email and set a password.',
+          tone: 'success',
+        });
         window.location.href = accountPageLink('user-management', { tab: accountType });
       }
     } catch (error) {

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+
 import '../../models/app_failure.dart';
 
 import 'package:http/http.dart' as http;
@@ -158,7 +159,38 @@ class ApiClient {
     String? filePath,
     required Map<String, String> fields,
     String fileField = 'file',
-  }) => _multipart('POST', path, fields, filePath, fileField);
+    String? fileContentType,
+  }) => _multipart(
+    'POST',
+    path,
+    fields,
+    filePath,
+    fileField,
+    null,
+    fileContentType,
+  );
+
+  /// Sends memory-only attachments; rebuilds the request after token refresh.
+  Future<Object?> postMultipartBytes(
+    String path, {
+    required Map<String, List<int>> files,
+  }) async {
+    final response = await _perform(path, () async {
+      final request = http.MultipartRequest('POST', _uri(path))
+        ..headers['Accept'] = 'application/json';
+      for (final entry in files.entries) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            entry.key,
+            entry.value,
+            filename: '${entry.key}.bin',
+          ),
+        );
+      }
+      return request;
+    });
+    return _decode(response);
+  }
 
   Future<Object?> _multipart(
     String method,
@@ -167,6 +199,7 @@ class ApiClient {
     String? filePath,
     String fileField, [
     Map<String, String>? headers,
+    String? fileContentType,
   ]) async {
     final response = await _perform(path, () async {
       // A fresh request is needed after authentication because streams are single use.
@@ -176,7 +209,13 @@ class ApiClient {
       if (headers != null) request.headers.addAll(headers);
       if (filePath != null) {
         request.files.add(
-          await http.MultipartFile.fromPath(fileField, filePath),
+          await http.MultipartFile.fromPath(
+            fileField,
+            filePath,
+            contentType: fileContentType == null
+                ? null
+                : http.MediaType.parse(fileContentType),
+          ),
         );
       }
       return request;
@@ -237,9 +276,8 @@ class ApiClient {
       final stream = await (client ?? _client)
           .send(request)
           .timeout(ApiConfig.timeout);
-      final response = await http.Response.fromStream(
-        stream,
-      ).timeout(ApiConfig.timeout);
+      final response = await http.Response.fromStream(stream)
+          .timeout(ApiConfig.timeout);
       if (version != sessionVersionProvider?.call()) {
         throw const ApiException(401, 'Session changed.');
       }
@@ -261,12 +299,16 @@ class ApiClient {
         await onUnauthorized?.call();
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        final responseBody = utf8.decode(response.bodyBytes);
         throw ApiException(
           response.statusCode,
-          utf8.decode(response.bodyBytes),
-          retryAfterSeconds: int.tryParse(
-            response.headers['retry-after'] ?? '',
-          ),
+          responseBody,
+          code: _errorField(responseBody, 'code'),
+          retryAfterSeconds:
+              int.tryParse(response.headers['retry-after'] ?? '') ??
+              int.tryParse(
+                _errorField(responseBody, 'retryAfterSeconds') ?? '',
+              ),
         );
       }
       return response;
@@ -287,11 +329,27 @@ class ApiClient {
 }
 
 class ApiException implements Exception {
-  const ApiException(this.statusCode, this.message, {this.retryAfterSeconds});
+  const ApiException(
+    this.statusCode,
+    this.message, {
+    this.code,
+    this.retryAfterSeconds,
+  });
   final int statusCode;
   final String message;
+  final String? code;
   final int? retryAfterSeconds;
 
   @override
   String toString() => 'API $statusCode: $message';
+}
+
+String? _errorField(String responseBody, String name) {
+  try {
+    final decoded = jsonDecode(responseBody);
+    final value = decoded is Map ? decoded[name] : null;
+    return value?.toString();
+  } catch (_) {
+    return null;
+  }
 }

@@ -3,6 +3,7 @@ using SOS.BLL.DTOs.ViolationBehaviors;
 using SOS.BLL.Services.Implementations;
 using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
+using SOS.DAL.Repositories.Models;
 
 namespace SOS.Tests.Services;
 
@@ -16,12 +17,14 @@ public sealed class ViolationBehaviorServiceTests
         var service = new ViolationBehaviorService(repository);
 
         var result = await service.CreateAsync(new CreateViolationBehaviorDto(
-            " false_sos_report ",
+            " customer_false_sos_report ",
             " False SOS report ",
             " Deliberately creates a false emergency request. ",
-            " HIGH "));
+            " HIGH ",
+            TargetActorType: " CUSTOMER "));
 
-        Assert.AreEqual("FALSE_SOS_REPORT", result.BehaviorCode);
+        Assert.AreEqual("CUSTOMER_FALSE_SOS_REPORT", result.BehaviorCode);
+        Assert.AreEqual("CUSTOMER", result.TargetActorType);
         Assert.AreEqual("False SOS report", result.BehaviorName);
         Assert.AreEqual("high", result.Severity);
         Assert.IsTrue(result.IsActive);
@@ -37,10 +40,11 @@ public sealed class ViolationBehaviorServiceTests
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             service.CreateAsync(new CreateViolationBehaviorDto(
-                "FALSE_SOS_REPORT",
+                "CUSTOMER_FALSE_SOS_REPORT",
                 "False SOS report",
                 "Description",
-                "high")));
+                "high",
+                TargetActorType: "CUSTOMER")));
     }
 
     [TestMethod]
@@ -50,10 +54,11 @@ public sealed class ViolationBehaviorServiceTests
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
             service.CreateAsync(new CreateViolationBehaviorDto(
-                "FALSE_SOS_REPORT",
+                "CUSTOMER_FALSE_SOS_REPORT",
                 "False SOS report",
                 "Description",
-                "extreme")));
+                "extreme",
+                TargetActorType: "CUSTOMER")));
     }
 
     [TestMethod]
@@ -62,9 +67,9 @@ public sealed class ViolationBehaviorServiceTests
         var repository = new RepositoryStub();
 
         var result = await new ViolationBehaviorService(repository).CreateAsync(
-            new CreateViolationBehaviorDto("AB", "OK", "D", "low"));
+            new CreateViolationBehaviorDto("GENERAL_A", "OK", "D", "low", TargetActorType: "GENERAL"));
 
-        Assert.AreEqual("AB", result.BehaviorCode);
+        Assert.AreEqual("GENERAL_A", result.BehaviorCode);
         Assert.AreEqual("OK", result.BehaviorName);
         Assert.AreEqual("D", result.Description);
         Assert.AreEqual(1, repository.SaveCount);
@@ -74,12 +79,12 @@ public sealed class ViolationBehaviorServiceTests
     public async Task CreateAsync_WithMaximumFieldLengths_PersistsDefinition()
     {
         var repository = new RepositoryStub();
-        var code = "A" + new string('B', 99);
+        var code = "GENERAL_" + new string('B', 92);
         var name = new string('N', 150);
         var description = new string('D', 2000);
 
         var result = await new ViolationBehaviorService(repository).CreateAsync(
-            new CreateViolationBehaviorDto(code, name, description, "critical"));
+            new CreateViolationBehaviorDto(code, name, description, "critical", TargetActorType: "GENERAL"));
 
         Assert.AreEqual(code, result.BehaviorCode);
         Assert.AreEqual(name, result.BehaviorName);
@@ -123,6 +128,19 @@ public sealed class ViolationBehaviorServiceTests
             new ViolationBehaviorQueryDto(IsActive: false),
             includeInactive: false);
 
+        Assert.AreEqual(true, repository.RequestedIsActive);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_WithGeneralAudience_NormalizesAndForwardsAudience()
+    {
+        var repository = new RepositoryStub();
+
+        await new ViolationBehaviorService(repository).GetAsync(
+            new ViolationBehaviorQueryDto(Audience: " GENERAL "),
+            includeInactive: false);
+
+        Assert.AreEqual("general", repository.RequestedAudience);
         Assert.AreEqual(true, repository.RequestedIsActive);
     }
 
@@ -213,13 +231,14 @@ public sealed class ViolationBehaviorServiceTests
         var result = await service.UpdateAsync(
             behavior.BehaviorId,
             new UpdateViolationBehaviorDto(
-                "abusive_comment",
+                "general_abusive_comment",
                 "Abusive comment",
                 "Posts abusive content.",
                 "medium",
-                false));
+                false,
+                TargetActorType: "GENERAL"));
 
-        Assert.AreEqual("ABUSIVE_COMMENT", behavior.BehaviorCode);
+        Assert.AreEqual("GENERAL_ABUSIVE_COMMENT", behavior.BehaviorCode);
         Assert.AreEqual("medium", result.Severity);
         Assert.IsFalse(result.IsActive);
         Assert.AreEqual(1, repository.SaveCount);
@@ -233,7 +252,7 @@ public sealed class ViolationBehaviorServiceTests
 
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
             new ViolationBehaviorService(repository).UpdateAsync(id,
-                new UpdateViolationBehaviorDto("VALID_CODE", "Valid name", "Description", "low", true)));
+                new UpdateViolationBehaviorDto("GENERAL_VALID_CODE", "Valid name", "Description", "low", true, "GENERAL")));
 
         Assert.AreEqual(0, repository.SaveCount);
     }
@@ -247,7 +266,7 @@ public sealed class ViolationBehaviorServiceTests
 
         var result = await new ViolationBehaviorService(repository).UpdateAsync(
             behavior.BehaviorId,
-            new UpdateViolationBehaviorDto("VALID_CODE", name, "Description", "critical", true));
+            new UpdateViolationBehaviorDto("GENERAL_VALID_CODE", name, "Description", "critical", true, "GENERAL"));
 
         Assert.AreEqual(name, result.BehaviorName);
         Assert.AreEqual(1, repository.SaveCount);
@@ -265,17 +284,52 @@ public sealed class ViolationBehaviorServiceTests
             new ViolationBehaviorService(repository).UpdateAsync(
                 behavior.BehaviorId,
                 new UpdateViolationBehaviorDto(
-                    "duplicate", "Changed name", "Changed description", "low", false)));
+                    "general_duplicate", "Changed name", "Changed description", "low", false, "GENERAL")));
 
         Assert.AreEqual(behavior.BehaviorId, repository.LastExcludedBehaviorId);
-        Assert.AreEqual("DUPLICATE", repository.LastCheckedCode);
+        Assert.AreEqual("GENERAL_DUPLICATE", repository.LastCheckedCode);
         Assert.AreEqual(originalCode, behavior.BehaviorCode);
         Assert.AreEqual(originalName, behavior.BehaviorName);
         Assert.AreEqual(0, repository.SaveCount);
     }
 
     [TestMethod]
-    public async Task DeleteAsync_WhenBehaviorHasDependencies_ReturnsConflict()
+    public async Task CreateAsync_WithSuffixOnly_AddsTargetActorPrefix()
+    {
+        var repository = new RepositoryStub();
+
+        var result = await new ViolationBehaviorService(repository).CreateAsync(
+            new CreateViolationBehaviorDto(
+                "false_sos_report",
+                "False SOS report",
+                "Description",
+                "high",
+                TargetActorType: "CUSTOMER"));
+
+        Assert.AreEqual("CUSTOMER_FALSE_SOS_REPORT", result.BehaviorCode);
+        Assert.AreEqual("CUSTOMER", result.TargetActorType);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WhenPrefixDoesNotMatchTargetActor_RejectsBeforeSaving()
+    {
+        var repository = new RepositoryStub();
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            new ViolationBehaviorService(repository).CreateAsync(
+                new CreateViolationBehaviorDto(
+                    "SUPPORTER_ABANDON_MISSION",
+                    "Abandon mission",
+                    "Description",
+                    "high",
+                    TargetActorType: "CUSTOMER")));
+
+        Assert.IsNull(repository.Added);
+        Assert.AreEqual(0, repository.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_WhenBehaviorHasDependencies_DeactivatesDefinition()
     {
         var behavior = Behavior();
         var repository = new RepositoryStub
@@ -285,11 +339,11 @@ public sealed class ViolationBehaviorServiceTests
         };
         var service = new ViolationBehaviorService(repository);
 
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
-            service.DeleteAsync(behavior.BehaviorId));
+        var result = await service.DeleteAsync(behavior.BehaviorId);
 
-        Assert.IsNull(repository.Deleted);
-        Assert.AreEqual(0, repository.SaveCount);
+        Assert.AreEqual("deactivated", result.Action);
+        Assert.IsFalse(behavior.IsActive);
+        Assert.AreEqual(1, repository.DeleteOrDeactivateCallCount);
     }
 
     [TestMethod]
@@ -299,10 +353,11 @@ public sealed class ViolationBehaviorServiceTests
         var repository = new RepositoryStub { Current = behavior };
         var service = new ViolationBehaviorService(repository);
 
-        await service.DeleteAsync(behavior.BehaviorId);
+        var result = await service.DeleteAsync(behavior.BehaviorId);
 
+        Assert.AreEqual("deleted", result.Action);
         Assert.AreSame(behavior, repository.Deleted);
-        Assert.AreEqual(1, repository.SaveCount);
+        Assert.AreEqual(1, repository.DeleteOrDeactivateCallCount);
     }
 
     [TestMethod]
@@ -314,7 +369,7 @@ public sealed class ViolationBehaviorServiceTests
             new ViolationBehaviorService(repository).DeleteAsync(Guid.NewGuid()));
 
         Assert.IsNull(repository.Deleted);
-        Assert.AreEqual(0, repository.SaveCount);
+        Assert.AreEqual(1, repository.DeleteOrDeactivateCallCount);
     }
 
     [TestMethod]
@@ -325,8 +380,7 @@ public sealed class ViolationBehaviorServiceTests
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
             new ViolationBehaviorService(repository).DeleteAsync(Guid.Empty));
 
-        Assert.AreEqual(0, repository.GetByIdCallCount);
-        Assert.AreEqual(0, repository.HasDependenciesCallCount);
+        Assert.AreEqual(0, repository.DeleteOrDeactivateCallCount);
         Assert.IsNull(repository.Deleted);
         Assert.AreEqual(0, repository.SaveCount);
     }
@@ -334,11 +388,14 @@ public sealed class ViolationBehaviorServiceTests
     private static ViolationBehavior Behavior() => new()
     {
         BehaviorId = Guid.NewGuid(),
-        BehaviorCode = "FALSE_SOS_REPORT",
+        BehaviorCode = "GENERAL_FALSE_SOS_REPORT",
         BehaviorName = "False SOS report",
         Description = "Deliberately creates a false emergency request.",
         Severity = "high",
-        IsActive = true
+        IsActive = true,
+        TargetActorType = "GENERAL",
+        CreatedAt = DateTime.UtcNow,
+        UpdatedAt = DateTime.UtcNow
     };
 
     private sealed class RepositoryStub : IViolationBehaviorRepository
@@ -358,7 +415,7 @@ public sealed class ViolationBehaviorServiceTests
         public bool? RequestedIsActive { get; private set; }
         public int GetPagedCallCount { get; private set; }
         public int GetByIdCallCount { get; private set; }
-        public int HasDependenciesCallCount { get; private set; }
+        public int DeleteOrDeactivateCallCount { get; private set; }
         public Guid? LastExcludedBehaviorId { get; private set; }
         public string? LastCheckedCode { get; private set; }
 
@@ -401,12 +458,26 @@ public sealed class ViolationBehaviorServiceTests
             return Task.FromResult(CodeExists);
         }
 
-        public Task<bool> HasDependenciesAsync(
+        public Task<ViolationBehaviorDeleteOutcome> DeleteOrDeactivateAsync(
             Guid behaviorId,
+            DateTime changedAt,
             CancellationToken cancellationToken = default)
         {
-            HasDependenciesCallCount++;
-            return Task.FromResult(HasDependencies);
+            DeleteOrDeactivateCallCount++;
+            if (Current is null)
+            {
+                return Task.FromResult(ViolationBehaviorDeleteOutcome.NotFound);
+            }
+
+            if (HasDependencies)
+            {
+                Current.IsActive = false;
+                Current.UpdatedAt = changedAt;
+                return Task.FromResult(ViolationBehaviorDeleteOutcome.Deactivated);
+            }
+
+            Deleted = Current;
+            return Task.FromResult(ViolationBehaviorDeleteOutcome.Deleted);
         }
 
         public Task AddAsync(
@@ -415,11 +486,6 @@ public sealed class ViolationBehaviorServiceTests
         {
             Added = behavior;
             return Task.CompletedTask;
-        }
-
-        public void Delete(ViolationBehavior behavior)
-        {
-            Deleted = behavior;
         }
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

@@ -25,6 +25,30 @@ public partial class Notification
 
     public DateTime? ExpiresAt { get; set; }
 
+    public string LifecycleStatus { get; set; } = "sent";
+
+    public string[] TargetAudiences { get; set; } = [];
+
+    public string RecipientScope { get; set; } = "all";
+
+    public string? ProvinceCode { get; set; }
+
+    public string? CommuneCode { get; set; }
+
+    public DateTime? ScheduledAt { get; set; }
+
+    public DateTime? ProcessingStartedAt { get; set; }
+
+    public DateTime? SentAt { get; set; }
+
+    public DateTime? FailedAt { get; set; }
+
+    public string? FailureReason { get; set; }
+
+    public int DeliveryAttempts { get; set; }
+
+    public bool IsHiddenByCreator { get; set; }
+
     public virtual AppUser? CreatedByAppUser { get; set; }
 
     public virtual Staff? CreatedByStaff { get; set; }

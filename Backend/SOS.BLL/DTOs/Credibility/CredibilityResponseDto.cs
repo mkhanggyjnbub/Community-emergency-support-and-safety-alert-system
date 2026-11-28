@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SOS.BLL.DTOs.SupporterPerformance;
 
 namespace SOS.BLL.DTOs.Credibility;
 
@@ -14,5 +15,7 @@ public sealed record CredibilityResponseDto(
     int? SupportPoints = null,
     int? TasksDone = null,
     int? TasksResolved = null,
-    decimal? AvgResponseSeconds = null
+    decimal? AvgResponseSeconds = null,
+    string? SupporterStatus = null,
+    SupporterLifecycleSummaryDto? SupporterLifecycle = null
 );

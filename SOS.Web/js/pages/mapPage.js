@@ -1,16 +1,28 @@
-import { mapService } from "../services/mapService.js?v=20261029.1";
+import { attachBasicProfilePreview, mapCreatorProfileLoader } from "../components/sosUserProfile.js";
+import { reportContextId } from '../utils/reportNavigation.js';
+import { mapService } from "../services/mapService.js?v=20261111.3";
+import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
-import { openSosUserProfile } from '../components/sosUserProfile.js';
-import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js";
-import { createMapComments } from "../components/mapComments.js?v=20261101.2";
+import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
+import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261112.3";
+import { createMapComments } from "../components/mapComments.js?v=20261127.3";
+import { mountMapDangerAlert } from "../components/mapDangerAlert.js?v=20261125.2";
+import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261125.5";
+import { appendMapAiAnalysis } from "../components/mapAiAnalysis.js?v=20261113.1";
+import { confirmAction, showNotice, showToast } from "../components/systemDialog.js";
+import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
+import { credibilityService } from "../services/credibilityService.js";
+import { avatarDataUrl } from "../utils/avatar.js";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
 const LOCATION_ZOOM = 16;
+const LOCATION_REQUEST_TIMEOUT_MS = 8_000;
+const LOCATION_CACHE_MAX_AGE_MS = 5 * 60_000;
 const DEFAULT_SDK_VERSION = "3.30.0";
 const CHECKPOINT_MANAGER_ROLES = new Set(["MapModerator"]);
 const MAX_CHECKPOINT_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAP_LANGUAGE = "vi";
+const MAP_LANGUAGE = "en";
 const MAP_WORLDVIEW = "VN";
 const VIETNAM_MARITIME_LABELS_SOURCE = "vietnam-maritime-labels";
 const VIETNAM_ARCHIPELAGO_LABELS_LAYER = "vietnam-archipelago-labels";
@@ -27,7 +39,7 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
     {
       type: "Feature",
       properties: {
-        label: "Quần đảo Hoàng Sa (Việt Nam)",
+        label: "Paracel Islands (Vietnam)",
         kind: "archipelago",
       },
       // Anchor the overview label on an actual island so wheel-zoom stays on land.
@@ -36,7 +48,7 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
     {
       type: "Feature",
       properties: {
-        label: "Quần đảo Trường Sa (Việt Nam)",
+        label: "Spratly Islands (Vietnam)",
         kind: "archipelago",
       },
       // Nam Yet is used as the overview anchor for the dispersed archipelago.
@@ -49,52 +61,52 @@ const VIETNAM_MARITIME_LABELS = Object.freeze({
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Hoàng Sa", kind: "island", group: "Paracel Islands" },
+      properties: { label: "Pattle Island", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [111.617, 16.54] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Phú Lâm", kind: "island", group: "Paracel Islands" },
+      properties: { label: "Woody Island", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [112.339, 16.833] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Linh Côn", kind: "island", group: "Paracel Islands" },
+      properties: { label: "Lincoln Island", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [112.733, 16.667] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Tri Tôn", kind: "island", group: "Paracel Islands" },
+      properties: { label: "Triton Island", kind: "island", group: "Paracel Islands" },
       geometry: { type: "Point", coordinates: [111.2, 15.783] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Song Tử Tây", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Southwest Cay", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.329, 11.429] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Sơn Ca", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Sand Cay", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.478, 10.375] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Nam Yết", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Namyit Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.367, 10.183] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Sinh Tồn", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Sin Cowe Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [114.33, 9.88] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo Trường Sa", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Spratly Island", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [111.917, 8.644] },
     },
     {
       type: "Feature",
-      properties: { label: "Đảo An Bang", kind: "island", group: "Spratly Islands" },
+      properties: { label: "Amboyna Cay", kind: "island", group: "Spratly Islands" },
       geometry: { type: "Point", coordinates: [112.918, 7.887] },
     },
   ],
@@ -114,14 +126,28 @@ export async function mountMap(root, session) {
 
     await loadMapboxSdk(configuration.sdkVersion);
     ensureMapboxSupport();
-    const map = createMap(elements.canvas, configuration);
+    let viewerLocation = null;
+    let viewerLocationRequest = null;
+    let dangerAlert = null;
+    let safetyVerification = null;
+    let safetyVerificationAvailableAt = 0;
+    const { map, geolocate } = createMap(elements.canvas, configuration, (position) => {
+      const latitude = Number(position?.coords?.latitude);
+      const longitude = Number(position?.coords?.longitude);
+      if (![latitude, longitude].every(Number.isFinite)) return;
+      viewerLocation = position;
+      const dangerShown = dangerAlert?.checkPosition?.(viewerLocation) === true;
+      if (!dangerShown) safetyVerification?.checkPosition?.(viewerLocation);
+    });
     await waitForMapLoad(map);
     applyVietnamLocalization(map);
     addVietnamMaritimeLabels(map);
+    focusViewerLocationOnEntry(geolocate);
 
     const state = {
       map,
-      mapboxAccessToken: configuration.apiKey,
+      lifecycle: new AbortController(),
+      intervalIds: [],
       selectedMarker: null,
       selectedRefId: null,
       checkpointMarkers: [],
@@ -148,25 +174,144 @@ export async function mountMap(root, session) {
       dangerZoneCenterMarker: null,
       dangerZoneImagePreviewUrl: null,
       editingDangerZone: null,
+      credibilityAccess: new Map(),
+      credibilityScore: null,
+      credibilityAccessLoaded: false,
+      credibilityAccessError: null,
+      resizeObserver: null,
+      safetyVerificationDelayTimer: null,
       session,
     };
+    state.resizeObserver = observeMapResize(elements.canvas, map);
+    const dispose = () => disposeMapPage(state);
+    window.addEventListener("pagehide", dispose, {
+      once: true,
+      signal: state.lifecycle.signal,
+    });
     bindDetailPanel(elements, state);
     bindSearch(elements, state);
+    state.directionsPlanner = mountDirectionsPlanner(root, map, {
+      onOpen: () => closeDetailPanel(elements, state),
+    });
+    openRequestedDirections(state);
+    if (["Customer", "Supporter"].includes(session?.role)) {
+      await loadCredibilityAccess(state);
+    }
     await initializeCheckpoints(elements, state);
-    await initializeDangerZones(elements, state);
+    if (session) await initializeDangerZones(elements, state);
     await initializeDangerousRoutes(elements, state);
+    if (["Customer", "Supporter"].includes(session?.role)) {
+      dangerAlert = mountMapDangerAlert(root, {
+        getCheckpoints: () => state.checkpoints,
+        getDangerousRoutes: () => state.dangerousRoutes,
+        getDangerZones: () => state.dangerZones,
+        userId: session?.userId,
+        onOpened: () => {
+          safetyVerification?.suspend?.();
+        },
+        onAcknowledged: () => {
+          safetyVerificationAvailableAt = Date.now() + 15_000;
+          if (state.safetyVerificationDelayTimer !== null) {
+            window.clearTimeout(state.safetyVerificationDelayTimer);
+          }
+          state.safetyVerificationDelayTimer = window.setTimeout(() => {
+            state.safetyVerificationDelayTimer = null;
+            safetyVerification?.checkPosition?.(viewerLocation);
+          }, 15_000);
+        },
+      });
+      state.dangerAlert = dangerAlert;
+      safetyVerification = await mountMapSafetyVerification(root, {
+        getCheckpoints: () => state.checkpoints,
+        getDangerousRoutes: () => state.dangerousRoutes,
+        getDangerZones: () => state.dangerZones,
+        onTargetChanged: (result) => refreshSafetyVerificationTarget(elements, state, result),
+        canPrompt: () => dangerAlert?.isOpen?.() !== true
+          && Date.now() >= safetyVerificationAvailableAt,
+      });
+      state.safetyVerification = safetyVerification;
+      const dangerShown = dangerAlert?.checkPosition?.(viewerLocation) === true;
+      if (!dangerShown) safetyVerification?.checkPosition?.(viewerLocation);
+      let safetyDataRefreshInFlight = false;
+      const refreshSafetyData = async () => {
+        if (safetyDataRefreshInFlight || state.lifecycle.signal.aborted) return;
+        safetyDataRefreshInFlight = true;
+        try {
+          await Promise.all([
+            loadLatestCheckpoints(elements, state),
+            loadLatestDangerousRoutes(elements, state),
+            loadLatestDangerZones(elements, state),
+          ]);
+          const dangerShownAfterRefresh = dangerAlert?.checkPosition?.(viewerLocation) === true;
+          if (!dangerShownAfterRefresh) safetyVerification?.checkPosition?.(viewerLocation);
+        } finally {
+          safetyDataRefreshInFlight = false;
+        }
+      };
+      state.intervalIds.push(window.setInterval(() => {
+        void refreshSafetyData();
+      }, 10_000));
+      window.addEventListener("focus", () => {
+        void refreshSafetyData();
+      }, { signal: state.lifecycle.signal });
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void refreshSafetyData();
+      }, { signal: state.lifecycle.signal });
+    }
+    if (!state.canManageCheckpoints) {
+      state.intervalIds.push(
+        window.setInterval(() => removeExpiredMapItems(elements, state), 30_000),
+      );
+    }
     const refreshCheckpoints = () => { void loadLatestCheckpoints(elements, state); };
-    document.addEventListener("sos:checkpoint-changed", refreshCheckpoints);
-    document.addEventListener("sos:checkpoint-sync", refreshCheckpoints);
+    document.addEventListener("sos:checkpoint-changed", refreshCheckpoints, {
+      signal: state.lifecycle.signal,
+    });
+    document.addEventListener("sos:checkpoint-sync", refreshCheckpoints, {
+      signal: state.lifecycle.signal,
+    });
     const refreshDangerousRoutes = () => { void loadLatestDangerousRoutes(elements, state); };
-    document.addEventListener("sos:dangerous-route-changed", refreshDangerousRoutes);
-    document.addEventListener("sos:dangerous-route-sync", refreshDangerousRoutes);
+    document.addEventListener("sos:dangerous-route-changed", refreshDangerousRoutes, {
+      signal: state.lifecycle.signal,
+    });
+    document.addEventListener("sos:dangerous-route-sync", refreshDangerousRoutes, {
+      signal: state.lifecycle.signal,
+    });
+    document.addEventListener("sos:credibility-changed", () => {
+      void loadCredibilityAccess(state);
+    }, { signal: state.lifecycle.signal });
     if (["Customer", "Supporter", "Dispatcher"].includes(session?.role)) {
       await initializeActiveSos(state);
     }
     if (["Customer", "Supporter"].includes(session?.role)) {
-      mountSafetyCircleMapOverlay(root, map, session.userId);
+      state.safetyCircleOverlay = mountSafetyCircleMapOverlay(
+        root,
+        map,
+        session.userId,
+        {
+          distanceBetween: distanceMeters,
+          refreshViewerLocation: async () => {
+            if (viewerLocation && Date.now() - viewerLocation.timestamp < 120_000) return;
+            if (viewerLocationRequest || !navigator.permissions?.query) return viewerLocationRequest;
+            viewerLocationRequest = (async () => {
+              try {
+                const permission = await navigator.permissions.query({ name: "geolocation" });
+                // Opening information must not cause a new permission prompt.
+                if (permission.state === "granted") viewerLocation = await resolveCurrentPosition(navigator.geolocation);
+              } catch {
+                viewerLocation = null;
+              }
+            })().finally(() => { viewerLocationRequest = null; });
+            return viewerLocationRequest;
+          },
+          getDistance: (location) => {
+            if (!viewerLocation || Date.now() - viewerLocation.timestamp >= 120_000) return null;
+            return distanceMeters(viewerLocation.coords, location);
+          },
+        },
+      );
     }
+    await focusReportedTarget(elements, state);
   } catch (error) {
     const displayError = normalizeMapInitializationError(error);
     console.error("Failed to initialize Mapbox.", error);
@@ -174,6 +319,172 @@ export async function mountMap(root, session) {
     elements.retryButton.addEventListener("click", () => window.location.reload(), { once: true });
   } finally {
     setLoading(elements, false);
+  }
+}
+
+function openRequestedDirections(state) {
+  const params = new URLSearchParams(window.location.search);
+  const latitudeParam = params.get("directionsLat");
+  const longitudeParam = params.get("directionsLng");
+  if (latitudeParam === null || longitudeParam === null) return;
+  const latitude = Number(latitudeParam);
+  const longitude = Number(longitudeParam);
+  if (!isCoordinate(latitude, longitude)) return;
+  const label = params.get("directionsLabel")?.trim() || "SOS location";
+  state.directionsPlanner?.setDestination(
+    { latitude, longitude },
+    label,
+    { useCurrentLocation: params.get("directionsAutoStart") === "true" },
+  );
+  state.map.flyTo({ center: [longitude, latitude], zoom: LOCATION_ZOOM });
+}
+
+export function shouldAutoFocusViewerLocation(
+  search = window.location.search,
+  hash = window.location.hash,
+) {
+  const params = new URLSearchParams(search);
+  const hasDirectionsTarget = params.has("directionsLat")
+    && params.has("directionsLng")
+    && isCoordinate(params.get("directionsLat"), params.get("directionsLng"));
+  return !hasDirectionsTarget && !reportContextId(search, hash);
+}
+
+export function focusViewerLocationOnEntry(
+  geolocate,
+  search = window.location.search,
+  hash = window.location.hash,
+) {
+  if (!shouldAutoFocusViewerLocation(search, hash)) return false;
+  geolocate.trigger();
+  return true;
+}
+
+function disposeMapPage(state) {
+  if (state.lifecycle.signal.aborted) return;
+  state.lifecycle.abort();
+  state.resizeObserver?.disconnect();
+  state.intervalIds.forEach((intervalId) => window.clearInterval(intervalId));
+  state.intervalIds.length = 0;
+  state.directionsPlanner?.dispose?.();
+  state.dangerAlert?.dispose?.();
+  state.safetyVerification?.dispose?.();
+  if (state.safetyVerificationDelayTimer !== null) {
+    window.clearTimeout(state.safetyVerificationDelayTimer);
+  }
+  state.safetyCircleOverlay?.dispose?.();
+  state.checkpointMarkers.forEach((marker) => marker.remove());
+  state.sosMarkers.forEach((marker) => marker.remove());
+  state.map?.remove?.();
+}
+
+function observeMapResize(canvas, map) {
+  if (typeof ResizeObserver === "undefined") return null;
+  let animationFrame = 0;
+  const observer = new ResizeObserver(() => {
+    window.cancelAnimationFrame(animationFrame);
+    animationFrame = window.requestAnimationFrame(() => map.resize());
+  });
+  observer.observe(canvas);
+  return {
+    disconnect() {
+      observer.disconnect();
+      window.cancelAnimationFrame(animationFrame);
+    },
+  };
+}
+
+async function focusReportedTarget(elements, state) {
+  const reportId = reportContextId(window.location.search, window.location.hash);
+  if (!reportId) return;
+  try {
+    const { reportService } = await import('../services/reportService.js');
+    const target = await reportService.getTarget(reportId);
+    if (!target.isAvailable) throw new Error('The reported target is no longer available.');
+    const kind = target.type === 'comment' ? target.parentType : target.type;
+    const id = target.type === 'comment' ? target.parentId : target.id;
+    if (kind === 'checkpoint') {
+      const item = state.checkpoints.find(item => item.checkpointId === id);
+      if (!item) throw new Error('This checkpoint is not available on the map.');
+      showCheckpointDetails(elements, state, item);
+    } else if (kind === 'dangerous_route') {
+      const item = state.dangerousRoutes.find(item => item.routeId === id);
+      if (!item) throw new Error('This route is not available on the map.');
+      showDangerousRouteDetails(elements, state, item);
+    } else if (kind === 'danger_zone') {
+      const item = state.dangerZones.find(item => item.zoneId === id);
+      if (!item) throw new Error('This zone is not available on the map.');
+      showDangerZoneDetails(elements, state, item);
+    } else if (kind === 'sos' && target.latitude != null && target.longitude != null && isCoordinate(target.latitude, target.longitude)) {
+      const article = document.createElement('article'); article.className = 'map-detail-card';
+      const heading = document.createElement('h2'); heading.textContent = 'Reported SOS';
+      const message = document.createElement('p'); message.textContent = target.content || 'SOS request';
+      const status = document.createElement('p'); status.textContent = `Status: ${target.status || 'Unknown'}`;
+      article.append(heading, message, status); openDetailPanel(elements, article, state);
+      new window.mapboxgl.Marker({ color: '#d5342b' }).setLngLat([target.longitude, target.latitude]).addTo(state.map);
+      state.map.flyTo({ center: [target.longitude, target.latitude], zoom: 15, padding: detailPanelPadding() });
+    } else throw new Error('The reported target cannot be opened on this map.');
+    if (target.type === 'comment') {
+      const context = document.createElement('section'); context.className = 'reported-comment-context';
+      const heading = document.createElement('h3'); heading.textContent = 'Reported comment';
+      const text = document.createElement('p'); text.textContent = target.content || 'This comment is unavailable.';
+      const status = document.createElement('p'); status.textContent = `Status: ${target.status || 'Unknown'}`;
+      context.append(heading, text, status); elements.detailContent.prepend(context);
+    }
+  } catch (error) {
+    const article = document.createElement('article'); article.className = 'map-detail-card';
+    const heading = document.createElement('h2'); heading.textContent = 'Reported target';
+    const message = document.createElement('p'); message.textContent = error.status === 403
+      ? 'You do not have permission to view this reported target.' : error.message || 'Could not open the reported target.';
+    article.append(heading, message); openDetailPanel(elements, article, state);
+  }
+}
+
+function removeExpiredMapItems(elements, state) {
+  const now = Date.now();
+  const isActive = (item) => !item.expiresAt || Date.parse(item.expiresAt) > now;
+  const checkpoints = state.checkpoints.filter(isActive);
+  const routes = state.dangerousRoutes.filter(isActive);
+  const zones = state.dangerZones.filter(isActive);
+  if (checkpoints.length === state.checkpoints.length
+      && routes.length === state.dangerousRoutes.length
+      && zones.length === state.dangerZones.length) return;
+  state.checkpoints = checkpoints;
+  state.dangerousRoutes = routes;
+  state.dangerZones = zones;
+  renderCheckpointMarkers(elements, state, state.checkpoints);
+  renderDangerousRoutes(elements, state);
+  renderDangerZones(elements, state);
+  closeDetailPanel(elements, state);
+}
+
+async function refreshSafetyVerificationTarget(elements, state, result) {
+  if (result?.targetArchived || result?.targetUnavailable) {
+    if (result.targetType === "checkpoint") {
+      state.checkpoints = state.checkpoints.filter(
+        (item) => item.checkpointId !== result.targetId,
+      );
+      renderCheckpointMarkers(elements, state, state.checkpoints);
+    } else if (result.targetType === "dangerous_route") {
+      state.dangerousRoutes = state.dangerousRoutes.filter(
+        (item) => item.routeId !== result.targetId,
+      );
+      renderDangerousRoutes(elements, state);
+    } else if (result.targetType === "danger_zone") {
+      state.dangerZones = state.dangerZones.filter(
+        (item) => item.zoneId !== result.targetId,
+      );
+      renderDangerZones(elements, state);
+    }
+    closeDetailPanel(elements, state);
+  }
+
+  if (result?.targetType === "checkpoint") {
+    await loadLatestCheckpoints(elements, state);
+  } else if (result?.targetType === "dangerous_route") {
+    await loadLatestDangerousRoutes(elements, state);
+  } else if (result?.targetType === "danger_zone") {
+    await loadLatestDangerZones(elements, state);
   }
 }
 
@@ -190,9 +501,13 @@ async function initializeActiveSos(state) {
   };
 
   await refresh();
-  window.setInterval(refresh, 15000);
-  document.addEventListener("sos:notification-received", refresh);
-  document.addEventListener("sos:notification-sync", refresh);
+  state.intervalIds.push(window.setInterval(refresh, 15000));
+  document.addEventListener("sos:notification-received", refresh, {
+    signal: state.lifecycle.signal,
+  });
+  document.addEventListener("sos:notification-sync", refresh, {
+    signal: state.lifecycle.signal,
+  });
 }
 
 function renderActiveSosMarkers(state, requests) {
@@ -206,20 +521,62 @@ function renderActiveSosMarkers(state, requests) {
       element.textContent = "SOS";
       element.title = `SOS - ${request.requesterName || "User"}`;
       element.setAttribute("aria-label", element.title);
-      const popupContent = document.createElement('div');
-      const name = document.createElement('button');
-      name.type = 'button'; name.className = 'sos-profile-trigger';
-      name.textContent = request.requesterName || 'User';
-      name.addEventListener('click', () => openSosUserProfile(request.sosRequestId, null, name));
-      const description = document.createElement('p');
-      description.textContent = `SOS ${request.status || 'active'} · ${Number(request.latitude).toFixed(6)}, ${Number(request.longitude).toFixed(6)}`;
-      popupContent.append(name, description);
-      const popup = new window.mapboxgl.Popup({ offset: 28 }).setDOMContent(popupContent);
+      const popup = new window.mapboxgl.Popup({ offset: 28 })
+        .setDOMContent(createSosDetailStatus("Loading SOS details..."));
+      let detailRequest;
+      element.addEventListener("click", async () => {
+        popup.setDOMContent(createSosDetailStatus("Loading SOS details..."));
+        detailRequest ??= sosService.getMapDetails(request.sosRequestId);
+        try {
+          popup.setDOMContent(createSosRequestDetails(await detailRequest));
+        } catch (error) {
+          detailRequest = undefined;
+          const message = error?.status === 404
+            ? "This SOS is no longer available."
+            : "Could not load SOS details. Select the marker to retry.";
+          popup.setDOMContent(createSosDetailStatus(message, true));
+        }
+      });
       return new window.mapboxgl.Marker({ element, anchor: "center" })
         .setLngLat([Number(request.longitude), Number(request.latitude)])
         .setPopup(popup)
         .addTo(state.map);
     });
+}
+
+function createSosDetailStatus(message, isError = false) {
+  const article = document.createElement("article");
+  article.className = "sos-request-details";
+  const status = document.createElement("p");
+  status.textContent = message;
+  if (isError) status.setAttribute("role", "alert");
+  article.append(status);
+  return article;
+}
+
+export function createSosRequestDetails(request) {
+  const nameText = String(request?.requesterName || "Unknown sender").trim();
+  const phoneText = String(request?.requesterPhoneNumber || "Not provided").trim();
+  const imageUrl = String(
+    request?.sosImageUrl || request?.requesterAvatarUrl || avatarDataUrl(nameText),
+  ).trim();
+  const article = document.createElement("article");
+  article.className = "sos-request-details";
+
+  const image = document.createElement("img");
+  image.className = "sos-request-details__image";
+  image.src = imageUrl;
+  image.alt = `Image for ${nameText}`;
+  image.addEventListener("error", () => {
+    image.src = avatarDataUrl(nameText);
+  }, { once: true });
+
+  const details = document.createElement("dl");
+  details.className = "sos-request-details__list";
+  appendDetailRow(details, "Sender", nameText || "Unknown sender");
+  appendDetailRow(details, "Contact phone", phoneText || "Not provided");
+  article.append(image, details);
+  return article;
 }
 
 function getElements(root) {
@@ -249,6 +606,7 @@ function getElements(root) {
     checkpointDialogLocation: root.querySelector("[data-checkpoint-dialog-location]"),
     checkpointDialogCloseButton: root.querySelector("[data-checkpoint-dialog-close]"),
     checkpointFormStatus: root.querySelector("[data-checkpoint-form-status]"),
+    checkpointAccess: root.querySelector("[data-checkpoint-access]"),
     checkpointImageInput: root.querySelector("[data-checkpoint-image]"),
     checkpointImagePreview: root.querySelector("[data-checkpoint-image-preview]"),
     checkpointImagePreviewImage: root.querySelector("[data-checkpoint-image-preview-img]"),
@@ -265,6 +623,7 @@ function getElements(root) {
     dangerousRouteDialogLocation: root.querySelector("[data-dangerous-route-dialog-location]"),
     dangerousRouteDialogCloseButton: root.querySelector("[data-dangerous-route-dialog-close]"),
     dangerousRouteFormStatus: root.querySelector("[data-dangerous-route-form-status]"),
+    dangerousRouteAccess: root.querySelector("[data-dangerous-route-access]"),
     dangerousRouteForm: root.querySelector("[data-dangerous-route-form]"),
     dangerousRouteImageNote: root.querySelector("[data-dangerous-route-image-note]"),
     dangerousRouteCancelButton: root.querySelector("[data-dangerous-route-cancel]"),
@@ -300,7 +659,7 @@ function bindDetailPanel(elements, state) {
       state.map.easeTo({ padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 350 });
       elements.canvas.focus({ preventScroll: true });
     }
-  });
+  }, { signal: state.lifecycle.signal });
 }
 
 async function initializeCheckpoints(elements, state) {
@@ -414,6 +773,19 @@ function createCheckpointMarkerElement(checkpoint) {
   return marker;
 }
 
+export function appendMapReportAction(container, session, status, target) {
+  const normalizedStatus = status?.toLowerCase();
+  if (normalizedStatus === "pending") {
+    const notice = document.createElement("p");
+    notice.className = "map-detail-card__description";
+    notice.textContent = "This item is awaiting moderation. For reference only. Reporting is available after approval.";
+    container.append(notice);
+  } else if (normalizedStatus === "approved") {
+    const button = createReportButton(target, session, { sidebar: true });
+    if (button) container.append(button);
+  }
+}
+
 function showCheckpointDetails(elements, state, checkpoint) {
   const article = document.createElement("article");
   article.className = "map-detail-card";
@@ -430,8 +802,15 @@ function showCheckpointDetails(elements, state, checkpoint) {
   badges.append(
     createDetailBadge(checkpoint.status || "approved", `status-${checkpoint.status || "approved"}`),
     createDetailBadge(`${checkpoint.riskLevel || "unknown"} risk`, `risk-${checkpoint.riskLevel || "unknown"}`),
+    createDetailBadge(
+      checkpoint.visibility || "public",
+      `visibility-${checkpoint.visibility || "public"}`,
+    ),
   );
   article.append(badges);
+  appendMapReportAction(article, state.session, checkpoint.status, {
+    targetType: "checkpoint", targetId: checkpoint.checkpointId, name: checkpoint.checkpointName,
+  });
 
   const media = document.createElement("div");
   media.className = "map-detail-card__media";
@@ -466,7 +845,7 @@ function showCheckpointDetails(elements, state, checkpoint) {
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", checkpoint.createdBy],
+    ["Created by", createMapCreatorPreview(checkpoint, "checkpoint", checkpoint.checkpointId, state.session)],
     ["Created", formatDetailDate(checkpoint.createdAt)],
     ["Last updated", formatDetailDate(checkpoint.updatedAt || checkpoint.createdAt)],
   ].forEach(([labelText, valueText]) => {
@@ -474,6 +853,9 @@ function showCheckpointDetails(elements, state, checkpoint) {
     appendDetailRow(details, labelText, valueText);
   });
   article.append(details);
+  if (state.canManageCheckpoints && checkpoint.status?.toLowerCase() === "pending") {
+    appendMapAiAnalysis(article, "checkpoint", checkpoint.checkpointId, { hideNotApplicable: true });
+  }
 
   const canChangeOwnedCheckpoint = state.canRequestCheckpointChanges
     && checkpoint.isOwnedByCurrentUser
@@ -510,9 +892,9 @@ function showCheckpointDetails(elements, state, checkpoint) {
     article.append(actions);
   }
   if (checkpoint.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
-    article.append(createMapComments("checkpoint", checkpoint.checkpointId, state.session));
+    article.append(createMapComments("checkpoint", checkpoint.checkpointId, state.session, commentAccessOptions(state)));
   }
-  openDetailPanel(elements, article);
+  openDetailPanel(elements, article, state);
   state.map.flyTo({
     center: [Number(checkpoint.longitude), Number(checkpoint.latitude)],
     zoom: Math.max(state.map.getZoom(), 14),
@@ -528,12 +910,25 @@ function createDetailBadge(text, modifier) {
   return badge;
 }
 
+function createMapCreatorPreview(item, type, id, session) {
+  if (!item.createdBy) return null;
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "basic-profile-name";
+  trigger.textContent = item.createdBy;
+  return attachBasicProfilePreview(trigger, {
+    fullName: item.createdBy,
+    avatarUrl: item.creatorAvatarUrl,
+    role: item.creatorRole,
+  }, mapCreatorProfileLoader(type, id, session));
+}
+
 function appendDetailRow(details, labelText, valueText) {
   const row = document.createElement("div");
   const label = document.createElement("dt");
   label.textContent = labelText;
   const value = document.createElement("dd");
-  value.textContent = valueText;
+  value.append(valueText ?? "");
   row.append(label, value);
   details.append(row);
 }
@@ -545,8 +940,39 @@ function formatDetailDate(value) {
     : new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
+function expirationInputValue(value) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+function expirationIsoValue(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function validateFutureExpiration(form, statusElement) {
+  const input = form.elements.expiresAt;
+  const expiresAt = expirationIsoValue(input?.value);
+  if (!expiresAt) return null;
+  if (Date.parse(expiresAt) <= Date.now()) {
+    const message = "Expiration time must be in the future.";
+    statusElement.textContent = message;
+    input.focus();
+    input.reportValidity();
+    return false;
+  }
+  return expiresAt;
+}
+
 function bindCheckpointManagement(elements, state) {
-  const startPicking = () => beginCheckpointPicking(elements, state);
+  const startPicking = () => {
+    if (!ensureFeatureAccess(state, "CHECKPOINT_CREATE", "create checkpoints")) return;
+    beginCheckpointPicking(elements, state);
+  };
   elements.newCheckpointButton?.addEventListener("click", startPicking);
   elements.pickCheckpointButton.addEventListener("click", startPicking);
   elements.createMenuButton?.addEventListener("click", () => {
@@ -592,7 +1018,7 @@ function bindCheckpointManagement(elements, state) {
     } else if (state.isPickingCheckpointLocation) {
       cancelCheckpointPicking(elements, state);
     }
-  });
+  }, { signal: state.lifecycle.signal });
   elements.checkpointForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(elements.checkpointForm);
@@ -603,6 +1029,11 @@ function bindCheckpointManagement(elements, state) {
       return;
     }
     const image = form.get("image");
+    if (!checkpointId && state.canManageCheckpoints
+        && (!(image instanceof File) || image.size <= 0)) {
+      elements.checkpointFormStatus.textContent = "A checkpoint photo is required.";
+      return;
+    }
     if (image instanceof File && image.size > 0) {
       const validationMessage = validateCheckpointImage(image);
       if (validationMessage) {
@@ -610,13 +1041,21 @@ function bindCheckpointManagement(elements, state) {
         return;
       }
     }
+    const visibility = String(form.get("visibility") || "public");
+    const expiresAt = validateFutureExpiration(
+      elements.checkpointForm,
+      elements.checkpointFormStatus,
+    );
+    if (expiresAt === false) return;
     const request = new FormData();
     request.append("checkpointName", String(form.get("checkpointName") || "").trim());
     request.append("description", String(form.get("description") || "").trim());
+    if (expiresAt) request.append("expiresAt", expiresAt);
     if (state.canManageCheckpoints) {
       request.append("latitude", String(form.get("latitude") || ""));
       request.append("longitude", String(form.get("longitude") || ""));
       request.append("riskLevel", String(form.get("riskLevel") || "unknown"));
+      request.append("visibility", visibility);
       if (state.canManageCheckpoints) request.append("status", String(form.get("status") || "pending"));
       if (image instanceof File && image.size > 0) request.append("image", image, image.name);
     }
@@ -624,6 +1063,7 @@ function bindCheckpointManagement(elements, state) {
     setCheckpointFormDisabled(elements, true);
     try {
       await mapService.saveCheckpoint(checkpointId, request);
+      if (!state.canManageCheckpoints) await loadCredibilityAccess(state);
       closeCheckpointForm(elements, state);
       if (state.canManageCheckpoints) {
         if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint saved.";
@@ -631,12 +1071,20 @@ function bindCheckpointManagement(elements, state) {
         renderCheckpointManagement(elements, state);
       } else {
         await loadLatestCheckpoints(elements, state);
-        window.alert("Your checkpoint update was sent for moderator approval.");
+        const access = state.credibilityAccess.get("CHECKPOINT_UPDATE");
+        const directPrivateUpdate = visibility === "private" && access?.requiresReview !== true;
+        await showNotice({
+          title: directPrivateUpdate ? "Checkpoint updated" : "Update submitted",
+          message: directPrivateUpdate
+            ? "Your private checkpoint was updated."
+            : "Your checkpoint update was sent for moderator approval.",
+          tone: "success",
+        });
       }
       closeDetailPanel(elements, state);
       renderCheckpointMarkers(elements, state, state.checkpoints);
     } catch (error) {
-      elements.checkpointFormStatus.textContent = error.message
+      elements.checkpointFormStatus.textContent = credibilityAccessErrorMessage(error) || error.message
         || `Unable to save checkpoint (HTTP ${error.status || "error"}).`;
     } finally {
       setCheckpointFormDisabled(elements, false);
@@ -649,6 +1097,15 @@ async function initializeDangerZones(elements, state) {
   renderDangerZones(elements, state);
   if (!state.canManageCheckpoints) return;
   bindDangerZoneManagement(elements, state);
+}
+
+async function loadLatestDangerZones(elements, state) {
+  try {
+    state.dangerZones = await mapService.loadDangerZones(state.canManageCheckpoints);
+    renderDangerZones(elements, state);
+  } catch {
+    // Keep the last confirmed zones while REST synchronization is unavailable.
+  }
 }
 
 function renderDangerZones(elements, state) {
@@ -694,7 +1151,8 @@ function renderDangerZones(elements, state) {
     },
   });
   state.map.on("click", "danger-zones-fill", (event) => {
-    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone) return;
+    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone
+        || state.directionsPlanner?.isPicking) return;
     const zoneId = event.features?.[0]?.properties?.zoneId;
     const zone = state.dangerZones.find((item) => item.zoneId === zoneId);
     if (zone) showDangerZoneDetails(elements, state, zone);
@@ -724,14 +1182,18 @@ function showDangerZoneDetails(elements, state, zone) {
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", zone.createdBy],
+    ["Created by", createMapCreatorPreview(zone, "danger_zone", zone.zoneId, state.session)],
     ["Created", formatDetailDate(zone.createdAt)],
     ["Last updated", formatDetailDate(zone.updatedAt || zone.createdAt)],
+    ["Active until", zone.expiresAt ? formatDetailDate(zone.expiresAt) : "Turned off manually"],
   ].forEach(([labelText, valueText]) => {
     if (!valueText) return;
     appendDetailRow(details, labelText, valueText);
   });
   article.append(eyebrow, title, badges);
+  appendMapReportAction(article, state.session, zone.status, {
+    targetType: "danger_zone", targetId: zone.zoneId, name: zone.zoneName,
+  });
   const media = document.createElement("div");
   media.className = "map-detail-card__media";
   media.textContent = "Loading image...";
@@ -759,7 +1221,12 @@ function showDangerZoneDetails(elements, state, zone) {
     remove.className = "map-button map-button--danger";
     remove.textContent = "Delete zone";
     remove.addEventListener("click", async () => {
-      if (!window.confirm(`Permanently delete ${zone.zoneName || "this danger zone"}?`)) return;
+      if (!await confirmAction({
+        title: "Delete this danger zone?",
+        message: zone.zoneName || "This danger zone will be permanently removed.",
+        detail: "Map users will no longer see this warning area. This action cannot be undone.",
+        confirmLabel: "Delete danger zone",
+      })) return;
       remove.disabled = true;
       remove.textContent = "Deleting...";
       try {
@@ -771,8 +1238,12 @@ function showDangerZoneDetails(elements, state, zone) {
         state.dangerZones = zonesAfterDelete;
         closeDetailPanel(elements, state);
         renderDangerZones(elements, state);
+        showToast({
+          title: "Danger zone deleted",
+          message: "The warning area has been removed from the community map.",
+        });
       } catch (error) {
-        window.alert(error.message || `Unable to delete danger zone (HTTP ${error.status || "error"}).`);
+        await showNotice({ title: "Danger zone not deleted", message: error.message || `Unable to delete danger zone (HTTP ${error.status || "error"}).`, tone: "danger" });
         remove.disabled = false;
         remove.textContent = "Delete zone";
       }
@@ -781,9 +1252,9 @@ function showDangerZoneDetails(elements, state, zone) {
     article.append(actions);
   }
   if (zone.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
-    article.append(createMapComments("danger_zone", zone.zoneId, state.session));
+    article.append(createMapComments("danger_zone", zone.zoneId, state.session, commentAccessOptions(state)));
   }
-  openDetailPanel(elements, article);
+  openDetailPanel(elements, article, state);
   focusDangerZone(state, zone);
 }
 
@@ -831,18 +1302,29 @@ function bindDangerZoneManagement(elements, state) {
     event.preventDefault();
     const form = new FormData(elements.dangerZoneForm);
     const zoneId = String(form.get("zoneId") || "");
+    const selectedImage = form.get("image");
+    if (!zoneId && (!(selectedImage instanceof File) || selectedImage.size <= 0)) {
+      elements.dangerZoneFormStatus.textContent = "A danger zone image is required.";
+      return;
+    }
     const boundary = state.dangerZoneDraftPoints;
     if (!boundary || boundary.length < 3) {
       elements.dangerZoneFormStatus.textContent = "Choose a valid circle position and radius.";
       return;
     }
+    const expiresAt = validateFutureExpiration(
+      elements.dangerZoneForm,
+      elements.dangerZoneFormStatus,
+    );
+    if (expiresAt === false) return;
     const request = {
       zoneName: String(form.get("zoneName") || "").trim(),
       description: String(form.get("description") || "").trim() || null,
       boundary,
       riskLevel: String(form.get("riskLevel") || "unknown"),
       status: String(form.get("status") || "pending"),
-      image: form.get("image"),
+      expiresAt,
+      image: selectedImage,
     };
     elements.dangerZoneFormStatus.textContent = "Saving danger zone...";
     elements.dangerZoneForm.querySelectorAll("button, input, textarea, select")
@@ -864,6 +1346,7 @@ function bindDangerZoneManagement(elements, state) {
 }
 
 function beginDangerZoneCircle(elements, state, zone) {
+  state.directionsPlanner?.close();
   cancelCheckpointPicking(elements, state);
   if (state.isPickingDangerousRoute) cancelDangerousRoutePicking(elements, state);
   state.editingDangerZone = zone;
@@ -905,6 +1388,9 @@ function openDangerZoneForm(elements, state, zone) {
   elements.dangerZoneForm.elements.description.value = zone?.description || "";
   elements.dangerZoneForm.elements.riskLevel.value = zone?.riskLevel || "unknown";
   elements.dangerZoneForm.elements.status.value = zone?.status || "pending";
+  elements.dangerZoneImageInput.required = !zone;
+  elements.dangerZoneForm.elements.expiresAt.min = expirationInputValue(new Date(Date.now() + 60_000));
+  elements.dangerZoneForm.elements.expiresAt.value = expirationInputValue(zone?.expiresAt);
   updateDangerZoneCircleFields(elements, state);
   elements.dangerZoneDialogTitle.textContent = zone ? "Edit danger zone" : "New danger zone";
   elements.dangerZoneFormStatus.textContent = "";
@@ -1157,7 +1643,8 @@ function renderDangerousRoutes(elements, state) {
     },
   });
   state.map.on("click", "dangerous-routes-line", (event) => {
-    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone) return;
+    if (state.isPickingCheckpointLocation || state.isPickingDangerousRoute || state.isPickingDangerZone
+        || state.directionsPlanner?.isPicking) return;
     const point = event.point;
     const hitFeatures = state.map.queryRenderedFeatures(
       [[point.x - 8, point.y - 8], [point.x + 8, point.y + 8]],
@@ -1180,6 +1667,14 @@ function renderDangerousRoutes(elements, state) {
 function showDangerousRoutePicker(elements, state, routes) {
   const article = document.createElement("article");
   article.className = "map-detail-card dangerous-route-picker";
+  const hero = document.createElement("header");
+  hero.className = "dangerous-route-picker__hero";
+  const heroIcon = document.createElement("span");
+  heroIcon.className = "dangerous-route-picker__hero-icon";
+  heroIcon.textContent = "!";
+  heroIcon.setAttribute("aria-hidden", "true");
+  const heroCopy = document.createElement("div");
+  heroCopy.className = "dangerous-route-picker__hero-copy";
   const eyebrow = document.createElement("p");
   eyebrow.className = "map-detail-card__eyebrow";
   eyebrow.textContent = "Dangerous routes";
@@ -1189,6 +1684,11 @@ function showDangerousRoutePicker(elements, state, routes) {
   const description = document.createElement("p");
   description.className = "map-detail-card__description";
   description.textContent = "Select a route to view its details.";
+  const count = document.createElement("span");
+  count.className = "dangerous-route-picker__count";
+  count.textContent = `${routes.length} routes`;
+  heroCopy.append(eyebrow, heading, description);
+  hero.append(heroIcon, heroCopy, count);
   const list = document.createElement("div");
   list.className = "dangerous-route-picker__list";
   routes.forEach((route) => {
@@ -1202,14 +1702,27 @@ function showDangerousRoutePicker(elements, state, routes) {
     name.textContent = route.routeName || "Dangerous route";
     const meta = document.createElement("span");
     meta.className = "dangerous-route-picker__meta";
-    meta.textContent = `${route.riskLevel || "unknown"} risk · ${route.status || "unknown"}`;
+    const riskLevel = String(route.riskLevel || "unknown").toLowerCase();
+    const risk = document.createElement("span");
+    risk.className = `dangerous-route-picker__badge dangerous-route-picker__badge--${["low", "medium", "high"].includes(riskLevel) ? riskLevel : "unknown"}`;
+    risk.textContent = `${riskLevel} risk`;
+    const status = document.createElement("span");
+    status.className = "dangerous-route-picker__badge dangerous-route-picker__badge--status";
+    status.textContent = route.status || "unknown";
+    meta.append(risk, status);
+    const affordance = document.createElement("span");
+    affordance.className = "dangerous-route-picker__affordance";
+    affordance.textContent = "View details";
     const arrow = document.createElement("span");
     arrow.className = "dangerous-route-picker__arrow";
     arrow.setAttribute("aria-hidden", "true");
     const detail = document.createElement("div");
     detail.className = "dangerous-route-picker__detail";
+    const action = document.createElement("span");
+    action.className = "dangerous-route-picker__summary-action";
+    action.append(affordance, arrow);
     label.append(name, meta);
-    summary.append(label, arrow);
+    summary.append(label, action);
     disclosure.append(summary, detail);
     disclosure.addEventListener("toggle", () => {
       if (!disclosure.open) return;
@@ -1221,8 +1734,8 @@ function showDangerousRoutePicker(elements, state, routes) {
     });
     list.append(disclosure);
   });
-  article.append(eyebrow, heading, description, list);
-  openDetailPanel(elements, article);
+  article.append(hero, list);
+  openDetailPanel(elements, article, state);
 }
 
 function showDangerousRouteDetails(elements, state, route) {
@@ -1235,24 +1748,32 @@ function showDangerousRouteDetails(elements, state, route) {
   title.className = "map-detail-card__title";
   title.textContent = route.routeName || "Dangerous route";
   article.append(eyebrow, title);
+  appendMapReportAction(article, state.session, route.status, {
+    targetType: "dangerous_route", targetId: route.routeId, name: route.routeName,
+  });
   appendDangerousRouteDetailContent(article, elements, state, route);
-  openDetailPanel(elements, article);
+  openDetailPanel(elements, article, state);
   focusDangerousRoute(state, route);
 }
 
 function appendDangerousRouteDetailContent(container, elements, state, route) {
   const badges = document.createElement("div");
   badges.className = "map-detail-card__badges";
-  badges.append(createDetailBadge(route.status, `status-${route.status}`), createDetailBadge(`${route.riskLevel} risk`, `risk-${route.riskLevel}`));
+  badges.append(
+    createDetailBadge(route.status, `status-${route.status}`),
+    createDetailBadge(`${route.riskLevel} risk`, `risk-${route.riskLevel}`),
+    createDetailBadge(route.visibility || "public", `visibility-${route.visibility || "public"}`),
+  );
   const description = document.createElement("p");
   description.className = "map-detail-card__description";
   description.textContent = route.description || "No description was provided.";
   const details = document.createElement("dl");
   details.className = "map-detail-card__details";
   [
-    ["Created by", route.createdBy],
+    ["Created by", createMapCreatorPreview(route, "dangerous_route", route.routeId, state.session)],
     ["Created", formatDetailDate(route.createdAt)],
     ["Last updated", formatDetailDate(route.updatedAt || route.createdAt)],
+    ["Active until", route.expiresAt ? formatDetailDate(route.expiresAt) : "Turned off manually"],
   ].forEach(([labelText, valueText]) => {
     if (!valueText) return;
     appendDetailRow(details, labelText, valueText);
@@ -1274,6 +1795,9 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
     container.append(media);
   }
   container.append(description, details);
+  if (state.canManageCheckpoints && route.status?.toLowerCase() === "pending") {
+    appendMapAiAnalysis(container, "dangerous_route", route.routeId, { hideNotApplicable: true });
+  }
   const canChange = state.canManageCheckpoints || (state.canRequestCheckpointChanges
     && route.isOwnedByCurrentUser && route.status === "approved" && route.pendingChangeStatus !== "pending");
   if (canChange) {
@@ -1288,7 +1812,7 @@ function appendDangerousRouteDetailContent(container, elements, state, route) {
     actions.append(edit, remove); container.append(actions);
   }
   if (route.status?.toLowerCase() === "approved" || state.canManageCheckpoints) {
-    container.append(createMapComments("dangerous_route", route.routeId, state.session));
+    container.append(createMapComments("dangerous_route", route.routeId, state.session, commentAccessOptions(state)));
   }
 }
 
@@ -1318,11 +1842,7 @@ function bindDangerousRouteManagement(elements, state) {
     const [start, end] = state.dangerousRouteDraftPoints;
     elements.dangerousRoutePickMessage.textContent = "Calculating a route that follows roads...";
     try {
-      state.dangerousRouteDraftPath = await loadMapboxRoadPath(
-        state.mapboxAccessToken,
-        start,
-        end,
-      );
+      state.dangerousRouteDraftPath = await loadRoadPath(start, end);
       renderDangerousRouteDraft(state);
     } catch (error) {
       elements.dangerousRoutePickMessage.textContent = error.message || "No drivable route was found between these points.";
@@ -1345,6 +1865,11 @@ function bindDangerousRouteManagement(elements, state) {
       return;
     }
     const selectedImage = data.get("image");
+    if (!routeId && state.canManageCheckpoints
+        && (!(selectedImage instanceof File) || selectedImage.size <= 0)) {
+      elements.dangerousRouteFormStatus.textContent = "A dangerous route photo is required.";
+      return;
+    }
     if (selectedImage instanceof File && selectedImage.size > 0) {
       const validationMessage = validateCheckpointImage(selectedImage);
       if (validationMessage) {
@@ -1352,6 +1877,14 @@ function bindDangerousRouteManagement(elements, state) {
         return;
       }
     }
+    const visibility = state.canManageCheckpoints
+      ? String(data.get("visibility") || "public")
+      : String(state.dangerousRoutes.find((route) => route.routeId === routeId)?.visibility || "public");
+    const expiresAt = validateFutureExpiration(
+      elements.dangerousRouteForm,
+      elements.dangerousRouteFormStatus,
+    );
+    if (expiresAt === false) return;
     const request = {
       routeName: String(data.get("routeName") || "").trim(),
       description: String(data.get("description") || "").trim() || null,
@@ -1359,6 +1892,8 @@ function bindDangerousRouteManagement(elements, state) {
       endLatitude: Number(data.get("endLatitude")), endLongitude: Number(data.get("endLongitude")),
       riskLevel: String(data.get("riskLevel") || "unknown"),
       status: state.canManageCheckpoints ? String(data.get("status") || "pending") : "pending",
+      visibility: state.canManageCheckpoints ? visibility : undefined,
+      expiresAt,
       pathCoordinates: routeId
         ? state.dangerousRoutes.find((route) => route.routeId === routeId)?.pathCoordinates
         : state.dangerousRouteDraftPath,
@@ -1377,22 +1912,35 @@ function bindDangerousRouteManagement(elements, state) {
     elements.dangerousRouteFormStatus.textContent = "";
     try {
       await mapService.saveDangerousRoute(routeId, payload, state.canManageCheckpoints);
+      if (!state.canManageCheckpoints) await loadCredibilityAccess(state);
       closeDangerousRouteForm(elements, state);
       const publicRoutes = await mapService.loadDangerousRoutes();
       state.dangerousRoutes = state.canManageCheckpoints ? await mapService.loadManagedDangerousRoutes()
         : mergeDangerousRoutes(publicRoutes, await mapService.loadOwnedDangerousRoutes());
       renderDangerousRoutes(elements, state);
-      window.alert(routeId && !state.canManageCheckpoints
-        ? "Your dangerous route update was sent for moderator approval."
-        : !state.canManageCheckpoints ? "Your dangerous route was sent for moderator approval." : "Dangerous route saved.");
+      const access = state.credibilityAccess.get(routeId ? "DANGEROUS_ROUTE_UPDATE" : "DANGEROUS_ROUTE_CREATE");
+      const directPrivateChange = !state.canManageCheckpoints && visibility === "private" && access?.requiresReview !== true;
+      await showNotice({
+        title: state.canManageCheckpoints || directPrivateChange ? "Dangerous route saved" : "Route submitted",
+        message: state.canManageCheckpoints
+          ? "Dangerous route saved."
+          : directPrivateChange
+            ? `Your private dangerous route was ${routeId ? "updated" : "created"}.`
+            : `Your dangerous route ${routeId ? "update" : "submission"} was sent for moderator approval.`,
+        tone: "success",
+      });
     } catch (error) {
-      elements.dangerousRouteFormStatus.textContent = error.message || `Unable to save dangerous route (HTTP ${error.status || "error"}).`;
+      elements.dangerousRouteFormStatus.textContent = credibilityAccessErrorMessage(error)
+        || error.message
+        || `Unable to save dangerous route (HTTP ${error.status || "error"}).`;
     } finally { setDangerousRouteFormDisabled(elements, false); }
   });
 }
 
 function beginDangerousRoutePicking(elements, state) {
+  if (!ensureFeatureAccess(state, "DANGEROUS_ROUTE_CREATE", "create dangerous routes")) return;
   if (!state.canManageCheckpoints) return;
+  state.directionsPlanner?.close();
   closeDangerousRouteForm(elements, state);
   cancelCheckpointPicking(elements, state);
   if (state.isPickingDangerZone) cancelDangerZonePicking(elements, state);
@@ -1416,17 +1964,9 @@ function cancelDangerousRoutePicking(elements, state) {
   state.map.getCanvas().classList.remove("is-picking-checkpoint");
 }
 
-async function loadMapboxRoadPath(accessToken, start, end) {
-  const coordinates = `${start.longitude},${start.latitude};${end.longitude},${end.latitude}`;
-  const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}`);
-  url.searchParams.set("access_token", accessToken);
-  url.searchParams.set("alternatives", "false");
-  url.searchParams.set("geometries", "geojson");
-  url.searchParams.set("overview", "full");
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Mapbox could not calculate a road route.");
-  const body = await response.json();
-  const coordinatesJson = body.routes?.[0]?.geometry?.coordinates;
+async function loadRoadPath(start, end) {
+  const route = await mapService.getDirections(start, end);
+  const coordinatesJson = route?.geometry?.coordinates;
   if (!Array.isArray(coordinatesJson) || coordinatesJson.length < 2) {
     throw new Error("No drivable route was found between these points.");
   }
@@ -1462,6 +2002,10 @@ function clearDangerousRouteDraft(state) {
 }
 
 function openDangerousRouteForm(elements, state, route = null, points = null) {
+  if (!state.canManageCheckpoints
+      && !ensureFeatureAccess(state, route ? "DANGEROUS_ROUTE_UPDATE" : "DANGEROUS_ROUTE_CREATE", route ? "update dangerous routes" : "create dangerous routes")) {
+    return;
+  }
   const form = elements.dangerousRouteForm;
   form.reset();
   form.elements.routeId.value = route?.routeId || "";
@@ -1473,10 +2017,18 @@ function openDangerousRouteForm(elements, state, route = null, points = null) {
   form.elements.endLongitude.value = route?.endLongitude ?? points?.end.longitude ?? "";
   form.elements.riskLevel.value = route?.riskLevel || "unknown";
   form.elements.status.value = route?.status || "pending";
+  form.elements.visibility.value = route?.visibility || "public";
+  form.elements.image.required = state.canManageCheckpoints && !route;
+  form.elements.expiresAt.min = expirationInputValue(new Date(Date.now() + 60_000));
+  form.elements.expiresAt.value = expirationInputValue(route?.expiresAt);
+  renderFeatureAccessNotice(
+    elements.dangerousRouteAccess,
+    state.credibilityAccess.get(route ? "DANGEROUS_ROUTE_UPDATE" : "DANGEROUS_ROUTE_CREATE"),
+  );
   if (elements.dangerousRouteImageNote) {
     elements.dangerousRouteImageNote.textContent = route?.imageUrl
       ? "A photo is already stored. Select a new file only to replace it."
-      : "Select a JPG, PNG, or WebP image up to 10 MB.";
+      : "A photo is required. Select a JPG, PNG, or WebP image up to 10 MB.";
   }
   elements.dangerousRouteDialogTitle.textContent = route
     ? state.canManageCheckpoints ? "Edit dangerous route" : "Request dangerous route edit"
@@ -1491,27 +2043,61 @@ function closeDangerousRouteForm(elements, state) {
   elements.dangerousRouteDialog.hidden = true;
   elements.dangerousRouteForm.reset();
   elements.dangerousRouteFormStatus.textContent = "";
+  if (elements.dangerousRouteAccess) elements.dangerousRouteAccess.hidden = true;
   cancelDangerousRoutePicking(elements, state);
 }
 
 async function deleteDangerousRoute(elements, state, route) {
-  const prompt = state.canManageCheckpoints ? `Delete dangerous route "${route.routeName}"?` : `Send a request to delete dangerous route "${route.routeName}"?`;
-  if (!window.confirm(prompt)) return;
+  if (!state.canManageCheckpoints
+      && !ensureFeatureAccess(state, "DANGEROUS_ROUTE_DELETE", "delete dangerous routes")) {
+    return;
+  }
+  const access = state.credibilityAccess.get("DANGEROUS_ROUTE_DELETE");
+  const directPrivateDelete = route.visibility === "private" && access?.requiresReview !== true;
+  if (!await confirmAction({
+    title: state.canManageCheckpoints || directPrivateDelete ? "Delete this dangerous route?" : "Request route deletion?",
+    message: route.routeName,
+    detail: state.canManageCheckpoints || directPrivateDelete ? "The route warning will be removed from the map. This action cannot be undone." : "A moderator will review this deletion request before the route is removed.",
+    confirmLabel: state.canManageCheckpoints || directPrivateDelete ? "Delete route" : "Send request",
+    tone: state.canManageCheckpoints || directPrivateDelete ? "danger" : "warning",
+  })) return;
   try {
     await mapService.deleteDangerousRoute(route.routeId);
-    if (state.canManageCheckpoints) state.dangerousRoutes = state.dangerousRoutes.filter((item) => item.routeId !== route.routeId);
+    if (!state.canManageCheckpoints) await loadCredibilityAccess(state);
+    if (state.canManageCheckpoints) {
+      state.dangerousRoutes = state.dangerousRoutes.filter((item) => item.routeId !== route.routeId);
+      showToast({
+        title: "Dangerous route deleted",
+        message: "The route warning has been removed from the map.",
+      });
+    }
     else {
       const publicRoutes = await mapService.loadDangerousRoutes();
       state.dangerousRoutes = mergeDangerousRoutes(publicRoutes, await mapService.loadOwnedDangerousRoutes());
-      window.alert("Your dangerous route deletion was sent for moderator approval.");
+      await showNotice({
+        title: directPrivateDelete ? "Dangerous route deleted" : "Request submitted",
+        message: directPrivateDelete
+          ? "Your private dangerous route was deleted."
+          : "Your dangerous route deletion was sent for moderator approval.",
+        tone: "success",
+      });
     }
     closeDetailPanel(elements, state); renderDangerousRoutes(elements, state);
-  } catch (error) { window.alert(error.message || "Unable to delete dangerous route."); }
+  } catch (error) {
+    await showNotice({
+      title: "Route not deleted",
+      message: credibilityAccessErrorMessage(error) || error.message || "Unable to delete dangerous route.",
+      tone: "danger",
+    });
+  }
 }
 
 function mergeDangerousRoutes(publicRoutes, ownedRoutes) {
-  const routes = new Map(publicRoutes.map((item) => [item.routeId, item]));
-  ownedRoutes.forEach((item) => routes.set(item.routeId, item));
+  const now = Date.now();
+  const isActive = (item) => item.status !== "archived"
+    && (!item.expiresAt || Date.parse(item.expiresAt) > now);
+  const routes = new Map(publicRoutes.filter(isActive).map((item) => [item.routeId, item]));
+  ownedRoutes.filter(isActive).forEach((item) => routes.set(item.routeId, item));
   return [...routes.values()];
 }
 
@@ -1556,6 +2142,7 @@ function renderCheckpointManagement(elements, state) {
 
 function beginCheckpointPicking(elements, state) {
   if (!state.canManageCheckpoints) return;
+  state.directionsPlanner?.close();
   closeCheckpointForm(elements, state);
   cancelDangerousRoutePicking(elements, state);
   if (state.isPickingDangerZone) cancelDangerZonePicking(elements, state);
@@ -1601,6 +2188,10 @@ function finishCheckpointPicking(elements, state, latitude, longitude) {
 }
 
 function openCheckpointForm(elements, state, checkpoint = null, coordinates = null) {
+  if (!state.canManageCheckpoints
+      && !ensureFeatureAccess(state, checkpoint ? "CHECKPOINT_UPDATE" : "CHECKPOINT_CREATE", checkpoint ? "update checkpoints" : "create checkpoints")) {
+    return;
+  }
   const form = elements.checkpointForm;
   const sequence = ++state.checkpointFormSequence;
   form.reset();
@@ -1613,6 +2204,14 @@ function openCheckpointForm(elements, state, checkpoint = null, coordinates = nu
   form.elements.longitude.value = checkpoint?.longitude ?? coordinates?.longitude ?? "";
   form.elements.riskLevel.value = checkpoint?.riskLevel || "unknown";
   form.elements.status.value = checkpoint?.status || "pending";
+  form.elements.visibility.value = checkpoint?.visibility || "public";
+  elements.checkpointImageInput.required = state.canManageCheckpoints && !checkpoint;
+  form.elements.expiresAt.min = expirationInputValue(new Date(Date.now() + 60_000));
+  form.elements.expiresAt.value = expirationInputValue(checkpoint?.expiresAt);
+  renderFeatureAccessNotice(
+    elements.checkpointAccess,
+    state.credibilityAccess.get(checkpoint ? "CHECKPOINT_UPDATE" : "CHECKPOINT_CREATE"),
+  );
   const isUserRequest = checkpoint && !state.canManageCheckpoints;
   elements.checkpointDialogTitle.textContent = isUserRequest
     ? "Request checkpoint edit"
@@ -1651,6 +2250,7 @@ function closeCheckpointForm(elements, state) {
   elements.checkpointDialog.hidden = true;
   elements.checkpointForm.reset();
   elements.checkpointFormStatus.textContent = "";
+  if (elements.checkpointAccess) elements.checkpointAccess.hidden = true;
   clearCheckpointImagePreview(elements, state);
   cancelCheckpointPicking(elements, state);
 }
@@ -1686,12 +2286,22 @@ function clearCheckpointImagePreview(elements, state) {
 }
 
 async function deleteCheckpoint(elements, state, checkpoint) {
-  const prompt = state.canManageCheckpoints
-    ? `Delete checkpoint "${checkpoint.checkpointName}"?`
-    : `Send a request to delete checkpoint "${checkpoint.checkpointName}"?`;
-  if (!window.confirm(prompt)) return;
+  if (!state.canManageCheckpoints
+      && !ensureFeatureAccess(state, "CHECKPOINT_DELETE", "delete checkpoints")) {
+    return;
+  }
+  const access = state.credibilityAccess.get("CHECKPOINT_DELETE");
+  const directPrivateDelete = checkpoint.visibility === "private" && access?.requiresReview !== true;
+  if (!await confirmAction({
+    title: state.canManageCheckpoints || directPrivateDelete ? "Delete this checkpoint?" : "Request checkpoint deletion?",
+    message: checkpoint.checkpointName,
+    detail: state.canManageCheckpoints || directPrivateDelete ? "The checkpoint will be removed from the map. This action cannot be undone." : "A moderator will review this deletion request before the checkpoint is removed.",
+    confirmLabel: state.canManageCheckpoints || directPrivateDelete ? "Delete checkpoint" : "Send request",
+    tone: state.canManageCheckpoints || directPrivateDelete ? "danger" : "warning",
+  })) return;
   try {
     await mapService.deleteCheckpoint(checkpoint.checkpointId);
+    if (!state.canManageCheckpoints) await loadCredibilityAccess(state);
     if (state.canManageCheckpoints) {
       state.checkpoints = state.checkpoints.filter(
         (item) => item.checkpointId !== checkpoint.checkpointId,
@@ -1704,21 +2314,103 @@ async function deleteCheckpoint(elements, state, checkpoint) {
     renderCheckpointMarkers(elements, state, state.checkpoints);
     if (state.canManageCheckpoints) {
       if (elements.checkpointStatus) elements.checkpointStatus.textContent = "Checkpoint deleted.";
+      showToast({
+        title: "Checkpoint deleted",
+        message: "The checkpoint has been removed from the community map.",
+      });
     } else {
-      window.alert("Your checkpoint deletion was sent for moderator approval.");
+      await showNotice({
+        title: directPrivateDelete ? "Checkpoint deleted" : "Request submitted",
+        message: directPrivateDelete
+          ? "Your private checkpoint was deleted."
+          : "Your checkpoint deletion was sent for moderator approval.",
+        tone: "success",
+      });
     }
   } catch (error) {
     if (!state.canManageCheckpoints) {
-      window.alert(error.message || `Unable to request checkpoint deletion (HTTP ${error.status || "error"}).`);
+      await showNotice({
+        title: "Request not sent",
+        message: credibilityAccessErrorMessage(error)
+          || error.message
+          || `Unable to request checkpoint deletion (HTTP ${error.status || "error"}).`,
+        tone: "danger",
+      });
     } else if (elements.checkpointStatus) {
       elements.checkpointStatus.textContent = `Unable to delete checkpoint (HTTP ${error.status || "error"}).`;
     }
   }
 }
 
+async function loadCredibilityAccess(state) {
+  try {
+    const status = await credibilityService.getAccess();
+    state.credibilityScore = Number(status?.score);
+    state.credibilityAccess = new Map(
+      (status?.features || []).map((item) => [item.featureCode, item]),
+    );
+    state.credibilityAccessLoaded = true;
+    state.credibilityAccessError = null;
+  } catch (error) {
+    state.credibilityAccessLoaded = false;
+    state.credibilityAccessError = error;
+  }
+}
+
+export function ensureFeatureAccess(state, featureCode, action) {
+  // Map moderators are authorized by the map-management endpoints and do not
+  // have a customer credibility profile to load.
+  if (state.canManageCheckpoints) return true;
+
+  const decision = state.credibilityAccess?.get(featureCode);
+  if (!state.credibilityAccessLoaded || !decision) {
+    window.alert(`Unable to verify whether you can ${action}. Check your connection and try again.`);
+    return false;
+  }
+  if (decision.isAllowed !== false) return true;
+  const required = Number(decision.requiredScore);
+  const current = Number(state.credibilityScore);
+  const requiredText = Number.isFinite(required) && required > 0
+    ? ` This action requires at least ${required} credibility points.`
+    : "";
+  const currentText = Number.isFinite(current) ? ` Current score: ${current}.` : "";
+  window.alert(`You cannot ${action} at your current credibility level.${requiredText}${currentText}`);
+  return false;
+}
+
+function renderFeatureAccessNotice(element, decision) {
+  if (!element) return;
+  const parts = [];
+  if (decision?.requiresReview) parts.push("Moderator review is required before this change takes effect.");
+  if (Number.isFinite(Number(decision?.maxUsage))) {
+    const remaining = Number(decision.remainingUsage);
+    const maximum = Number(decision.maxUsage);
+    parts.push(`${Number.isFinite(remaining) ? remaining : 0} of ${maximum} submissions remain in this quota window.`);
+  }
+  if (decision?.resetAt) parts.push(`Quota resets ${new Date(decision.resetAt).toLocaleString()}.`);
+  element.textContent = parts.join(" ");
+  element.hidden = parts.length === 0;
+}
+
+function commentAccessOptions(state) {
+  return {
+    accessDecision: state.credibilityAccessLoaded
+      ? state.credibilityAccess?.get("COMMENT_CREATE") ?? null
+      : { isAllowed: false, message: "Unable to verify comment access. Check your connection and try again." },
+    currentScore: state.credibilityScore,
+    onUsageRecorded: async () => {
+      await loadCredibilityAccess(state);
+      return state.credibilityAccess.get("COMMENT_CREATE") ?? null;
+    },
+  };
+}
+
 function mergeCheckpoints(publicCheckpoints, ownedCheckpoints) {
-  const checkpoints = new Map(publicCheckpoints.map((item) => [item.checkpointId, item]));
-  ownedCheckpoints.forEach((item) => checkpoints.set(item.checkpointId, item));
+  const now = Date.now();
+  const isActive = (item) => item.status !== "archived"
+    && (!item.expiresAt || Date.parse(item.expiresAt) > now);
+  const checkpoints = new Map(publicCheckpoints.filter(isActive).map((item) => [item.checkpointId, item]));
+  ownedCheckpoints.filter(isActive).forEach((item) => checkpoints.set(item.checkpointId, item));
   return [...checkpoints.values()];
 }
 
@@ -1775,7 +2467,7 @@ function loadMapboxStyles(url) {
   document.head.append(stylesheet);
 }
 
-function createMap(canvas, configuration) {
+function createMap(canvas, configuration, onGeolocate) {
   window.mapboxgl.accessToken = configuration.apiKey;
   const map = new window.mapboxgl.Map({
     container: canvas,
@@ -1786,16 +2478,22 @@ function createMap(canvas, configuration) {
     worldview: MAP_WORLDVIEW,
   });
   map.addControl(new window.mapboxgl.NavigationControl(), "top-right");
-  map.addControl(
-    new window.mapboxgl.GeolocateControl({
-      positionOptions: { enableHighAccuracy: true },
-      trackUserLocation: true,
-      showUserHeading: true,
-      showAccuracyCircle: true,
-    }),
-    "top-right",
-  );
-  return map;
+  const geolocate = new window.mapboxgl.GeolocateControl({
+    // A cached/network position is usually available immediately and is accurate enough
+    // to center the map. Requiring GPS here can leave desktop browsers waiting indefinitely.
+    positionOptions: {
+      enableHighAccuracy: false,
+      timeout: LOCATION_REQUEST_TIMEOUT_MS,
+      maximumAge: LOCATION_CACHE_MAX_AGE_MS,
+    },
+    trackUserLocation: true,
+    showUserHeading: true,
+    showAccuracyCircle: true,
+  });
+  geolocate.on("geolocate", onGeolocate);
+  geolocate.on("error", () => onGeolocate(null));
+  map.addControl(geolocate, "top-right");
+  return { map, geolocate };
 }
 
 function ensureMapboxSupport() {
@@ -2032,16 +2730,28 @@ async function selectPlace(elements, state, place) {
 function showPlaceOnMap(elements, state, detail, suggestion) {
   state.selectedMarker?.remove();
   const coordinate = [Number(detail.longitude), Number(detail.latitude)];
-  const markerElement = document.createElement("div");
-  markerElement.className = "place-marker";
-  markerElement.setAttribute("aria-hidden", "true");
-  const marker = new window.mapboxgl.Marker({ element: markerElement, anchor: "bottom" })
+  const marker = new window.mapboxgl.Marker({ color: "#dc2626" })
     .setLngLat(coordinate)
     .addTo(state.map);
   state.selectedMarker = marker;
   state.activeCheckpointElement?.classList.remove("is-active");
   state.activeCheckpointElement = null;
-  openDetailPanel(elements, createLocationDetail(detail, suggestion));
+  const content = createLocationDetail(detail, suggestion);
+  const directionsButton = document.createElement("button");
+  directionsButton.type = "button";
+  directionsButton.className = "map-button";
+  directionsButton.textContent = "Directions to this point";
+  directionsButton.addEventListener("click", () => {
+    closeDetailPanel(elements, state);
+    state.selectedMarker?.remove();
+    state.selectedMarker = null;
+    state.directionsPlanner.setDestination(
+      { latitude: Number(detail.latitude), longitude: Number(detail.longitude) },
+      detail.name || suggestion.name || "Selected location",
+    );
+  });
+  content.append(directionsButton);
+  openDetailPanel(elements, content, state);
   state.map.flyTo({
     center: coordinate,
     zoom: LOCATION_ZOOM,
@@ -2090,7 +2800,8 @@ function createLocationDetail(detail, suggestion) {
   return article;
 }
 
-function openDetailPanel(elements, content) {
+function openDetailPanel(elements, content, state) {
+  state?.directionsPlanner?.close();
   elements.detailContent.replaceChildren(content);
   elements.detailPanel.inert = false;
   elements.detailPanel.classList.add("is-open");
@@ -2114,6 +2825,7 @@ function detailPanelPadding() {
 }
 
 function clearSelection(elements, state) {
+  state.directionsPlanner?.close();
   elements.searchInput.value = "";
   elements.searchStatus.textContent = "";
   elements.searchResults.replaceChildren();

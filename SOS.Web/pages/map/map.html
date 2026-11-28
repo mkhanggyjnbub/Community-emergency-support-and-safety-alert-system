@@ -8,8 +8,9 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/map.css?v=20261101.2">
+  <link rel="stylesheet" href="../../css/pages/map.css?v=20261125.1">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body class="map-fullscreen-page">
   <div class="app-shell">
@@ -104,11 +105,22 @@
                   >&times;</button>
                 </header>
                 <p class="checkpoint-dialog__location" data-checkpoint-dialog-location></p>
+                <p class="checkpoint-dialog__access" data-checkpoint-access hidden></p>
                 <p class="checkpoint-dialog__status" data-checkpoint-form-status role="alert"></p>
                 <form class="checkpoint-form" data-checkpoint-form>
                   <input type="hidden" name="checkpointId">
                   <label>Name <input name="checkpointName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label data-checkpoint-manager-field>Visibility
+                    <select name="visibility">
+                      <option value="public">Public - visible to everyone</option>
+                      <option value="private">Private - only visible to the owner</option>
+                    </select>
+                  </label>
+                  <label>Automatically hide at
+                    <input name="expiresAt" type="datetime-local">
+                    <small>Optional. Leave blank to keep the checkpoint active until it is turned off manually.</small>
+                  </label>
                   <label class="checkpoint-image-field" data-checkpoint-manager-field>
                     <span>Checkpoint photo</span>
                     <input
@@ -116,8 +128,9 @@
                       type="file"
                       accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
                       data-checkpoint-image
+                      required
                     >
-                    <small>Optional. JPG, PNG, WebP, HEIC or HEIF, maximum 10 MB.</small>
+                    <small>Required when creating. JPG, PNG, WebP, HEIC or HEIF, maximum 10 MB.</small>
                   </label>
                   <div class="checkpoint-image-preview" data-checkpoint-image-preview data-checkpoint-manager-field hidden>
                     <img data-checkpoint-image-preview-img alt="Checkpoint photo preview">
@@ -160,15 +173,26 @@
                   <button class="checkpoint-dialog__close" type="button" data-dangerous-route-dialog-close aria-label="Close dangerous route form">&times;</button>
                 </header>
                 <p class="checkpoint-dialog__location" data-dangerous-route-dialog-location></p>
+                <p class="checkpoint-dialog__access" data-dangerous-route-access hidden></p>
                 <p class="checkpoint-dialog__status" data-dangerous-route-form-status role="alert"></p>
                 <form class="checkpoint-form" data-dangerous-route-form>
                   <input type="hidden" name="routeId">
                   <label>Name <input name="routeName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label data-dangerous-route-manager-field>Visibility
+                    <select name="visibility">
+                      <option value="public">Public - visible to everyone</option>
+                      <option value="private">Private - only visible to the owner</option>
+                    </select>
+                  </label>
+                  <label>Automatically hide at
+                    <input name="expiresAt" type="datetime-local">
+                    <small>Optional. Leave blank to keep the route active until it is turned off manually.</small>
+                  </label>
                   <label class="checkpoint-form__file" data-dangerous-route-manager-field>
-                    Photo from computer (optional)
-                    <input name="image" type="file" accept="image/jpeg,image/png,image/webp">
-                    <span data-dangerous-route-image-note>Select a JPG, PNG, or WebP image up to 10 MB.</span>
+                    Photo from computer
+                    <input name="image" type="file" accept="image/jpeg,image/png,image/webp" required>
+                    <span data-dangerous-route-image-note>A photo is required when creating. Select a JPG, PNG, or WebP image up to 10 MB.</span>
                   </label>
                   <div class="checkpoint-form__row">
                     <input name="startLatitude" type="hidden" required>
@@ -204,10 +228,14 @@
                   <input type="hidden" name="zoneId">
                   <label>Name <input name="zoneName" maxlength="150" required></label>
                   <label>Description <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                  <label>Automatically hide at
+                    <input name="expiresAt" type="datetime-local">
+                    <small>Optional. Leave blank to keep the danger zone active until it is turned off manually.</small>
+                  </label>
                   <label class="checkpoint-image-field">
                     <span>Danger zone image</span>
-                    <input name="image" type="file" accept="image/jpeg,image/png,image/webp" data-danger-zone-image>
-                    <small>Optional. JPG, PNG or WebP, maximum 10 MB. A new image replaces the current image.</small>
+                    <input name="image" type="file" accept="image/jpeg,image/png,image/webp" data-danger-zone-image required>
+                    <small>Required when creating. JPG, PNG or WebP, maximum 10 MB. A new image replaces the current image.</small>
                   </label>
                   <div class="checkpoint-image-preview" data-danger-zone-image-preview hidden>
                     <img data-danger-zone-image-preview-img alt="Danger zone image preview">
@@ -241,10 +269,49 @@
           </div>
         </div>
 
+        <div class="map-danger-alert" data-map-danger-alert role="alertdialog" aria-modal="true" aria-labelledby="map-danger-alert-heading" hidden>
+          <section class="map-danger-alert__card">
+            <span class="map-danger-alert__icon" aria-hidden="true">!</span>
+            <p class="map-danger-alert__eyebrow">Immediate safety warning</p>
+            <h2 id="map-danger-alert-heading">Danger nearby</h2>
+            <strong data-map-danger-alert-target></strong>
+            <div class="map-danger-alert__facts">
+              <span data-map-danger-alert-risk></span>
+              <span data-map-danger-alert-distance></span>
+            </div>
+            <p data-map-danger-alert-description hidden></p>
+            <p>Slow down, stay alert, and choose another route if possible.</p>
+            <button type="button" data-map-danger-alert-acknowledge>I understand</button>
+          </section>
+        </div>
+
+        <div class="safety-verification-dialog" data-safety-verification-dialog role="dialog" aria-modal="true" aria-labelledby="safety-verification-heading" hidden>
+          <section class="safety-verification-card">
+            <div class="safety-verification-card__hero">
+              <button class="safety-verification-card__close" type="button" data-safety-verification-close aria-label="Close">&times;</button>
+              <span class="safety-verification-card__icon" aria-hidden="true">!</span>
+              <p class="safety-verification-card__eyebrow">Community safety check</p>
+              <h2 id="safety-verification-heading">Is this warning still dangerous?</h2>
+              <strong data-safety-verification-title></strong>
+              <span class="safety-verification-card__meta" data-safety-verification-meta></span>
+            </div>
+            <div class="safety-verification-card__body">
+              <p>This warning has passed half of its active lifetime. Your on-site update helps the community extend it or mark the area safe early.</p>
+              <div class="safety-verification-card__answers">
+                <button class="safety-answer safety-answer--danger" type="button" data-safety-verification-answer="dangerous"><span>⚠</span><span><strong>Still dangerous</strong><small>Keep this warning visible</small></span></button>
+                <button class="safety-answer safety-answer--safe" type="button" data-safety-verification-answer="safe"><span>✓</span><span><strong>The area is safe now</strong><small>Suggest hiding the warning early</small></span></button>
+                <button class="safety-answer safety-answer--unknown" type="button" data-safety-verification-answer="unknown"><span>?</span><span><strong>I am not sure</strong><small>Record feedback without changing it</small></span></button>
+              </div>
+              <p class="safety-verification-card__status" data-safety-verification-status role="status" aria-live="polite"></p>
+              <button class="safety-verification-card__later" type="button" data-safety-verification-close>Maybe later</button>
+            </div>
+          </section>
+        </div>
+
       </section>
     </main>
   </div>
 
-  <script type="module" src="../../js/app.js?v=20261101.3"></script>
+  <script type="module" src="../../js/app.js?v=20261127.3"></script>
 </body>
 </html>

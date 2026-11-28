@@ -13,6 +13,7 @@ function normalizePayload(input) {
     behaviorName: input.behaviorName.trim(),
     description: input.description.trim(),
     severity: input.severity.trim().toLowerCase(),
+    targetActorType: input.targetActorType.trim().toUpperCase(),
     isActive: Boolean(input.isActive),
   };
 }
@@ -61,7 +62,10 @@ export const violationBehaviorService = {
     );
   },
 
-  delete(behaviorId) {
-    return violationBehaviorApi.delete(behaviorId);
+  async delete(behaviorId) {
+    return requireData(
+      await violationBehaviorApi.delete(behaviorId),
+      "deleting the violation behavior",
+    );
   },
 };

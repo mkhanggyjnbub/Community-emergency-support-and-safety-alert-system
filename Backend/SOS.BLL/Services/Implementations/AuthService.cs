@@ -1,3 +1,4 @@
+using SOS.BLL.Policies.Credibility;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Caching.Memory;
@@ -24,7 +25,8 @@ public sealed class AuthService(
     IRequestValidator<ChangePasswordRequest> changeValidator,
     IRequestValidator<ResetPasswordRequest> resetValidator,
     ILoginDeviceRepository devices, IAuthUnitOfWork unitOfWork, IVerificationTokenHasher hashes,
-    ILogger<AuthService>? logger = null, IGoogleIdentityVerifier? googleIdentity = null) : IAuthService
+    ILogger<AuthService>? logger = null, IGoogleIdentityVerifier? googleIdentity = null,
+    INotificationRepository? notifications = null, INotificationRealtimePublisher? notificationRealtime = null) : IAuthService
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private static string OwnerKey(Guid id) => $"auth:owner:{id:N}";
@@ -44,18 +46,22 @@ public sealed class AuthService(
         LimitAttempts($"GOOGLE_{identity.Subject}", 10, TimeSpan.FromMinutes(1));
         if (type == AuthConstants.StaffLoginType)
             return await GoogleStaffLoginAsync(request, identity, email, cancellationToken);
+        if (await staffs.ExistsAsync(s => s.GoogleSub == identity.Subject || s.Email.ToLower() == email, cancellationToken))
+            throw new LoginAccessDeniedException();
         var discovered = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, cancellationToken)
             ?? await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, cancellationToken);
         var lockKey = discovered is null ? RegistrationKey(email) : OwnerKey(discovered.AppUserId);
         return await unitOfWork.ExecuteAsync($"auth:email-write|{lockKey}", async ct =>
         {
+            if (await staffs.ExistsAsync(s => s.GoogleSub == identity.Subject || s.Email.ToLower() == email, ct))
+                throw new LoginAccessDeniedException();
             var user = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, ct);
             if (user is null)
             {
                 user = await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, ct);
                 if (user is not null)
                 {
-                    EnsureEnabled(user.Status);
+                    EnsureEnabled(user);
                     if (!string.IsNullOrEmpty(user.GoogleSub))
                         throw new ConflictException("This account is already linked to another Google identity.");
                     // Google cannot guarantee current ownership of third-party email addresses.
@@ -69,14 +75,14 @@ public sealed class AuthService(
                 else
                 {
                     if (await staffs.ExistsAsync(s => s.Email.ToLower() == email, ct))
-                        throw new ConflictException("This email belongs to a staff account. Please use Staff Login.");
+                        throw new LoginAccessDeniedException();
                     var name = string.IsNullOrWhiteSpace(identity.Name) ? email : identity.Name.Trim();
                     user = AuthMappings.ToNewCustomer(name[..Math.Min(name.Length, RegisterRequestValidator.FullNameMaxLength)], email, null, null, Now);
                     user.GoogleSub = identity.Subject;
                     await users.AddAsync(user, ct);
                 }
             }
-            EnsureEnabled(user.Status);
+            EnsureEnabled(user);
             var device = new LoginDevice
             {
                 LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId,
@@ -92,8 +98,13 @@ public sealed class AuthService(
     private async Task<LoginResponse> GoogleStaffLoginAsync(GoogleLoginRequest request, GoogleIdentity identity, string email, CancellationToken cancellationToken)
     {
         var discovered = await staffs.FirstOrDefaultAsync(s => s.GoogleSub == identity.Subject, cancellationToken)
-            ?? await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, cancellationToken)
-            ?? throw new AuthenticationFailedException();
+            ?? await staffs.FirstOrDefaultAsync(s => s.Email.ToLower() == email, cancellationToken);
+        if (discovered is null)
+        {
+            if (await users.ExistsAsync(u => u.GoogleSub == identity.Subject || u.Email.ToLower() == email, cancellationToken))
+                throw new LoginAccessDeniedException();
+            throw new AuthenticationFailedException();
+        }
         return await unitOfWork.ExecuteAsync(OwnerKey(discovered.StaffId), async ct =>
         {
             var staff = await staffs.FirstOrDefaultAsync(s => s.GoogleSub == identity.Subject, ct)
@@ -134,7 +145,7 @@ public sealed class AuthService(
         {
             var current = await FindOwnerAsync(email, type, ct) ?? throw new AuthenticationFailedException();
             if (!passwords.Verify(request.Password, current.PasswordHash)) throw new AuthenticationFailedException();
-            EnsureEnabled(current.Status);
+            EnsureEnabled(current);
             var now = Now;
             var device = new LoginDevice
             {
@@ -157,11 +168,14 @@ public sealed class AuthService(
         var type = NormalizeLoginType(loginType);
         var attemptKey = $"CHANGE_{type}_{userId}";
         CheckPasswordLock(attemptKey);
+        Notification? passwordNotice = null;
+        string? changedEmail = null;
+        string? noticeContent = null;
         await unitOfWork.ExecuteAsync(OwnerKey(userId), async ct =>
         {
             CheckPasswordLock(attemptKey);
             var owner = await FindOwnerByIdAsync(userId, type, ct) ?? throw new KeyNotFoundException("Account not found.");
-            EnsureEnabled(owner.Status);
+            EnsureEnabled(owner);
             var hasPassword = !string.IsNullOrEmpty(owner.PasswordHash);
             if (!hasPassword && string.IsNullOrEmpty(owner.GoogleSub))
                 throw new RequestValidationException("This account cannot set a password through this flow.");
@@ -171,9 +185,44 @@ public sealed class AuthService(
                 throw new RequestValidationException("The current password is invalid.");
             }
             await SetPasswordAsync(owner, type, request.NewPassword, ct);
+            var changedAt = Now;
+            changedEmail = owner.Email;
+            var localTime = new DateTimeOffset(DateTime.SpecifyKind(changedAt, DateTimeKind.Utc)).ToOffset(TimeSpan.FromHours(7));
+            noticeContent = $"Your password was changed on {localTime:dd/MM/yyyy HH:mm:ss} (UTC+07:00). " +
+                "If you did not make this change, reset your password immediately and contact support.";
+            if (notifications is not null)
+            {
+                passwordNotice = new Notification
+                {
+                    NotificationId = Guid.CreateVersion7(), NotificationType = NotificationConstants.PasswordChangedType,
+                    Title = "Password changed", Content = noticeContent, CreatedAt = changedAt, SentAt = changedAt,
+                    LifecycleStatus = "sent",
+                    NotificationRecipients = [new NotificationRecipient
+                    {
+                        RecipientId = Guid.CreateVersion7(), AppUserId = type == AuthConstants.UserLoginType ? userId : null,
+                        StaffId = type == AuthConstants.StaffLoginType ? userId : null, DeliveryStatus = "pending"
+                    }]
+                };
+                // Commit the inbox notice with the password change and session revocation.
+                await notifications.AddAsync(passwordNotice, ct);
+            }
             return true;
         }, cancellationToken);
         cache.Remove(attemptKey);
+        // The password is already committed. Delivery failure must not report a failed password change.
+        if (passwordNotice is not null && notificationRealtime is not null)
+        {
+            try
+            {
+                if (type == AuthConstants.StaffLoginType)
+                    await notificationRealtime.PublishToStaffAsync(userId, passwordNotice.ToQueuedResponse(), cancellationToken);
+                else
+                    await notificationRealtime.PublishToUserAsync(userId, passwordNotice.ToQueuedResponse(), cancellationToken);
+            }
+            catch (Exception exception) { logger?.LogWarning(exception, "Password change notice was saved but realtime delivery failed."); }
+        }
+        try { await emails.SendEmailAsync(changedEmail!, "SOS SAFETY - Password changed", noticeContent!, cancellationToken); }
+        catch (Exception exception) { logger?.LogWarning(exception, "Password changed successfully but its confirmation email could not be delivered."); }
     }
 
     public async Task<LogoutResponse> LogoutAsync(Guid userId, string loginType, Guid sessionId,
@@ -201,7 +250,9 @@ public sealed class AuthService(
         var device = await devices.FirstOrDefaultAsync(d => d.LoginDeviceId == sessionId, cancellationToken);
         if (device is null || !BelongsTo(device, userId, type) || device.RevokedAt != null || device.ExpiresAt <= Now) return false;
         var owner = await FindOwnerByIdAsync(userId, type, cancellationToken);
-        return owner is not null && string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase);
+        return owner?.User is { } user
+            ? AccountSuspensionState.IsActive(user, Now) && !AccountSuspensionState.InvalidatesSession(user, device.CreatedAt, Now)
+            : owner is not null && string.Equals(owner.Status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<RegistrationChallengeResponse> InitiateRegistrationAsync(RegisterRequest request, CancellationToken cancellationToken = default)
@@ -298,6 +349,10 @@ public sealed class AuthService(
     {
         var type = NormalizeLoginType(request.LoginType);
         var email = NormalizeEmail(request.Email);
+        // Check before account lookup so a missing SMTP configuration cannot be
+        // used to distinguish registered from unknown email addresses.
+        if (emails is IEmailSenderReadiness { IsConfigured: false })
+            throw new PasswordResetEmailUnavailableException();
         ReserveResetSend($"RESET_SEND_{type}_{email}");
         var owner = await FindOwnerAsync(email, type, cancellationToken);
         if (owner is null || !CanReset(owner)) return;
@@ -390,7 +445,9 @@ public sealed class AuthService(
             if (device is null || device.RevokedAt != null || device.ExpiresAt <= Now) throw new InvalidAuthTokenException();
             var type = device.AppUserId != null ? AuthConstants.UserLoginType : AuthConstants.StaffLoginType;
             var owner = await FindOwnerByIdAsync(ownerId, type, ct) ?? throw new InvalidAuthTokenException();
-            EnsureEnabled(owner.Status);
+            EnsureEnabled(owner);
+            if (owner.User is { } user && AccountSuspensionState.InvalidatesSession(user, device.CreatedAt, Now))
+                throw new InvalidAuthTokenException();
             return IssueToken(owner, type, device);
         }, cancellationToken);
     }
@@ -523,6 +580,36 @@ public sealed class AuthService(
     private static void EnsureEnabled(string status)
     {
         if (!string.Equals(status, AuthConstants.ActiveStatus, StringComparison.OrdinalIgnoreCase)) throw new AccountDisabledException();
+    }
+
+    private void EnsureEnabled(AppUser user)
+    {
+        var now = Now;
+        if (!AccountSuspensionState.IsActive(user, now))
+        {
+            var suspension = AccountSuspensionWindow.Read(user) is { } window && window.IsEffective(now) ? window : null;
+            if (suspension?.Until is { } end)
+                throw new AccountDisabledException($"Access is suspended due to an account penalty until {end:u} (UTC).");
+            if (suspension is not null && user.SuspensionIsPermanent)
+                throw new AccountDisabledException("Access is suspended indefinitely due to an account penalty.");
+            throw new AccountDisabledException();
+        }
+        if (string.Equals(user.Status, "suspended", StringComparison.OrdinalIgnoreCase))
+        {
+            user.Status = AuthConstants.ActiveStatus;
+            user.UpdatedAt = now;
+        }
+    }
+
+    private void EnsureEnabled(AccountOwner owner)
+    {
+        if (owner.User is not null)
+        {
+            EnsureEnabled(owner.User);
+            return;
+        }
+
+        EnsureEnabled(owner.Status);
     }
 
     // Shared across Web/Mobile within this API instance. Use distributed storage before scaling out.

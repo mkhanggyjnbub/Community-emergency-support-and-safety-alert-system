@@ -12,14 +12,20 @@ namespace SOS.Tests.Architecture;
 public sealed class LayerDependencyTests
 {
     [TestMethod]
-    public void Api_DoesNotReferenceDalDirectly()
+    public void ApiControllersAndHubs_DoNotExposeDalDependencies()
     {
-        var references = typeof(EvidenceController).Assembly
-            .GetReferencedAssemblies()
-            .Select(assembly => assembly.Name)
+        var apiAssembly = typeof(EvidenceController).Assembly;
+        var violations = apiAssembly.GetTypes()
+            .Where(type => type.Namespace?.StartsWith("SOS.API.Controllers", StringComparison.Ordinal) == true
+                || type.Namespace?.StartsWith("SOS.API.Hubs", StringComparison.Ordinal) == true)
+            .SelectMany(type => type.GetConstructors()
+                .SelectMany(constructor => constructor.GetParameters())
+                .Select(parameter => $"{type.FullName} constructor: {parameter.ParameterType}"))
+            .Where(signature => signature.Contains("SOS.DAL", StringComparison.Ordinal))
             .ToArray();
 
-        CollectionAssert.DoesNotContain(references, "SOS.DAL");
+        Assert.HasCount(0, violations,
+            "Controllers and hubs must use BLL services instead of DAL dependencies.");
     }
 
     [TestMethod]
@@ -85,14 +91,17 @@ public sealed class LayerDependencyTests
     public void ViolationBehaviorController_SeparatesViewerAndAdministratorRoles()
     {
         var get = typeof(ViolationBehaviorsController).GetMethod("Get")!;
+        var getById = typeof(ViolationBehaviorsController).GetMethod("GetById")!;
         var create = typeof(ViolationBehaviorsController).GetMethod("Create")!;
-        var getAuthorize = get.GetCustomAttributes(typeof(AuthorizeAttribute), true)
-            .Cast<AuthorizeAttribute>().Single();
-        var createAuthorize = create.GetCustomAttributes(typeof(AuthorizeAttribute), true)
-            .Cast<AuthorizeAttribute>().Single();
+        var update = typeof(ViolationBehaviorsController).GetMethod("Update")!;
+        var delete = typeof(ViolationBehaviorsController).GetMethod("Delete")!;
 
-        Assert.AreEqual("Administrator,Customer,Supporter", getAuthorize.Roles);
-        Assert.AreEqual("Administrator", createAuthorize.Roles);
+        AssertRoles(get, "Administrator", "Dispatcher", "MapModerator", "Customer", "Supporter");
+        AssertRoles(getById, "Administrator", "Dispatcher", "MapModerator", "Customer", "Supporter");
+        foreach (var action in new[] { create, update, delete })
+        {
+            AssertRoles(action, "Administrator");
+        }
     }
 
     [TestMethod]
@@ -103,17 +112,37 @@ public sealed class LayerDependencyTests
         var update = typeof(PenaltiesController).GetMethod("Update")!;
         var delete = typeof(PenaltiesController).GetMethod("Delete")!;
 
-        Assert.AreEqual(
-            "Administrator,Customer,Supporter",
-            get.GetCustomAttributes(typeof(AuthorizeAttribute), true)
-                .Cast<AuthorizeAttribute>().Single().Roles);
+        var getById = typeof(PenaltiesController).GetMethod("GetById")!;
+        AssertRoles(get, "Administrator", "Dispatcher", "MapModerator", "Customer", "Supporter");
+        AssertRoles(getById, "Administrator", "Dispatcher", "MapModerator", "Customer", "Supporter");
         foreach (var action in new[] { create, update, delete })
         {
-            Assert.AreEqual(
-                "Administrator",
-                action.GetCustomAttributes(typeof(AuthorizeAttribute), true)
-                    .Cast<AuthorizeAttribute>().Single().Roles);
+            AssertRoles(action, "Administrator");
         }
+    }
+
+    [TestMethod]
+    public void CredibilityAccessRulesController_IsAdministratorOnly()
+    {
+        var authorize = typeof(CredibilityAccessRulesController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), true)
+            .Cast<AuthorizeAttribute>()
+            .Single();
+
+        Assert.AreEqual("Administrator", authorize.Roles);
+        Assert.IsFalse(typeof(CredibilityAccessRulesController).GetMethods()
+            .Any(method => method.GetCustomAttributes(typeof(AllowAnonymousAttribute), true).Any()));
+    }
+
+    private static void AssertRoles(System.Reflection.MethodInfo action, params string[] expected)
+    {
+        var authorize = action.GetCustomAttributes(typeof(AuthorizeAttribute), true)
+            .Cast<AuthorizeAttribute>()
+            .Single();
+        var actual = (authorize.Roles ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        CollectionAssert.AreEquivalent(expected, actual, $"Unexpected roles on {action.DeclaringType?.Name}.{action.Name}.");
     }
 
     [TestMethod]

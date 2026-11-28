@@ -1,6 +1,6 @@
-import { mountNavbar } from "./navbar.js?v=20261019.2";
+import { mountNavbar } from "./navbar.js?v=20261116.2";
 import { mountSidebar } from "./sidebar.js?v=20261019.2";
-import { mountFooter } from "./footer.js?v=20261019.1";
+import { mountFooter } from "./footer.js?v=20261116.1";
 
 /** Mount shared chrome and the sidebar appropriate for the signed-in session. */
 export async function mountLayout(root = document, session = null) {

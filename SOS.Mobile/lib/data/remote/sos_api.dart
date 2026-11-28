@@ -21,6 +21,66 @@ class SosApi {
         .toList(growable: false);
   }
 
+  Future<SosMapDetails> getMapDetails(String sosRequestId) async {
+    final response = await _client.get(
+      '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/map-details',
+    );
+    if (response is! Map) {
+      throw const FormatException('SOS map detail response must be an object.');
+    }
+    return SosMapDetails.fromApiJson(Map<String, Object?>.from(response));
+  }
+
+  Future<SosTrackingSnapshot> getTracking(String sosRequestId) async {
+    final response = await _client.get(
+      '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/tracking',
+    );
+    if (response is! Map) {
+      throw const FormatException(
+        'SOS tracking API response must be an object.',
+      );
+    }
+    return SosTrackingSnapshot.fromApiJson(Map<String, Object?>.from(response));
+  }
+
+  Future<SosCompletionDecision> confirmCompletion(String sosRequestId) async {
+    final response = await _client.post(
+      '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/completion-confirmation/confirm',
+    );
+    if (response is! Map) {
+      throw const FormatException('SOS completion decision must be an object.');
+    }
+    return SosCompletionDecision.fromApiJson(
+      Map<String, Object?>.from(response),
+    );
+  }
+
+  Future<SosCompletionDecision> continueSupport(
+    String sosRequestId, {
+    required String reason,
+    String? description,
+    String? imagePath,
+  }) async {
+    final response = await _client.postMultipart(
+      '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/completion-confirmation/continue',
+      fields: {
+        'reason': reason,
+        if (description?.trim().isNotEmpty == true)
+          'description': description!.trim(),
+      },
+      filePath: imagePath,
+      fileField: 'image',
+    );
+    if (response is! Map) {
+      throw const FormatException(
+        'SOS continuation decision must be an object.',
+      );
+    }
+    return SosCompletionDecision.fromApiJson(
+      Map<String, Object?>.from(response),
+    );
+  }
+
   Future<String> create(SosModel request) async {
     final response = await _client.post(
       ApiConstants.sosRequests,
@@ -42,10 +102,19 @@ class SosApi {
     return serverId;
   }
 
-  Future<void> close(SosModel request, DateTime closedAt) async {
+  Future<void> close(
+    SosModel request,
+    DateTime closedAt, {
+    required String reasonCode,
+    String? reasonDetail,
+  }) async {
     await _client.put(
       '${ApiConstants.sosRequests}/${request.id}/close',
-      body: {'closedAt': closedAt.toUtc().toIso8601String()},
+      body: {
+        'closedAt': closedAt.toUtc().toIso8601String(),
+        'reasonCode': reasonCode,
+        'reasonDetail': ?reasonDetail,
+      },
     );
   }
 }

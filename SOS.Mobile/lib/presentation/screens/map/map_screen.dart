@@ -1,44 +1,58 @@
+import '../../../models/report_model.dart';
+import '../report/submit_report_screen.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/theme.dart';
 import '../../../config/api_config.dart';
 import '../../widgets/map_comment_section.dart';
+import '../../widgets/sos_request_details_sheet.dart';
+import '../../widgets/sticky_comment_visibility.dart';
 import '../../../models/checkpoint_model.dart';
+import '../../../models/credibility_model.dart';
 import '../../../models/dangerous_route_model.dart';
 import '../../../models/danger_zone_model.dart';
 import '../../../models/device_location.dart';
 import '../../../models/location_model.dart';
+import '../../../models/map_directions_model.dart';
+import '../../../models/nearby_danger_alert.dart';
 import '../../../models/safety_circle_model.dart';
 import '../../../models/sos_model.dart';
 import '../../../models/safety_verification_model.dart';
 import '../../../providers/map_provider.dart';
+import '../../../providers/credibility_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../providers/session_provider.dart';
 import '../../../providers/sos_provider.dart';
+import '../../../utils/live_location_presentation.dart';
 import '../../components/main_bottom_navigation.dart';
-import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
+import '../../components/notification_bell.dart';
+import '../../components/safety_verification_dialog.dart';
+import '../../components/sos_user_profile_popup.dart';
 import 'checkpoint_form_sheet.dart';
 import 'dangerous_route_form_sheet.dart';
 
 class MapScreen extends StatefulWidget {
-  const MapScreen({super.key});
+  const MapScreen({super.key, this.initialDirectionsDestination});
+
+  final LocationDetail? initialDirectionsDestination;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
 }
 
 class _MapScreenState extends State<MapScreen> {
-  static const _checkpointVerificationRadiusMeters = 250.0;
-  static const _dangerousRouteVerificationRadiusMeters = 150.0;
+  static const _safetyVerificationRadiusMeters = 10.0;
+  static const _safetyVerificationDelayAfterAlert = Duration(seconds: 15);
   static const _maritimeSourceId = 'vietnam-maritime-labels';
   static const _eastSeaLayerId = 'east-sea-label';
   static const _archipelagoLayerId = 'vietnam-archipelago-labels';
@@ -180,6 +194,8 @@ class _MapScreenState extends State<MapScreen> {
   PolylineAnnotationManager? _dangerousRouteManager;
   CircleAnnotationManager? _dangerousRouteEndpointManager;
   PolylineAnnotationManager? _dangerousRouteDraftManager;
+  PolylineAnnotationManager? _directionsPolylineManager;
+  CircleAnnotationManager? _directionsPointManager;
   PolygonAnnotationManager? _dangerZoneManager;
   CircleAnnotationManager? _currentLocationMarkerManager;
   CircleAnnotationManager? _sosPulseManager;
@@ -193,9 +209,11 @@ class _MapScreenState extends State<MapScreen> {
   Cancelable? _checkpointTapListener;
   Cancelable? _dangerousRouteTapListener;
   Cancelable? _dangerZoneTapListener;
+  Cancelable? _sosTapListener;
   final Map<String, CheckpointModel> _checkpointByAnnotationId = {};
   final Map<String, DangerousRouteModel> _dangerousRouteByAnnotationId = {};
   final Map<String, DangerZoneModel> _dangerZoneByAnnotationId = {};
+  final Map<String, ActiveSosMapItem> _sosByAnnotationId = {};
   Map<String, _ProjectedCircleLocation> _projectedCircleLocations = const {};
   ui.Size _mapSize = ui.Size.zero;
   String? _selectedCircleKey;
@@ -209,25 +227,62 @@ class _MapScreenState extends State<MapScreen> {
   List<DangerousRouteModel>? _renderedDangerousRoutes;
   List<DangerZoneModel>? _renderedDangerZones;
   List<ActiveSosMapItem>? _renderedActiveSosRequests;
+  MapDirectionsPlan? _renderedDirectionsPlan;
   String? _configuredToken;
   bool _hasAutoFocusedCurrentLocation = false;
+  bool _initialDirectionsApplied = false;
   bool _isSelectingCheckpointLocation = false;
   bool _isOpeningCheckpointSheet = false;
   bool _isSelectingDangerousRoute = false;
+  bool _isSelectingDirectionsOrigin = false;
   final List<Position> _dangerousRouteDraftPoints = [];
   final Set<String> _promptedSafetyTargets = {};
   bool _verificationPromptOpen = false;
   DateTime? _lastVerificationPromptAt;
+  Timer? _safetyVerificationTimer;
+  Timer? _delayedSafetyVerificationTimer;
+  DateTime? _safetyVerificationAvailableAt;
+  bool _dangerAlertDialogOpen = false;
+  bool _credibilityAccessRequested = false;
+  bool? _wasMainMapTabActive;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final tabs = MainTabScope.of(context);
+    final isMainMapTabActive = tabs?.selectedIndex == 2;
+    final wasMainMapTabActive = _wasMainMapTabActive;
+    _wasMainMapTabActive = tabs == null ? null : isMainMapTabActive;
+    if (wasMainMapTabActive == false && isMainMapTabActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || MainTabScope.maybeOf(context)?.selectedIndex != 2) {
+          return;
+        }
+        unawaited(_focusCurrentLocationOnTabReturn());
+      });
+    }
     final provider = context.read<MapProvider>();
+    _safetyVerificationTimer ??= Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _checkNearbySafetyVerification(),
+    );
+    if (!_credibilityAccessRequested) {
+      _credibilityAccessRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          final credibility = context.read<CredibilityProvider?>();
+          if (credibility != null) {
+            unawaited(credibility.fetchAccessStatus());
+          }
+        }
+      });
+    }
     if (!identical(provider, _provider)) {
       _provider?.removeListener(_onProviderChanged);
       _checkpointTapListener?.cancel();
       _dangerousRouteTapListener?.cancel();
       _dangerZoneTapListener?.cancel();
+      _sosTapListener?.cancel();
       _provider = provider..addListener(_onProviderChanged);
       _renderedLocation = provider.selectedLocation;
       _renderedCurrentLocation = provider.currentMapLocation;
@@ -241,6 +296,15 @@ class _MapScreenState extends State<MapScreen> {
           if (mounted) unawaited(context.read<SafetyCircleProvider>().load());
         });
       }
+    }
+    final initialDestination = widget.initialDirectionsDestination;
+    if (!_initialDirectionsApplied &&
+        initialDestination != null &&
+        initialDestination.hasValidCoordinates) {
+      _initialDirectionsApplied = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) provider.startDirectionsTo(initialDestination);
+      });
     }
     final sosProvider = context.read<SosProvider?>();
     if (!identical(sosProvider, _sosProvider)) {
@@ -257,8 +321,13 @@ class _MapScreenState extends State<MapScreen> {
     _checkpointTapListener?.cancel();
     _dangerousRouteTapListener?.cancel();
     _dangerZoneTapListener?.cancel();
+    _sosTapListener?.cancel();
     _searchDebounce?.cancel();
+    _safetyVerificationTimer?.cancel();
+    _delayedSafetyVerificationTimer?.cancel();
     _stopSosPulse();
+    unawaited(_directionsPolylineManager?.deleteAll());
+    unawaited(_directionsPointManager?.deleteAll());
     _searchController.dispose();
     super.dispose();
   }
@@ -323,10 +392,22 @@ class _MapScreenState extends State<MapScreen> {
     final dangerZones = _provider?.dangerZones;
     if (!identical(dangerZones, _renderedDangerZones) && dangerZones != null) {
       _renderedDangerZones = dangerZones;
+      shouldCheckSafetyVerification = true;
       unawaited(_renderDangerZones(dangerZones));
     }
     if (shouldCheckSafetyVerification && currentLocation != null) {
-      unawaited(_promptForNearbySafetyVerification(currentLocation));
+      _checkNearbySafetyVerification();
+    }
+    final dangerAlert = _provider?.nearbyDangerAlert;
+    if (dangerAlert != null && !_dangerAlertDialogOpen) {
+      _dangerAlertDialogOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          _dangerAlertDialogOpen = false;
+          return;
+        }
+        unawaited(_showNearbyDangerAlert(dangerAlert));
+      });
     }
     final activeSosRequests = _provider?.activeSosRequests;
     if (!identical(activeSosRequests, _renderedActiveSosRequests) &&
@@ -336,12 +417,97 @@ class _MapScreenState extends State<MapScreen> {
         unawaited(_showActiveSosLocations(_allActiveSosLocations));
       }
     }
+    final directionsPlan = _provider?.directionsPlan;
+    if (!identical(directionsPlan, _renderedDirectionsPlan)) {
+      _renderedDirectionsPlan = directionsPlan;
+      unawaited(_renderDirections(directionsPlan));
+    }
+  }
+
+  Future<void> _showNearbyDangerAlert(NearbyDangerAlert alert) async {
+    final provider = _provider;
+    if (!mounted || provider?.nearbyDangerAlert?.key != alert.key) {
+      _dangerAlertDialogOpen = false;
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          Icons.warning_amber_rounded,
+          size: 48,
+          color: Theme.of(dialogContext).colorScheme.error,
+        ),
+        title: const Text('Danger nearby'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'You are approaching a ${alert.typeLabel}: ${alert.name}.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Text('Risk level: ${alert.riskLevel.toUpperCase()}'),
+            Text('Distance: about ${alert.distanceMeters.round()} m'),
+            if (alert.description?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 8),
+              Text(alert.description!.trim()),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Slow down, stay alert, and choose another route if possible.',
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('I understand'),
+          ),
+        ],
+      ),
+    );
+    _dangerAlertDialogOpen = false;
+    if (provider != null) {
+      await provider.acknowledgeNearbyDangerAlert(alert.key);
+    }
+    _safetyVerificationAvailableAt = DateTime.now().add(
+      _safetyVerificationDelayAfterAlert,
+    );
+    _delayedSafetyVerificationTimer?.cancel();
+    _delayedSafetyVerificationTimer = Timer(
+      _safetyVerificationDelayAfterAlert,
+      _checkNearbySafetyVerification,
+    );
+  }
+
+  void _checkNearbySafetyVerification() {
+    if (!mounted ||
+        _verificationPromptOpen ||
+        _dangerAlertDialogOpen ||
+        _isSelectingCheckpointLocation ||
+        _isSelectingDangerousRoute ||
+        _isSelectingDirectionsOrigin ||
+        _provider?.directionsOpen == true ||
+        _provider?.nearbyDangerAlert != null) {
+      return;
+    }
+    final tabs = MainTabScope.maybeOf(context);
+    if (tabs != null && tabs.selectedIndex != 2) return;
+    final availableAt = _safetyVerificationAvailableAt;
+    if (availableAt != null && DateTime.now().isBefore(availableAt)) return;
+    final location = _provider?.currentMapLocation;
+    if (location != null) {
+      unawaited(_promptForNearbySafetyVerification(location));
+    }
   }
 
   Future<void> _promptForNearbySafetyVerification(
     DeviceLocation location,
   ) async {
-    if (!mounted || _verificationPromptOpen) return;
+    if (!mounted || _verificationPromptOpen || _dangerAlertDialogOpen) return;
     final userType = context.read<SessionProvider>().currentUser?.userType;
     if (userType != 'Customer' && userType != 'Supporter') return;
     final lastPromptAt = _lastVerificationPromptAt;
@@ -353,12 +519,16 @@ class _MapScreenState extends State<MapScreen> {
     String? targetType;
     String? targetId;
     String? targetName;
+    DateTime? targetExpiresAt;
     var nearestDistance = double.infinity;
     final provider = _provider;
     if (provider == null) return;
+    final now = DateTime.now();
     for (final checkpoint in provider.checkpoints) {
       final key = 'checkpoint:${checkpoint.id}';
       if (checkpoint.status != 'approved' ||
+          checkpoint.visibility != 'public' ||
+          !checkpoint.isSafetyVerificationDue(now) ||
           !provider.canSubmitSafetyVerification('checkpoint', checkpoint.id) ||
           _promptedSafetyTargets.contains(key)) {
         continue;
@@ -368,28 +538,50 @@ class _MapScreenState extends State<MapScreen> {
         checkpoint.longitude,
       );
       if (distance != null &&
-          distance <= _checkpointVerificationRadiusMeters &&
+          distance <= _safetyVerificationRadiusMeters &&
           distance < nearestDistance) {
         nearestDistance = distance;
         targetType = 'checkpoint';
         targetId = checkpoint.id;
         targetName = checkpoint.name;
+        targetExpiresAt = checkpoint.expiresAt;
       }
     }
     for (final route in provider.dangerousRoutes) {
       final key = 'dangerous_route:${route.id}';
       if (route.status != 'approved' ||
+          route.visibility != 'public' ||
+          !route.isSafetyVerificationDue(now) ||
           !provider.canSubmitSafetyVerification('dangerous_route', route.id) ||
           _promptedSafetyTargets.contains(key)) {
         continue;
       }
       final distance = route.distanceTo(location.latitude, location.longitude);
-      if (distance <= _dangerousRouteVerificationRadiusMeters &&
+      if (distance <= _safetyVerificationRadiusMeters &&
           distance < nearestDistance) {
         nearestDistance = distance;
         targetType = 'dangerous_route';
         targetId = route.id;
         targetName = route.name;
+        targetExpiresAt = route.expiresAt;
+      }
+    }
+    for (final zone in provider.dangerZones) {
+      final key = 'danger_zone:${zone.id}';
+      if (zone.status != 'approved' ||
+          !zone.isSafetyVerificationDue(now) ||
+          !provider.canSubmitSafetyVerification('danger_zone', zone.id) ||
+          _promptedSafetyTargets.contains(key)) {
+        continue;
+      }
+      final distance = zone.distanceTo(location.latitude, location.longitude);
+      if (distance <= _safetyVerificationRadiusMeters &&
+          distance < nearestDistance) {
+        nearestDistance = distance;
+        targetType = 'danger_zone';
+        targetId = zone.id;
+        targetName = zone.name;
+        targetExpiresAt = zone.expiresAt;
       }
     }
     if (targetType == null || targetId == null) return;
@@ -398,45 +590,16 @@ class _MapScreenState extends State<MapScreen> {
     _promptedSafetyTargets.add(targetKey);
     _verificationPromptOpen = true;
     _lastVerificationPromptAt = DateTime.now();
-    final answer = await showDialog<SafetyVerificationAnswer>(
+    final answer = await showModalBottomSheet<SafetyVerificationAnswer>(
       context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Is this location still dangerous?'),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text(targetName ?? 'Nearby warning'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(
-              dialogContext,
-              SafetyVerificationAnswer.dangerous,
-            ),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.warning_amber_rounded, color: Colors.red),
-              title: Text('Still dangerous'),
-            ),
-          ),
-          SimpleDialogOption(
-            onPressed: () =>
-                Navigator.pop(dialogContext, SafetyVerificationAnswer.safe),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.verified_outlined, color: Colors.green),
-              title: Text('Now safe'),
-            ),
-          ),
-          SimpleDialogOption(
-            onPressed: () =>
-                Navigator.pop(dialogContext, SafetyVerificationAnswer.unknown),
-            child: const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.help_outline),
-              title: Text('Not sure'),
-            ),
-          ),
-        ],
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => SafetyVerificationDialog(
+        targetName: targetName ?? 'Nearby warning',
+        targetType: targetType!,
+        expiresAt: targetExpiresAt,
       ),
     );
     _verificationPromptOpen = false;
@@ -448,6 +611,9 @@ class _MapScreenState extends State<MapScreen> {
       location: location,
     );
     if (!mounted) return;
+    if (result == null) {
+      _promptedSafetyTargets.remove(targetKey);
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -455,6 +621,8 @@ class _MapScreenState extends State<MapScreen> {
               ? provider.viewError ?? 'Unable to submit your verification.'
               : result.targetArchived
               ? 'Thank you. This warning is now marked as safe.'
+              : result.targetExtended
+              ? 'Thank you. This warning has been extended.'
               : 'Thank you. Your verification has been recorded.',
         ),
       ),
@@ -534,12 +702,23 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _focusCurrentLocationOnOpen() async {
     if (_hasAutoFocusedCurrentLocation) return;
     _hasAutoFocusedCurrentLocation = true;
+    await _focusCurrentLocation();
+  }
+
+  Future<void> _focusCurrentLocationOnTabReturn() async {
+    if (_map == null || _currentLocationMarkerManager == null) return;
+    await _focusCurrentLocation();
+  }
+
+  Future<void> _focusCurrentLocation() async {
     final provider = _provider;
     if (provider == null) return;
+    final map = _map;
     final location = await provider.startCurrentLocationTracking(
       requestPermissionIfDenied: true,
+      preferLastKnownPosition: true,
     );
-    if (!mounted || location == null) return;
+    if (!mounted || !identical(map, _map) || location == null) return;
     await _showCurrentLocation(location);
   }
 
@@ -756,6 +935,25 @@ class _MapScreenState extends State<MapScreen> {
     _queueLocationProjection();
   }
 
+  Future<void> _openCircleLocationSheet(CircleLiveLocation location) async {
+    await _focusCircleLocation(location);
+    if (!mounted ||
+        !(_provider?.circleLocations.any((item) => item.key == location.key) ??
+            false)) {
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _CircleMemberLocationSheet(locationKey: location.key),
+    );
+    if (!mounted || _selectedCircleKey != location.key) return;
+    setState(() => _selectedCircleKey = null);
+    _queueLocationProjection();
+  }
+
   void _queueLocationProjection() {
     if (_projectingLocations) {
       _projectionQueued = true;
@@ -885,6 +1083,10 @@ class _MapScreenState extends State<MapScreen> {
         .createCircleAnnotationManager();
     final dangerousRouteDraftManager = await map.annotations
         .createPolylineAnnotationManager();
+    final directionsPolylineManager = await map.annotations
+        .createPolylineAnnotationManager();
+    final directionsPointManager = await map.annotations
+        .createCircleAnnotationManager();
     final dangerZoneManager = await map.annotations
         .createPolygonAnnotationManager();
     final sosPulseManager = await map.annotations
@@ -898,6 +1100,8 @@ class _MapScreenState extends State<MapScreen> {
     _dangerousRouteManager = dangerousRouteManager;
     _dangerousRouteEndpointManager = dangerousRouteEndpointManager;
     _dangerousRouteDraftManager = dangerousRouteDraftManager;
+    _directionsPolylineManager = directionsPolylineManager;
+    _directionsPointManager = directionsPointManager;
     _dangerZoneManager = dangerZoneManager;
     _currentLocationMarkerManager = currentLocationManager;
     _sosPulseManager = sosPulseManager;
@@ -929,9 +1133,16 @@ class _MapScreenState extends State<MapScreen> {
         if (zone != null) _provider?.selectDangerZone(zone);
       },
     );
+    _sosTapListener = sosIconManager.tapEvents(
+      onTap: (annotation) {
+        final request = _sosByAnnotationId[annotation.id];
+        if (request != null) _openSosRequestDetails(request);
+      },
+    );
     await _renderCheckpointsSafely(_provider?.checkpoints ?? const []);
     await _renderDangerousRoutes(_provider?.dangerousRoutes ?? const []);
     await _renderDangerZones(_provider?.dangerZones ?? const []);
+    await _renderDirections(_provider?.directionsPlan);
     final selected = _provider?.selectedLocation;
     if (selected != null) {
       await _showLocation(selected, focus: false);
@@ -941,6 +1152,103 @@ class _MapScreenState extends State<MapScreen> {
     }
     final current = _provider?.currentMapLocation;
     if (current != null) await _showCurrentLocation(current, focus: false);
+  }
+
+  Future<void> _renderDirections(MapDirectionsPlan? plan) async {
+    final lineManager = _directionsPolylineManager;
+    final pointManager = _directionsPointManager;
+    final map = _map;
+    if (lineManager == null || pointManager == null || map == null) return;
+
+    await lineManager.deleteAll();
+    await pointManager.deleteAll();
+    if (plan == null || plan.coordinates.length < 2) return;
+
+    final coordinates = plan.coordinates;
+    await lineManager.create(
+      PolylineAnnotationOptions(
+        geometry: LineString(
+          coordinates: coordinates
+              .map((point) => Position(point.longitude, point.latitude))
+              .toList(growable: false),
+        ),
+        lineColor: 0xFF2563EB,
+        lineWidth: 7,
+        lineOpacity: .9,
+      ),
+    );
+
+    final first = coordinates.first;
+    final last = coordinates.last;
+    await pointManager.create(
+      CircleAnnotationOptions(
+        geometry: Point(coordinates: Position(first.longitude, first.latitude)),
+        circleColor: 0xFF2563EB,
+        circleRadius: 9,
+        circleStrokeColor: 0xFFFFFFFF,
+        circleStrokeWidth: 3,
+      ),
+    );
+    await pointManager.create(
+      CircleAnnotationOptions(
+        geometry: Point(coordinates: Position(last.longitude, last.latitude)),
+        circleColor: 0xFF16A34A,
+        circleRadius: 9,
+        circleStrokeColor: 0xFFFFFFFF,
+        circleStrokeWidth: 3,
+      ),
+    );
+
+    final bounds = CoordinateBounds(
+      southwest: Point(
+        coordinates: Position(
+          coordinates.map((point) => point.longitude).reduce(math.min),
+          coordinates.map((point) => point.latitude).reduce(math.min),
+        ),
+      ),
+      northeast: Point(
+        coordinates: Position(
+          coordinates.map((point) => point.longitude).reduce(math.max),
+          coordinates.map((point) => point.latitude).reduce(math.max),
+        ),
+      ),
+      infiniteBounds: false,
+    );
+    final camera = await map.cameraForCoordinateBounds(
+      bounds,
+      MbxEdgeInsets(top: 100, left: 24, bottom: 380, right: 24),
+      null,
+      null,
+      16,
+      null,
+    );
+    if (!mounted ||
+        !identical(map, _map) ||
+        !identical(plan, _provider?.directionsPlan)) {
+      return;
+    }
+    await map.flyTo(camera, MapAnimationOptions(duration: 750));
+  }
+
+  Future<void> _beginSelectingDirectionsOrigin() async {
+    await _clearCheckpointSelection();
+    await _clearDangerousRouteSelection();
+    if (!mounted) return;
+    setState(() => _isSelectingDirectionsOrigin = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Tap the map to select an origin.')),
+    );
+  }
+
+  Future<void> _openDirectionsOriginPicker(MapProvider provider) async {
+    provider.clearDirectionsOriginSearch();
+    final pickOnMap = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _DirectionsOriginPicker(provider: provider),
+      ),
+    );
+    if (!mounted || pickOnMap != true) return;
+    await _beginSelectingDirectionsOrigin();
   }
 
   Future<void> _openDangerousRoute(DangerousRouteModel selected) async {
@@ -1039,6 +1347,7 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _locateCurrentUser(MapProvider provider) async {
     final location = await provider.startCurrentLocationTracking(
       requestPermissionIfDenied: true,
+      preferLastKnownPosition: true,
     );
     if (!mounted) return;
     if (location == null) {
@@ -1060,6 +1369,13 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _startCheckpointLocationSelection(MapProvider provider) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_CREATE',
+      action: 'create, update, or delete checkpoints',
+      showConditions: false,
+    )) {
+      return;
+    }
     final current = await provider.locateCurrentPosition();
     if (!mounted) return;
     if (current == null) {
@@ -1195,7 +1511,14 @@ class _MapScreenState extends State<MapScreen> {
     ]);
   }
 
-  void _startDangerousRouteSelection() {
+  Future<void> _startDangerousRouteSelection() async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_CREATE',
+      action: 'create, update, or delete dangerous routes',
+      showConditions: false,
+    )) {
+      return;
+    }
     _provider?.clearSelection();
     _dangerousRouteDraftPoints.clear();
     setState(() => _isSelectingDangerousRoute = true);
@@ -1243,24 +1566,44 @@ class _MapScreenState extends State<MapScreen> {
       builder: (_) => const CreateDangerousRouteSheet(),
     );
     if (draft != null && mounted) {
+      if (!await _ensureCredibilityAccess(
+        'DANGEROUS_ROUTE_CREATE',
+        action: 'create dangerous routes',
+      )) {
+        await _clearDangerousRouteSelection();
+        return;
+      }
       final start = _dangerousRouteDraftPoints[0];
       final end = _dangerousRouteDraftPoints.last;
       final created = await provider.createDangerousRoute(
         name: draft.name,
         description: draft.description,
         riskLevel: draft.riskLevel,
+        expiresAt: draft.expiresAt,
+        visibility: draft.visibility,
         startLatitude: start.lat.toDouble(),
         startLongitude: start.lng.toDouble(),
         endLatitude: end.lat.toDouble(),
         endLongitude: end.lng.toDouble(),
         pathCoordinates: roadPath,
       );
+      if (created && mounted) {
+        await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+      }
       if (mounted) {
+        final requiresReview =
+            context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_CREATE')
+                ?.requiresReview ==
+            true;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               created
-                  ? 'Dangerous route submitted and waiting for moderator approval.'
+                  ? draft.visibility == 'private' && !requiresReview
+                        ? 'Private dangerous route saved. Only you can see it.'
+                        : 'Dangerous route submitted and waiting for moderator approval.'
                   : provider.viewError ?? 'Unable to create dangerous route.',
             ),
           ),
@@ -1310,7 +1653,7 @@ class _MapScreenState extends State<MapScreen> {
     if (choice == 'checkpoint') {
       await _startCheckpointLocationSelection(provider);
     } else if (choice == 'route') {
-      _startDangerousRouteSelection();
+      await _startDangerousRouteSelection();
     }
   }
 
@@ -1318,6 +1661,13 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     DangerousRouteModel route,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_UPDATE',
+      action: 'update dangerous routes',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<DangerousRouteDraft>(
       context: context,
       isScrollControlled: true,
@@ -1326,6 +1676,8 @@ class _MapScreenState extends State<MapScreen> {
         initialName: route.name,
         initialDescription: route.description ?? '',
         initialRiskLevel: route.riskLevel,
+        initialVisibility: route.visibility,
+        initialExpiresAt: route.expiresAt,
         isUpdate: true,
       ),
     );
@@ -1339,13 +1691,27 @@ class _MapScreenState extends State<MapScreen> {
       startLongitude: route.startLongitude,
       endLatitude: route.endLatitude,
       endLongitude: route.endLongitude,
+      visibility: draft.visibility,
+      expiresAt: draft.expiresAt,
     );
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final directPrivateUpdate =
+        draft.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_UPDATE')
+                ?.requiresReview !=
+            true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Dangerous route update submitted for moderator approval.'
+              ? directPrivateUpdate
+                    ? 'Private dangerous route updated.'
+                    : 'Dangerous route update submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the route update.',
         ),
       ),
@@ -1356,12 +1722,32 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     DangerousRouteModel route,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'DANGEROUS_ROUTE_DELETE',
+      action: 'delete dangerous routes',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final directPrivateDelete =
+        route.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('DANGEROUS_ROUTE_DELETE')
+                ?.requiresReview !=
+            true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Request dangerous route deletion?'),
-        content: const Text(
-          'The route remains visible until a map moderator approves the deletion.',
+        title: Text(
+          directPrivateDelete
+              ? 'Delete private dangerous route?'
+              : 'Request dangerous route deletion?',
+        ),
+        content: Text(
+          directPrivateDelete
+              ? 'This private route will be deleted immediately.'
+              : 'The route remains visible until a map moderator approves the deletion.',
         ),
         actions: [
           TextButton(
@@ -1370,19 +1756,24 @@ class _MapScreenState extends State<MapScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Request deletion'),
+            child: Text(directPrivateDelete ? 'Delete' : 'Request deletion'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     final success = await provider.requestDangerousRouteDelete(route);
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Dangerous route deletion submitted for moderator approval.'
+              ? directPrivateDelete
+                    ? 'Private dangerous route deleted.'
+                    : 'Dangerous route deletion submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the route deletion.',
         ),
       ),
@@ -1452,7 +1843,7 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
       );
-      await iconManager.create(
+      final annotation = await iconManager.create(
         PointAnnotationOptions(
           geometry: point,
           image: markerImage,
@@ -1460,6 +1851,7 @@ class _MapScreenState extends State<MapScreen> {
           iconSize: .68,
         ),
       );
+      _sosByAnnotationId[annotation.id] = location;
     }
     _sosPulseAnnotations = pulses;
     _startSosPulse();
@@ -1482,6 +1874,21 @@ class _MapScreenState extends State<MapScreen> {
       if (_sosIconManager case final manager?) manager.deleteAll(),
     ]);
     _sosPulseAnnotations = const [];
+    _sosByAnnotationId.clear();
+  }
+
+  void _openSosRequestDetails(ActiveSosMapItem request) {
+    final provider = _provider;
+    if (!mounted || provider == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => SosRequestDetailsSheet(
+        details: provider.getSosMapDetails(request.id),
+      ),
+    );
   }
 
   void _startSosPulse() {
@@ -1847,8 +2254,10 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: MainPageHeader(
-        title: 'Map',
+      resizeToAvoidBottomInset: true,
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Map'),
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);
@@ -1859,6 +2268,7 @@ class _MapScreenState extends State<MapScreen> {
             }
           },
         ),
+        actions: const [NotificationBell(), SizedBox(width: 6)],
       ),
       body: Consumer2<MapProvider, SafetyCircleProvider>(
         builder: (context, provider, circles, _) {
@@ -1877,9 +2287,6 @@ class _MapScreenState extends State<MapScreen> {
                         location.key: location,
                     }.values.toList()
                   : const <CircleLiveLocation>[];
-              final selectedCircle = circleLocations
-                  .where((location) => location.key == _selectedCircleKey)
-                  .firstOrNull;
               return Stack(
                 children: [
                   Positioned.fill(child: _buildMap(provider)),
@@ -1892,20 +2299,48 @@ class _MapScreenState extends State<MapScreen> {
                         top: projected.position.dy - 22,
                         child: _CircleMemberAvatar(
                           name: location.name,
-                          avatarUrl: _avatarUrlFor(location, circles),
-                          fresh: DateTime.now().isBefore(location.freshUntil),
+                          avatarUrl:
+                              location.avatarUrl ??
+                              _avatarUrlFor(location, circles),
+                          fresh: isLiveLocation(
+                            location,
+                            realtimeConnected: provider.circleRealtimeConnected,
+                          ),
                           edge: projected.isEdge,
-                          onTap: () => _focusCircleLocation(location),
+                          onTap: () =>
+                              unawaited(_openCircleLocationSheet(location)),
                         ),
                       ),
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    right: 12,
-                    child: _buildSearch(provider),
-                  ),
+                  if (!provider.directionsOpen)
+                    Positioned(
+                      top: 12,
+                      left: 12,
+                      right: 12,
+                      child: _buildSearch(provider),
+                    )
+                  else
+                    Positioned(
+                      top: 12,
+                      left: 12,
+                      right: 12,
+                      child: _DirectionsEndpointsCard(
+                        origin: provider.directionsOriginLabel,
+                        destination: provider.directionsDestinationLabel,
+                        onOriginTap: () =>
+                            unawaited(_openDirectionsOriginPicker(provider)),
+                        onClose: () {
+                          if (_isSelectingDirectionsOrigin) {
+                            setState(
+                              () => _isSelectingDirectionsOrigin = false,
+                            );
+                          }
+                          provider.cancelDirections();
+                        },
+                      ),
+                    ),
                   if (provider.selectedCheckpoint == null &&
                       provider.selectedDangerousRoute == null &&
+                      !provider.directionsOpen &&
                       !_isSelectingCheckpointLocation &&
                       !_isSelectingDangerousRoute)
                     Positioned(
@@ -1975,7 +2410,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   if (provider.suggestions.isNotEmpty)
                     Positioned(
-                      top: 190,
+                      top: 76,
                       left: 12,
                       right: 12,
                       child: _SearchResults(
@@ -1985,30 +2420,50 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   if (provider.searchError case final error?)
                     Positioned(
-                      top: 190,
+                      top: 76,
                       left: 12,
-                      right: 12,
+                      right: 68,
                       child: _MessageCard(message: error, isError: true),
                     )
                   else if (provider.searchStatus == MapSearchStatus.success &&
                       provider.suggestions.isEmpty &&
                       provider.selectedLocation == null)
                     const Positioned(
-                      top: 190,
+                      top: 76,
                       left: 12,
-                      right: 12,
+                      right: 68,
                       child: _MessageCard(message: 'No matching places found.'),
                     ),
-                  if (provider.selectedLocation case final location?)
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: 12,
-                      child: _LocationPopup(
-                        location: location,
-                        onClose: _clearSearch,
+                  if (provider.directionsOpen)
+                    Positioned.fill(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: _DirectionsDraggableSheet(
+                          provider: provider,
+                          onClose: () {
+                            if (_isSelectingDirectionsOrigin) {
+                              setState(
+                                () => _isSelectingDirectionsOrigin = false,
+                              );
+                            }
+                            provider.cancelDirections();
+                          },
+                        ),
                       ),
                     ),
+                  if (!provider.directionsOpen)
+                    if (provider.selectedLocation case final location?)
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: 12,
+                        child: _LocationPopup(
+                          location: location,
+                          onClose: _clearSearch,
+                          onDirections: () =>
+                              provider.startDirectionsTo(location),
+                        ),
+                      ),
                   if (provider.selectedCheckpoint case final checkpoint?)
                     Positioned(
                       left: 0,
@@ -2132,38 +2587,6 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         ),
                       ),
-                    )
-                  else if (selectedCircle != null)
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: 12,
-                      child: Card(
-                        elevation: 7,
-                        child: ListTile(
-                          leading: const Icon(Icons.location_on),
-                          title: Text(
-                            selectedCircle.name.isEmpty
-                                ? 'Safety Circle member'
-                                : selectedCircle.name,
-                          ),
-                          subtitle: Text(
-                            '${selectedCircle.latitude.toStringAsFixed(6)}, '
-                            '${selectedCircle.longitude.toStringAsFixed(6)}\n'
-                            '${selectedCircle.accuracy == null ? '' : 'Accuracy ±${selectedCircle.accuracy!.round()} m\n'}'
-                            'Updated ${selectedCircle.capturedAt.toLocal()}',
-                          ),
-                          isThreeLine: true,
-                          trailing: IconButton(
-                            tooltip: 'Close member location',
-                            onPressed: () {
-                              setState(() => _selectedCircleKey = null);
-                              _queueLocationProjection();
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
-                        ),
-                      ),
                     ),
                 ],
               );
@@ -2201,6 +2624,15 @@ class _MapScreenState extends State<MapScreen> {
       onTapListener: (gesture) {
         if (gesture.gestureState != GestureState.ended) return;
         final coordinate = gesture.point.coordinates;
+        if (_isSelectingDirectionsOrigin) {
+          setState(() => _isSelectingDirectionsOrigin = false);
+          provider.setDirectionsOrigin(
+            coordinate.lat.toDouble(),
+            coordinate.lng.toDouble(),
+            label: 'Selected on map',
+          );
+          return;
+        }
         if (_isSelectingDangerousRoute) {
           unawaited(_selectDangerousRoutePoint(provider, coordinate));
           return;
@@ -2222,10 +2654,19 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Widget _buildSearch(MapProvider provider) {
-    return Material(
-      elevation: 4,
-      borderRadius: BorderRadius.circular(16),
-      color: Colors.white,
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppPalette.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2407502E),
+            blurRadius: 18,
+            offset: Offset(0, 7),
+          ),
+        ],
+      ),
       child: TextField(
         key: const ValueKey('map-search-field'),
         controller: _searchController,
@@ -2233,8 +2674,8 @@ class _MapScreenState extends State<MapScreen> {
         textInputAction: TextInputAction.search,
         onSubmitted: _search,
         decoration: InputDecoration(
-          hintText: 'Search locations in Vietnam',
-          prefixIcon: const Icon(Icons.search),
+          hintText: 'Search location or checkpoint',
+          prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: provider.isSearching
               ? const Padding(
                   padding: EdgeInsets.all(14),
@@ -2250,17 +2691,20 @@ class _MapScreenState extends State<MapScreen> {
                       IconButton(
                         tooltip: 'Clear',
                         onPressed: _clearSearch,
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(Icons.close_rounded),
                       ),
                     IconButton(
                       tooltip: 'Search',
                       onPressed: _search,
-                      icon: const Icon(Icons.search),
+                      icon: const Icon(Icons.search_rounded),
                     ),
                   ],
                 ),
+          filled: false,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 16),
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(vertical: 15),
         ),
         onChanged: _onSearchChanged,
       ),
@@ -2273,6 +2717,13 @@ class _MapScreenState extends State<MapScreen> {
     required double longitude,
     required double distanceMeters,
   }) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_CREATE',
+      action: 'create checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<CreateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
@@ -2286,15 +2737,28 @@ class _MapScreenState extends State<MapScreen> {
       name: draft.name,
       description: draft.description,
       riskLevel: draft.riskLevel,
+      visibility: draft.visibility,
+      expiresAt: draft.expiresAt,
       latitude: latitude,
       longitude: longitude,
     );
+    if (created && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final requiresReview =
+        context
+            .read<CredibilityProvider?>()
+            ?.accessFor('CHECKPOINT_CREATE')
+            ?.requiresReview ==
+        true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           created
-              ? 'Checkpoint submitted and waiting for moderator approval.'
+              ? draft.visibility == 'private' && !requiresReview
+                    ? 'Private checkpoint saved. Only you can see it.'
+                    : 'Checkpoint submitted and waiting for moderator approval.'
               : provider.viewError ?? 'Unable to create checkpoint.',
         ),
       ),
@@ -2305,6 +2769,13 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     CheckpointModel checkpoint,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_UPDATE',
+      action: 'update checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final draft = await showModalBottomSheet<UpdateCheckpointDraft>(
       context: context,
       isScrollControlled: true,
@@ -2312,6 +2783,8 @@ class _MapScreenState extends State<MapScreen> {
       builder: (_) => UpdateCheckpointSheet(
         initialName: checkpoint.name,
         initialDescription: checkpoint.description ?? '',
+        initialVisibility: checkpoint.visibility,
+        initialExpiresAt: checkpoint.expiresAt,
       ),
     );
     if (draft == null || !mounted) return;
@@ -2319,13 +2792,27 @@ class _MapScreenState extends State<MapScreen> {
       checkpoint: checkpoint,
       name: draft.name,
       description: draft.description,
+      visibility: draft.visibility,
+      expiresAt: draft.expiresAt,
     );
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
+    final directPrivateUpdate =
+        draft.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('CHECKPOINT_UPDATE')
+                ?.requiresReview !=
+            true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Update request submitted for moderator approval.'
+              ? directPrivateUpdate
+                    ? 'Private checkpoint updated.'
+                    : 'Update request submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the update request.',
         ),
       ),
@@ -2336,12 +2823,32 @@ class _MapScreenState extends State<MapScreen> {
     MapProvider provider,
     CheckpointModel checkpoint,
   ) async {
+    if (!await _ensureCredibilityAccess(
+      'CHECKPOINT_DELETE',
+      action: 'delete checkpoints',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final directPrivateDelete =
+        checkpoint.visibility == 'private' &&
+        context
+                .read<CredibilityProvider?>()
+                ?.accessFor('CHECKPOINT_DELETE')
+                ?.requiresReview !=
+            true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Request checkpoint deletion?'),
-        content: const Text(
-          'The checkpoint remains visible until a map moderator approves the deletion.',
+        title: Text(
+          directPrivateDelete
+              ? 'Delete private checkpoint?'
+              : 'Request checkpoint deletion?',
+        ),
+        content: Text(
+          directPrivateDelete
+              ? 'This private checkpoint will be deleted immediately.'
+              : 'The checkpoint remains visible until a map moderator approves the deletion.',
         ),
         actions: [
           TextButton(
@@ -2350,25 +2857,291 @@ class _MapScreenState extends State<MapScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Submit request'),
+            child: Text(directPrivateDelete ? 'Delete' : 'Submit request'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     final success = await provider.requestCheckpointDelete(checkpoint);
+    if (success && mounted) {
+      await context.read<CredibilityProvider?>()?.fetchAccessStatus();
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           success
-              ? 'Deletion request submitted for moderator approval.'
+              ? directPrivateDelete
+                    ? 'Private checkpoint deleted.'
+                    : 'Deletion request submitted for moderator approval.'
               : provider.viewError ?? 'Unable to submit the deletion request.',
         ),
       ),
     );
   }
+
+  Future<bool> _ensureCredibilityAccess(
+    String featureCode, {
+    required String action,
+    bool showConditions = true,
+  }) async {
+    final provider = context.read<CredibilityProvider?>();
+    if (provider == null) {
+      await _showAccessUnavailable(action);
+      return false;
+    }
+    var decision = provider.accessFor(featureCode);
+    if (decision == null) {
+      await provider.fetchAccessStatus();
+      if (!mounted) return false;
+      decision = provider.accessFor(featureCode);
+    }
+    if (decision == null) {
+      await _showAccessUnavailable(action, provider.accessErrorMessage);
+      return false;
+    }
+    if (decision.isAllowed &&
+        showConditions &&
+        (decision.requiresReview || decision.maxUsage != null)) {
+      return await _confirmConditionalAccess(action, decision);
+    }
+    if (decision.isAllowed) return true;
+
+    final currentScore = provider.accessStatus?.score;
+    final requiredScore = decision!.requiredScore;
+    final scoreText = currentScore == null
+        ? ''
+        : ' Current score: $currentScore.';
+    final requiredText = requiredScore > 0
+        ? ' This action requires at least $requiredScore credibility points.'
+        : '';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Feature unavailable'),
+        content: Text(
+          'You cannot $action at your current credibility level.'
+          '$requiredText$scoreText',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    return false;
+  }
+
+  Future<void> _showAccessUnavailable(
+    String action, [
+    String? detail,
+  ]) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Unable to verify access'),
+      content: Text(
+        detail?.trim().isNotEmpty == true
+            ? detail!
+            : 'Access for $action could not be checked. Check your connection and try again.',
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+
+  Future<bool> _confirmConditionalAccess(
+    String action,
+    CredibilityFeatureAccessModel decision,
+  ) async {
+    final details = <String>[];
+    if (decision.requiresReview) {
+      details.add(
+        'A moderator must approve this action before it takes effect.',
+      );
+    }
+    if (decision.maxUsage != null) {
+      details.add(
+        '${decision.remainingUsage ?? 0} of ${decision.maxUsage} submissions remain in the current quota window.',
+      );
+    }
+    if (decision.resetAt != null) {
+      details.add('Quota resets at ${decision.resetAt!.toLocal()}.');
+    }
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Credibility conditions'),
+            content: Text(details.join('\n\n')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text('Continue to $action'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
 }
+
+class _StickyCommentSheetBody extends StatefulWidget {
+  const _StickyCommentSheetBody({
+    required this.padding,
+    required this.horizontalPadding,
+    required this.commentsEnabled,
+    required this.builder,
+    super.key,
+  });
+
+  final EdgeInsetsGeometry padding;
+  final double horizontalPadding;
+  final bool commentsEnabled;
+  final Widget Function(BuildContext context, GlobalKey commentsKey) builder;
+
+  @override
+  State<_StickyCommentSheetBody> createState() =>
+      _StickyCommentSheetBodyState();
+}
+
+class _StickyCommentSheetBodyState extends State<_StickyCommentSheetBody> {
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _viewportKey = GlobalKey();
+  final GlobalKey _commentsKey = GlobalKey();
+  final GlobalKey _composerKey = GlobalKey();
+  bool _commentsActive = false;
+  bool _visibilityCheckScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_scheduleVisibilityCheck);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StickyCommentSheetBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.commentsEnabled && _commentsActive) {
+      _commentsActive = false;
+    }
+    _scheduleVisibilityCheck();
+  }
+
+  void _scheduleVisibilityCheck() {
+    if (_visibilityCheckScheduled) return;
+    _visibilityCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityCheckScheduled = false;
+      if (mounted) _updateCommentVisibility();
+    });
+  }
+
+  void _updateCommentVisibility() {
+    if (!widget.commentsEnabled) return;
+    final commentsBox = _commentsKey.currentContext?.findRenderObject();
+    final viewportBox = _viewportKey.currentContext?.findRenderObject();
+    if (commentsBox is! RenderBox ||
+        viewportBox is! RenderBox ||
+        !commentsBox.hasSize ||
+        !viewportBox.hasSize) {
+      return;
+    }
+    final commentsTop = commentsBox.localToGlobal(Offset.zero).dy;
+    final commentsBottom = commentsTop + commentsBox.size.height;
+    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+    final viewportBottom = viewportTop + viewportBox.size.height;
+    final composerBox = _composerKey.currentContext?.findRenderObject();
+    final composerHeight = composerBox is RenderBox && composerBox.hasSize
+        ? composerBox.size.height
+        : 0.0;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final nextActive = shouldShowStickyCommentComposer(
+      isActive: _commentsActive,
+      keyboardVisible: keyboardVisible,
+      commentsTop: commentsTop,
+      commentsBottom: commentsBottom,
+      viewportTop: viewportTop,
+      viewportBottom: viewportBottom,
+      composerHeight: composerHeight,
+    );
+    if (nextActive != _commentsActive) {
+      setState(() => _commentsActive = nextActive);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_scheduleVisibilityCheck)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final userType = context.select<SessionProvider, String?>(
+      (provider) => provider.currentUser?.userType,
+    );
+    final canCreateComment =
+        widget.commentsEnabled &&
+        (userType == 'Customer' || userType == 'Supporter');
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    _scheduleVisibilityCheck();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            key: _viewportKey,
+            controller: _scrollController,
+            padding: widget.padding,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: widget.builder(context, _commentsKey),
+          ),
+        ),
+        if (canCreateComment)
+          Offstage(
+            offstage: !_commentsActive,
+            child: DecoratedBox(
+              key: _composerKey,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                border: Border(
+                  top: BorderSide(color: Theme.of(context).dividerColor),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                minimum: EdgeInsets.fromLTRB(
+                  widget.horizontalPadding,
+                  0,
+                  widget.horizontalPadding,
+                  MainBottomNavigation.sosBodyOverlap +
+                      (keyboardVisible ? 4 : 8),
+                ),
+                child: const MapCommentComposer(),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+const _pendingMapReferenceNotice = Text(
+  'This item is awaiting moderation. For reference only. Reporting is available after approval.',
+);
 
 class _DangerousRouteDetailsSheet extends StatelessWidget {
   const _DangerousRouteDetailsSheet({
@@ -2392,94 +3165,139 @@ class _DangerousRouteDetailsSheet extends StatelessWidget {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.78,
       ),
-      child: SingleChildScrollView(
+      child: _StickyCommentSheetBody(
+        key: ValueKey('route-comments-${route.id}'),
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-        child: Column(
+        horizontalPadding: 20,
+        commentsEnabled: route.status.toLowerCase() == 'approved',
+        builder: (context, commentsKey) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  route.name,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                ),
-              ),
-              IconButton(
-                onPressed: onClose,
-                icon: const Icon(Icons.close),
-                tooltip: 'Close route details',
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              _DetailChip(
-                icon: Icons.warning_amber_rounded,
-                label: '${route.riskLevel} risk',
-                color: Color(_MapScreenState._riskColor(route.riskLevel)),
-              ),
-              _DetailChip(
-                icon: Icons.fact_check_outlined,
-                label: route.status,
-                color: const Color(0xFF356B8C),
-              ),
-            ],
-          ),
-          if (route.imageUrl case final imageUrl?) ...[
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Image.network(
-                imageUrl.startsWith('http')
-                    ? imageUrl
-                    : '${ApiConfig.baseUrl}$imageUrl',
-                height: 180,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  height: 96,
-                  alignment: Alignment.center,
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  child: const Text('Route photo unavailable'),
-                ),
-              ),
-            ),
-          ],
-          if (route.description?.isNotEmpty == true) ...[
-            const SizedBox(height: 14),
-            Text(route.description!),
-          ],
-          if (route.pendingChangeStatus == 'pending')
-            const Text('A route change is waiting for moderator approval.'),
-          if (onEdit != null || onDelete != null) ...[
-            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit'),
+                  child: Text(
+                    route.name,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Delete'),
-                  ),
+                IconButton(
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Close route details',
                 ),
               ],
             ),
-          ],
-          if (route.status.toLowerCase() == 'approved')
-            MapCommentSection(targetType: 'dangerous_route', targetId: route.id),
+            Wrap(
+              spacing: 8,
+              children: [
+                _DetailChip(
+                  icon: Icons.warning_amber_rounded,
+                  label: '${route.riskLevel} risk',
+                  color: Color(_MapScreenState._riskColor(route.riskLevel)),
+                ),
+                _DetailChip(
+                  icon: Icons.fact_check_outlined,
+                  label: route.status,
+                  color: const Color(0xFF356B8C),
+                ),
+                _DetailChip(
+                  icon: route.visibility == 'private'
+                      ? Icons.lock_outline
+                      : Icons.public,
+                  label: route.visibility,
+                  color: const Color(0xFF6B5B95),
+                ),
+              ],
+            ),
+            if (route.imageUrl case final imageUrl?) ...[
+              const SizedBox(height: 14),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Image.network(
+                  imageUrl.startsWith('http')
+                      ? imageUrl
+                      : '${ApiConfig.baseUrl}$imageUrl',
+                  height: 180,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    height: 96,
+                    alignment: Alignment.center,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    child: const Text('Route photo unavailable'),
+                  ),
+                ),
+              ),
+            ],
+            if (route.description?.isNotEmpty == true) ...[
+              const SizedBox(height: 14),
+              Text(route.description!),
+            ],
+            const SizedBox(height: 10),
+            Text(
+              route.expiresAt == null
+                  ? 'Active until manually turned off'
+                  : 'Active until ${_formatMapExpiry(route.expiresAt!)}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (route.pendingChangeStatus == 'pending')
+              const Text('A route change is waiting for moderator approval.'),
+            if (onEdit != null || onDelete != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onDelete,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Delete'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (route.createdBy?.trim().isNotEmpty == true)
+              _DetailRow(
+                icon: Icons.person_outline,
+                title: 'Created by',
+                value: route.createdBy!,
+                onTap: () => SosUserProfilePopup.showMapCreator(
+                  context,
+                  targetType: 'dangerous_route',
+                  targetId: route.id,
+                ),
+              ),
+            if (route.status.toLowerCase() == 'pending')
+              _pendingMapReferenceNotice,
+            if (route.status.toLowerCase() == 'approved')
+              ReportEntryButton(
+                target: ReportTarget(
+                  type: 'dangerous_route',
+                  id: route.id,
+                  name: route.name,
+                ),
+                label: 'Report this route',
+              ),
+            if (route.status.toLowerCase() == 'approved')
+              MapCommentSection(
+                key: commentsKey,
+                targetType: 'dangerous_route',
+                targetId: route.id,
+              ),
           ],
         ),
       ),
@@ -2506,51 +3324,87 @@ class _DangerZoneDetailsSheet extends StatelessWidget {
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.78,
           ),
-          child: SingleChildScrollView(
+          child: _StickyCommentSheetBody(
+            key: ValueKey('zone-comments-${zone.id}'),
             padding: const EdgeInsets.all(16),
-            child: Column(
+            horizontalPadding: 16,
+            commentsEnabled: zone.status.toLowerCase() == 'approved',
+            builder: (context, commentsKey) => Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-              Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, color: color),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      zone.name,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
+                Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded, color: color),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        zone.name,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: onClose,
-                    tooltip: 'Close danger zone details',
-                    icon: const Icon(Icons.close),
+                    IconButton(
+                      onPressed: onClose,
+                      tooltip: 'Close danger zone details',
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [Chip(label: Text('${zone.riskLevel} risk'))],
+                ),
+                if (zone.description?.isNotEmpty == true) ...[
+                  const SizedBox(height: 8),
+                  Text(zone.description!),
+                ],
+                if (updated != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Updated ${updated.day.toString().padLeft(2, '0')}/'
+                    '${updated.month.toString().padLeft(2, '0')}/${updated.year} '
+                    '${updated.hour.toString().padLeft(2, '0')}:'
+                    '${updated.minute.toString().padLeft(2, '0')}',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-              ),
-              Wrap(
-                spacing: 8,
-                children: [Chip(label: Text('${zone.riskLevel} risk'))],
-              ),
-              if (zone.description?.isNotEmpty == true) ...[
-                const SizedBox(height: 8),
-                Text(zone.description!),
-              ],
-              if (updated != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 Text(
-                  'Updated ${updated.day.toString().padLeft(2, '0')}/'
-                  '${updated.month.toString().padLeft(2, '0')}/${updated.year} '
-                  '${updated.hour.toString().padLeft(2, '0')}:'
-                  '${updated.minute.toString().padLeft(2, '0')}',
+                  zone.expiresAt == null
+                      ? 'Active until manually turned off'
+                      : 'Active until ${_formatMapExpiry(zone.expiresAt!)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-              ],
-              if (zone.status.toLowerCase() == 'approved')
-                MapCommentSection(targetType: 'danger_zone', targetId: zone.id),
+                if (zone.createdBy?.trim().isNotEmpty == true)
+                  _DetailRow(
+                    icon: Icons.person_outline,
+                    title: 'Created by',
+                    value: zone.createdBy!,
+                    onTap: () => SosUserProfilePopup.showMapCreator(
+                      context,
+                      targetType: 'danger_zone',
+                      targetId: zone.id,
+                    ),
+                  ),
+                if (zone.status.toLowerCase() == 'pending')
+                  _pendingMapReferenceNotice,
+                if (zone.status.toLowerCase() == 'approved')
+                  ReportEntryButton(
+                    target: ReportTarget(
+                      type: 'danger_zone',
+                      id: zone.id,
+                      name: zone.name,
+                    ),
+                    label: 'Report this zone',
+                  ),
+                if (zone.status.toLowerCase() == 'approved')
+                  MapCommentSection(
+                    key: commentsKey,
+                    targetType: 'danger_zone',
+                    targetId: zone.id,
+                  ),
               ],
             ),
           ),
@@ -2594,9 +3448,12 @@ class _CheckpointDetailsSheet extends StatelessWidget {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.78,
         ),
-        child: SingleChildScrollView(
+        child: _StickyCommentSheetBody(
+          key: ValueKey('checkpoint-comments-${checkpoint.id}'),
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-          child: Column(
+          horizontalPadding: 20,
+          commentsEnabled: checkpoint.status.toLowerCase() == 'approved',
+          builder: (context, commentsKey) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Center(
@@ -2668,6 +3525,13 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                               label: _statusLabel(checkpoint.status),
                               color: const Color(0xFF356B8C),
                             ),
+                            _DetailChip(
+                              icon: checkpoint.visibility == 'private'
+                                  ? Icons.lock_outline
+                                  : Icons.public,
+                              label: checkpoint.visibility,
+                              color: const Color(0xFF6B5B95),
+                            ),
                           ],
                         ),
                       ],
@@ -2694,11 +3558,23 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   icon: Icons.person_outline,
                   title: 'Created by',
                   value: checkpoint.createdBy!,
+                  onTap: () => SosUserProfilePopup.showMapCreator(
+                    context,
+                    targetType: 'checkpoint',
+                    targetId: checkpoint.id,
+                  ),
                 ),
               _DetailRow(
                 icon: Icons.schedule_outlined,
                 title: 'Reported',
                 value: _formatDate(checkpoint.createdAt),
+              ),
+              _DetailRow(
+                icon: Icons.timer_outlined,
+                title: 'Active until',
+                value: checkpoint.expiresAt == null
+                    ? 'Manually turned off'
+                    : _formatMapExpiry(checkpoint.expiresAt!),
               ),
               const SizedBox(height: 12),
               if (checkpoint.pendingChangeStatus == 'pending') ...[
@@ -2728,8 +3604,6 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ),
                 ),
               ),
-              if (checkpoint.status.toLowerCase() == 'approved')
-                MapCommentSection(targetType: 'checkpoint', targetId: checkpoint.id),
               if (checkpoint.isOwnedByCurrentUser &&
                   checkpoint.status == 'approved' &&
                   checkpoint.pendingChangeStatus != 'pending') ...[
@@ -2754,6 +3628,23 @@ class _CheckpointDetailsSheet extends StatelessWidget {
                   ],
                 ),
               ],
+              if (checkpoint.status.toLowerCase() == 'pending')
+                _pendingMapReferenceNotice,
+              if (checkpoint.status.toLowerCase() == 'approved')
+                ReportEntryButton(
+                  target: ReportTarget(
+                    type: 'checkpoint',
+                    id: checkpoint.id,
+                    name: checkpoint.name,
+                  ),
+                  label: 'Report this checkpoint',
+                ),
+              if (checkpoint.status.toLowerCase() == 'approved')
+                MapCommentSection(
+                  key: commentsKey,
+                  targetType: 'checkpoint',
+                  targetId: checkpoint.id,
+                ),
             ],
           ),
         ),
@@ -2827,11 +3718,13 @@ class _DetailRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.value,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -2852,7 +3745,18 @@ class _DetailRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 1),
-              Text(value, style: Theme.of(context).textTheme.bodyMedium),
+              if (onTap == null)
+                Text(value, style: Theme.of(context).textTheme.bodyMedium)
+              else
+                InkWell(
+                  onTap: onTap,
+                  child: Text(
+                    value,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -2898,6 +3802,365 @@ class _ProjectedCircleLocation {
 
   final Offset position;
   final bool isEdge;
+}
+
+class _CircleMemberLocationSheet extends StatefulWidget {
+  const _CircleMemberLocationSheet({required this.locationKey});
+
+  final String locationKey;
+
+  @override
+  State<_CircleMemberLocationSheet> createState() =>
+      _CircleMemberLocationSheetState();
+}
+
+class _CircleMemberLocationSheetState
+    extends State<_CircleMemberLocationSheet> {
+  Timer? _clock;
+  bool _closeScheduled = false;
+  bool _addressLoading = false;
+  DateTime? _addressRequestedAt;
+  CircleLiveLocation? _addressLocation;
+  String? _address;
+
+  void _updateAddress(MapProvider provider, CircleLiveLocation location) {
+    if (_addressLoading) return;
+    final previous = _addressLocation;
+    // About 100 m: avoid reverse-geocoding each GPS sample.
+    final moved =
+        previous == null ||
+        (previous.latitude - location.latitude).abs() > 0.0009 ||
+        (previous.longitude - location.longitude).abs() > 0.0009;
+    if (!moved && _address != null) return;
+    if (_addressRequestedAt != null &&
+        DateTime.now().difference(_addressRequestedAt!) <
+            const Duration(minutes: 1)) {
+      if (moved) _address = null;
+      return;
+    }
+    _addressLoading = true;
+    _addressRequestedAt = DateTime.now();
+    _addressLocation = location;
+    _address = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final address = await provider.resolveCircleAddress(widget.locationKey);
+      if (!mounted) return;
+      setState(() {
+        _addressLoading = false;
+        _address = address;
+      });
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  void _closeAfterBuild() {
+    if (_closeScheduled) return;
+    _closeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).maybePop();
+    });
+  }
+
+  String _circleLabelFor(
+    CircleLiveLocation location,
+    SafetyCircleProvider circles,
+  ) {
+    final own = circles.ownCircle;
+    if (own?.id == location.circleId) {
+      return own!.owner.id == location.userId
+          ? 'Owner Circle'
+          : '${own.owner.name}\'s Circle';
+    }
+    for (final membership in circles.memberships) {
+      if (membership.id != location.circleId) continue;
+      return membership.ownerName.trim().toLowerCase() ==
+              location.name.trim().toLowerCase()
+          ? 'Owner Circle'
+          : '${membership.ownerName}\'s Circle';
+    }
+    return 'Safety Circle';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<MapProvider>();
+    final location = provider.circleLocations
+        .where((item) => item.key == widget.locationKey)
+        .firstOrNull;
+    final now = DateTime.now();
+    if (location == null ||
+        (location.expiresAt != null && !location.expiresAt!.isAfter(now))) {
+      _closeAfterBuild();
+      return const SizedBox.shrink();
+    }
+
+    final live = isLiveLocation(
+      location,
+      now: now,
+      realtimeConnected: provider.circleRealtimeConnected,
+    );
+    _updateAddress(provider, location);
+    final device = live && location.device?.isFresh(now) == true
+        ? location.device
+        : null;
+    final viewer = provider.currentMapLocation;
+    final distance =
+        viewer != null &&
+            now.difference(viewer.timestamp) < const Duration(minutes: 2)
+        ? provider.distanceFromCurrent(location.latitude, location.longitude)
+        : null;
+    final circleLabel = _circleLabelFor(
+      location,
+      context.watch<SafetyCircleProvider>(),
+    );
+    final displayName = location.name.trim().isEmpty
+        ? 'Safety Circle member'
+        : location.name.trim();
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+          ),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _MemberInfoAvatar(
+                        name: displayName,
+                        avatarUrl: location.avatarUrl,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              displayName,
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 6),
+                            _LocationStatusChip(live: live, label: circleLabel),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close member information',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  _MemberLocationRow(
+                    icon: Icons.schedule_outlined,
+                    label: 'Last Updated',
+                    value: formatLiveLocationAge(location.capturedAt, now: now),
+                  ),
+                  const SizedBox(height: 12),
+                  _MemberLocationRow(
+                    icon: Icons.location_on_outlined,
+                    label: 'Address',
+                    value: _address ?? unknownLiveLocationAddress,
+                  ),
+                  const SizedBox(height: 12),
+                  _MemberLocationRow(
+                    icon: Icons.gps_fixed,
+                    label: 'GPS accuracy',
+                    value: location.accuracy == null
+                        ? 'Unavailable'
+                        : '±${location.accuracy!.round()} m',
+                  ),
+                  const SizedBox(height: 12),
+                  _MemberLocationRow(
+                    icon: Icons.straighten,
+                    label: 'Distance from you',
+                    value: distance == null
+                        ? 'Unavailable'
+                        : distance < 1000
+                        ? '${distance.round()} m'
+                        : '${(distance / 1000).toStringAsFixed(1)} km',
+                  ),
+                  const SizedBox(height: 12),
+                  _MemberLocationRow(
+                    icon: Icons.battery_std,
+                    label: 'Battery',
+                    value: device?.batteryPercentage == null
+                        ? 'Unavailable'
+                        : '${device!.batteryPercentage}%',
+                  ),
+                  if (!live) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF4E5),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            color: Color(0xFF9A5B00),
+                          ),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'The last known location may no longer be accurate.',
+                              style: TextStyle(color: Color(0xFF714200)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MemberInfoAvatar extends StatelessWidget {
+  const _MemberInfoAvatar({required this.name, required this.avatarUrl});
+
+  final String name;
+  final String? avatarUrl;
+
+  String get _initial {
+    final trimmed = name.trim();
+    return trimmed.isEmpty
+        ? '?'
+        : String.fromCharCode(trimmed.runes.first).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      color: const Color(0xFFD5F5EA),
+      alignment: Alignment.center,
+      child: Text(
+        _initial,
+        style: const TextStyle(
+          color: Color(0xFF0F766E),
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    final url = avatarUrl?.trim();
+    return ClipOval(
+      child: SizedBox.square(
+        dimension: 64,
+        child: url == null || url.isEmpty
+            ? fallback
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                loadingBuilder: (_, image, progress) =>
+                    progress == null ? image : fallback,
+                errorBuilder: (_, _, _) => fallback,
+              ),
+      ),
+    );
+  }
+}
+
+class _LocationStatusChip extends StatelessWidget {
+  const _LocationStatusChip({required this.live, required this.label});
+
+  final bool live;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: live ? const Color(0xFFDDF8EC) : const Color(0xFFE9ECEB),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        color: live ? const Color(0xFF087A55) : const Color(0xFF59635F),
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
+class _MemberLocationRow extends StatelessWidget {
+  const _MemberLocationRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(value, style: Theme.of(context).textTheme.bodyLarge),
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
 class _CircleMemberAvatar extends StatelessWidget {
@@ -3019,10 +4282,15 @@ class _SearchResults extends StatelessWidget {
 }
 
 class _LocationPopup extends StatelessWidget {
-  const _LocationPopup({required this.location, required this.onClose});
+  const _LocationPopup({
+    required this.location,
+    required this.onClose,
+    required this.onDirections,
+  });
 
   final LocationDetail location;
   final VoidCallback onClose;
+  final VoidCallback onDirections;
 
   @override
   Widget build(BuildContext context) {
@@ -3037,22 +4305,54 @@ class _LocationPopup extends StatelessWidget {
       ),
     ].where((row) => row.$2.trim().isNotEmpty);
 
-    return Card(
-      elevation: 7,
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Container(
+      key: const ValueKey('location-detail-popup'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppPalette.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x3807502E),
+            blurRadius: 26,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 15, 8, 15),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [AppPalette.headerStart, AppPalette.headerEnd],
+              ),
+            ),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.only(top: 3, right: 10),
-                  child: Icon(Icons.location_on, color: Color(0xFF8A2D1D)),
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.24),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.location_on_rounded,
+                    color: Colors.white,
+                    size: 27,
+                  ),
                 ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -3061,15 +4361,25 @@ class _LocationPopup extends StatelessWidget {
                         location.name.isEmpty
                             ? 'Selected location'
                             : location.name,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       if (location.display.isNotEmpty) ...[
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           location.display,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.82),
+                            fontSize: 12,
+                            height: 1.3,
+                          ),
                         ),
                       ],
                     ],
@@ -3078,27 +4388,95 @@ class _LocationPopup extends StatelessWidget {
                 IconButton(
                   tooltip: 'Close location details',
                   onPressed: onClose,
-                  icon: const Icon(Icons.close),
+                  style: IconButton.styleFrom(foregroundColor: Colors.white),
+                  icon: const Icon(Icons.close_rounded),
                 ),
               ],
             ),
-            const Divider(),
-            ...rows.map(
-              (row) => Padding(
-                padding: const EdgeInsets.only(top: 4, right: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 108,
-                      child: Text(
-                        row.$1,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 14, 15, 15),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final row in rows)
+                  _LocationDetailLine(label: row.$1, value: row.$2),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: onDirections,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const ui.Size.fromHeight(50),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(15),
                       ),
                     ),
-                    Expanded(child: Text(row.$2)),
-                  ],
+                    icon: const Icon(Icons.directions_rounded),
+                    label: const Text('Directions'),
+                  ),
                 ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocationDetailLine extends StatelessWidget {
+  const _LocationDetailLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (label) {
+      'Street' => Icons.signpost_outlined,
+      'Ward' => Icons.location_city_outlined,
+      'District' => Icons.apartment_rounded,
+      'City / Province' => Icons.map_outlined,
+      _ => Icons.my_location_rounded,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        decoration: BoxDecoration(
+          color: AppPalette.ground,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: AppPalette.primaryDark),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      color: AppPalette.textMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    value,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppPalette.text,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -3106,6 +4484,554 @@ class _LocationPopup extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DirectionsEndpointsCard extends StatelessWidget {
+  const _DirectionsEndpointsCard({
+    required this.origin,
+    required this.destination,
+    required this.onOriginTap,
+    required this.onClose,
+  });
+
+  final String origin;
+  final String destination;
+  final VoidCallback onOriginTap;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    elevation: 8,
+    margin: EdgeInsets.zero,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      child: Row(
+        children: [
+          const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.my_location, size: 20, color: Color(0xFF2563EB)),
+              SizedBox(height: 4),
+              Text('⋮', style: TextStyle(color: Colors.grey, height: 0.8)),
+              SizedBox(height: 4),
+              Icon(Icons.location_on, size: 22, color: Color(0xFFB42318)),
+            ],
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  key: const ValueKey('directions-origin-field'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onOriginTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            origin,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const Icon(Icons.edit_location_alt_outlined, size: 20),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 10,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      destination,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Close directions',
+            onPressed: onClose,
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _DirectionsOriginPicker extends StatefulWidget {
+  const _DirectionsOriginPicker({required this.provider});
+
+  final MapProvider provider;
+
+  @override
+  State<_DirectionsOriginPicker> createState() =>
+      _DirectionsOriginPickerState();
+}
+
+class _DirectionsOriginPickerState extends State<_DirectionsOriginPicker> {
+  final _controller = TextEditingController();
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    _debounce?.cancel();
+    final query = value.trim();
+    if (query.isEmpty) {
+      widget.provider.clearDirectionsOriginSearch();
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      widget.provider.searchDirectionsOrigins(query);
+    });
+  }
+
+  Future<void> _select(LocationSuggestion suggestion) async {
+    final selected = await widget.provider.selectDirectionsOrigin(suggestion);
+    if (mounted && selected) Navigator.of(context).pop(false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      flexibleSpace: const AppHeaderBackground(),
+      titleSpacing: 0,
+      title: TextField(
+        key: const ValueKey('directions-origin-search-field'),
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.search,
+        onChanged: _onChanged,
+        onSubmitted: widget.provider.searchDirectionsOrigins,
+        decoration: const InputDecoration(
+          hintText: 'Choose starting location',
+          border: InputBorder.none,
+        ),
+      ),
+    ),
+    body: AnimatedBuilder(
+      animation: widget.provider,
+      builder: (context, _) {
+        final provider = widget.provider;
+        final loading =
+            provider.directionsOriginSearchStatus == MapSearchStatus.loading;
+        return Column(
+          children: [
+            ListTile(
+              key: const ValueKey('directions-pick-origin-on-map'),
+              leading: const CircleAvatar(child: Icon(Icons.location_on)),
+              title: const Text('Choose on map'),
+              subtitle: const Text('Tap a point directly on the map'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).pop(true),
+            ),
+            if (loading) const LinearProgressIndicator(),
+            const Divider(height: 1),
+            if (provider.directionsOriginSearchError case final error?)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            Expanded(
+              child: provider.directionsOriginSuggestions.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          loading
+                              ? 'Searching…'
+                              : 'Enter an address or place name, or choose a point on the map.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyLarge,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: provider.directionsOriginSuggestions.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final place =
+                            provider.directionsOriginSuggestions[index];
+                        return ListTile(
+                          leading: const CircleAvatar(
+                            child: Icon(Icons.place_outlined),
+                          ),
+                          title: Text(
+                            place.name.isEmpty ? place.display : place.name,
+                          ),
+                          subtitle: Text(
+                            place.address.isEmpty
+                                ? place.display
+                                : place.address,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: loading ? null : () => _select(place),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _DirectionsPanel extends StatelessWidget {
+  const _DirectionsPanel({
+    required this.provider,
+    required this.onClose,
+    required this.scrollController,
+  });
+
+  final MapProvider provider;
+  final VoidCallback onClose;
+  final ScrollController scrollController;
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = provider.directionsPlan;
+    final loading = provider.directionsStatus == MapDirectionsStatus.loading;
+
+    String durationText(double seconds) {
+      final minutes = (seconds / 60).ceil();
+      if (minutes < 60) return '$minutes min';
+      final remaining = minutes % 60;
+      return '${minutes ~/ 60} hr${remaining == 0 ? '' : ' $remaining min'}';
+    }
+
+    return Card(
+      elevation: 8,
+      margin: EdgeInsets.zero,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+        children: [
+          Center(
+            child: Container(
+              width: 44,
+              height: 5,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(99),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Directions',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    if (plan != null)
+                      Text(
+                        '${(plan.distanceMeters / 1000).toStringAsFixed(1)} km'
+                        ' · ${durationText(plan.durationSeconds)}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close directions',
+                onPressed: onClose,
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          if (loading) const LinearProgressIndicator(),
+          if (provider.directionsError case final error?)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (plan != null) ...[
+            const Divider(),
+            Text(
+              'Distance: '
+              '${(plan.distanceMeters / 1000).toStringAsFixed(1)} km',
+            ),
+            Text(
+              'Estimated travel time: ${durationText(plan.durationSeconds)}',
+            ),
+            Text(
+              'Estimated arrival: '
+              '${TimeOfDay.fromDateTime(plan.estimatedArrivalAt.toLocal()).format(context)}',
+            ),
+            if (plan.riskAssessment case final assessment?) ...[
+              const SizedBox(height: 14),
+              _RouteRiskCard(
+                assessment: assessment,
+                recommendationReason: plan.recommendationReason,
+              ),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Turn-by-turn directions',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            for (var index = 0; index < plan.steps.length; index++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  '${index + 1}. '
+                  '${plan.steps[index].instruction.isEmpty ? 'Continue' : plan.steps[index].instruction} '
+                  '(${plan.steps[index].distanceMeters.round()} m)',
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RouteRiskCard extends StatelessWidget {
+  const _RouteRiskCard({
+    required this.assessment,
+    required this.recommendationReason,
+  });
+
+  final MapRouteRiskAssessment assessment;
+  final String? recommendationReason;
+
+  @override
+  Widget build(BuildContext context) {
+    final level = assessment.level.toLowerCase();
+    final color = switch (level) {
+      'critical' => const Color(0xFFB4232B),
+      'high' => const Color(0xFFE5484D),
+      'medium' => const Color(0xFFE18A00),
+      _ => AppPalette.primaryDark,
+    };
+    final warningCount = assessment.warnings.length;
+    return Container(
+      key: const ValueKey('directions-risk-assessment'),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(
+                  warningCount == 0
+                      ? Icons.shield_rounded
+                      : Icons.warning_amber_rounded,
+                  color: color,
+                ),
+              ),
+              const SizedBox(width: 11),
+              const Expanded(
+                child: Text(
+                  'Route risk',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  '${assessment.score.round()}/100 · ${level.toUpperCase()}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            warningCount == 0
+                ? 'No active public hazards were detected along this route.'
+                : '$warningCount active hazard${warningCount == 1 ? '' : 's'} detected along this route.',
+            style: const TextStyle(fontWeight: FontWeight.w600, height: 1.35),
+          ),
+          if (recommendationReason?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 5),
+            Text(
+              recommendationReason!.trim(),
+              style: const TextStyle(
+                color: AppPalette.textMuted,
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+          ],
+          for (final warning in assessment.warnings) ...[
+            const SizedBox(height: 10),
+            _RouteRiskWarningTile(warning: warning, color: color),
+          ],
+          const SizedBox(height: 9),
+          const Text(
+            'Estimated from active public reports. This does not guarantee that a route is safe.',
+            style: TextStyle(
+              color: AppPalette.textMuted,
+              fontSize: 10,
+              height: 1.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RouteRiskWarningTile extends StatelessWidget {
+  const _RouteRiskWarningTile({required this.warning, required this.color});
+
+  final MapRouteRiskWarning warning;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (warning.type) {
+      'checkpoint' => Icons.shield_outlined,
+      'dangerous_route' => Icons.route_outlined,
+      'danger_zone' => Icons.crisis_alert_rounded,
+      _ => Icons.warning_amber_rounded,
+    };
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 21),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        warning.name,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    Text(
+                      warning.severity.toUpperCase(),
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  warning.message,
+                  style: const TextStyle(
+                    color: AppPalette.textMuted,
+                    fontSize: 11,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DirectionsDraggableSheet extends StatelessWidget {
+  const _DirectionsDraggableSheet({
+    required this.provider,
+    required this.onClose,
+  });
+
+  final MapProvider provider;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => DraggableScrollableSheet(
+    expand: false,
+    initialChildSize: 0.34,
+    minChildSize: 0.12,
+    maxChildSize: 0.68,
+    snap: true,
+    snapSizes: const [0.12, 0.34, 0.68],
+    builder: (context, scrollController) => Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: _DirectionsPanel(
+        provider: provider,
+        onClose: onClose,
+        scrollController: scrollController,
+      ),
+    ),
+  );
 }
 
 class _MessageCard extends StatelessWidget {
@@ -3123,6 +5049,14 @@ class _MessageCard extends StatelessWidget {
       child: Padding(padding: const EdgeInsets.all(12), child: Text(message)),
     );
   }
+}
+
+String _formatMapExpiry(DateTime value) {
+  final local = value.toLocal();
+  return '${local.day.toString().padLeft(2, '0')}/'
+      '${local.month.toString().padLeft(2, '0')}/${local.year} '
+      '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
 }
 
 class _MapError extends StatelessWidget {

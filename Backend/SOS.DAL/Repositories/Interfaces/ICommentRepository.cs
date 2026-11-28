@@ -1,4 +1,5 @@
 using SOS.DAL.Repositories.Models;
+using SOS.DAL.ExternalServices.Models;
 
 namespace SOS.DAL.Repositories.Interfaces;
 
@@ -25,11 +26,10 @@ public interface ICommentRepository
         Guid targetId,
         CancellationToken cancellationToken);
 
-    Task<bool> HasRecentDuplicateAsync(
+    Task<IReadOnlyList<string>> GetRecentContentsAsync(
         Guid authorUserId,
         string targetType,
         Guid targetId,
-        string content,
         DateTime since,
         CancellationToken cancellationToken);
 
@@ -40,6 +40,7 @@ public interface ICommentRepository
         Guid? parentCommentId,
         string content,
         DateTime createdAt,
+        CommentModerationAnalysis moderation,
         CancellationToken cancellationToken);
 
     Task<CommentDeleteData?> GetDeleteDataAsync(Guid commentId, CancellationToken cancellationToken);

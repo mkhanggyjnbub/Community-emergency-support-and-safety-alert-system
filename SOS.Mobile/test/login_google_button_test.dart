@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:community_emergency_sos/app/theme.dart';
@@ -59,6 +59,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'login offers an explicit guest entry without creating a session',
+    (tester) async {
+      var entered = false;
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: auth,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: LoginScreen(onContinueAsGuest: () => entered = true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Continue as guest'));
+      await tester.tap(find.text('Continue as guest'));
+      expect(entered, isTrue);
+      expect(repository.calls, 0);
+      expect(session.hasAuthenticatedSession, isFalse);
+    },
+  );
   testWidgets(
     'Android Google button is tappable with blank credentials and has a full touch target',
     (tester) async {

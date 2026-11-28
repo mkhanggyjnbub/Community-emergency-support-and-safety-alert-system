@@ -3,13 +3,24 @@ import 'package:flutter/foundation.dart';
 import '../data/repositories/violation_behavior_repository.dart';
 import '../models/app_failure.dart';
 import '../models/violation_behavior_model.dart';
+import '../services/signalr_service.dart';
 
 enum ViolationBehaviorStatus { idle, loading, ready, error }
 
 class ViolationBehaviorProvider extends ChangeNotifier {
-  ViolationBehaviorProvider(this._repository);
+  ViolationBehaviorProvider(this._repository, {SignalRService? realtime}) {
+    if (realtime != null) {
+      _realtimeSubscriptions.add(
+        realtime.onViolationCatalogChanged((_) => _refreshIfLoaded()),
+      );
+      _realtimeSubscriptions.add(
+        realtime.onDomainReconnected(_refreshIfLoaded),
+      );
+    }
+  }
 
   final ViolationBehaviorRepository _repository;
+  final List<RealtimeSubscription> _realtimeSubscriptions = [];
   int _requestId = 0;
   bool _disposed = false;
 
@@ -66,10 +77,19 @@ class ViolationBehaviorProvider extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  void _refreshIfLoaded() {
+    if (_disposed || status == ViolationBehaviorStatus.idle) return;
+    load(search: search, severity: severity, audience: audience);
+  }
+
   @override
   void dispose() {
     _disposed = true;
     _requestId++;
+    for (final unsubscribe in _realtimeSubscriptions) {
+      unsubscribe();
+    }
+    _realtimeSubscriptions.clear();
     super.dispose();
   }
 }

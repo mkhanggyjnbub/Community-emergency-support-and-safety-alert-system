@@ -7,7 +7,6 @@ const userRoutes = Object.freeze({
   circle: "pages/safety-circle/safety-circle.html",
   map: "pages/map/map.html",
   notifications: "pages/notification/notification.html",
-  settings: "pages/settings/settings.html",
 });
 
 const sharedHeader = document.querySelector('[data-component="navbar"]');
@@ -123,4 +122,8 @@ async function personalizeHome() {
   }
 }
 document.querySelector("[data-session-retry]").addEventListener("click", personalizeHome);
-void personalizeHome();
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  void mountLayout().then(personalizeHome);
+});
+void personalizeHome().finally(() => import("../app.js"));

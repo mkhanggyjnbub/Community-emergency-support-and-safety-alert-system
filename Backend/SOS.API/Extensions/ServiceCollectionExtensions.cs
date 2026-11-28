@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using SOS.DAL.Database;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.OData;
@@ -18,13 +21,31 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddHttpContextAccessor();
+        services.AddScoped<SOS.DAL.Repositories.Interfaces.IReportAccessContext, HttpReportAccessContext>();
+        services.AddScoped<SOS.DAL.Repositories.Interfaces.IActivityContextAccessor, HttpActivityContextAccessor>();
         services.AddControllers()
             .ConfigureApiBehaviorOptions(ApiBehaviorConfiguration.Configure)
             .AddOData(options =>
                 options.Select().Filter().OrderBy().SetMaxTop(100).Count().Expand()
             );
-        services.AddSignalR();
+        services.AddSignalR(options => options.AddFilter<SOS.API.Hubs.SafetyAlertSessionFilter>());
+        services.AddSingleton<IAccountRealtimePublisher, AccountRealtimePublisher>();
+        services.AddSingleton<IReportRealtimePublisher, ReportRealtimePublisher>();
+        services.AddScoped<ReportChangeBuffer>();
+        services.AddScoped<ReportSaveInterceptor>();
+        services.AddScoped<ReportTransactionInterceptor>();
+        services.AddScoped<AccountChangeBuffer>();
+        services.AddScoped<AccountSaveInterceptor>();
+        services.AddScoped<AccountTransactionInterceptor>();
+        services.AddDbContext<SosDbContext>((provider, options) => options.AddInterceptors(
+            provider.GetRequiredService<AccountSaveInterceptor>(),
+            provider.GetRequiredService<AccountTransactionInterceptor>(),
+            provider.GetRequiredService<ReportSaveInterceptor>(),
+            provider.GetRequiredService<ReportTransactionInterceptor>()));
         services.AddSingleton<INotificationRealtimePublisher, NotificationRealtimePublisher>();
+        services.AddSingleton<ISosRealtimePublisher, SosRealtimePublisher>();
+        services.AddSingleton<ICredibilitySupportRealtimePublisher, CredibilitySupportRealtimePublisher>();
         services.AddSingleton<ILiveLocationRealtimePublisher, LiveLocationRealtimePublisher>();
         services.AddSingleton<ICheckpointRealtimePublisher, CheckpointRealtimePublisher>();
         services.AddSingleton<IDangerousRouteRealtimePublisher, DangerousRouteRealtimePublisher>();
@@ -57,6 +78,10 @@ public static class ServiceCollectionExtensions
 
         services.AddAuthorization(options => options.AddPolicy("StaffAccountManagement", policy =>
             policy.RequireAuthenticatedUser().RequireClaim(AuthConstants.LoginTypeClaim, AuthConstants.StaffLoginType)));
+        services.AddAuthorization(options => options.AddPolicy("RequestEvidenceAccess", policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireRole("Administrator")
+                .RequireClaim(AuthConstants.LoginTypeClaim, AuthConstants.StaffLoginType)));
         services.AddRateLimiter(AuthRateLimitConfiguration.Configure);
         services.AddBusinessLogic(configuration);
 

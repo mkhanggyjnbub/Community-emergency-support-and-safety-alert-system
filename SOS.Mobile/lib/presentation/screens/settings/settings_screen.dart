@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import '../../components/logout_action_tile.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -17,9 +20,9 @@ import '../../../providers/profile_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
 import '../../../providers/auth_provider.dart';
 import '../../components/main_bottom_navigation.dart';
-import '../../components/main_page_header.dart';
 import '../../components/main_tabs.dart';
 import '../../components/display_skeleton.dart';
+import '../../components/notification_bell.dart';
 import '../evidence/evidence_management_screen.dart';
 import 'personal_information_screen.dart';
 
@@ -34,6 +37,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late Future<_ProfileData> _profileData;
   bool _changingEvidenceAccess = false;
   bool _changingEvidencePin = false;
+  bool _recoveringEvidencePin = false;
   late Future<PasswordStatus> _passwordStatus;
 
   @override
@@ -45,6 +49,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<ProfileProvider>().fetchProfile();
     });
+  }
+
+  Widget _logoutTile() {
+    final sharing = context.read<LiveLocationSharingService>();
+    final auth = context.watch<AuthProvider>();
+    return LogoutActionTile(
+      key: const ValueKey('profile-logout-action'),
+      enabled: !auth.isLoading,
+      prepareLogout: () =>
+          sharing.stop(requestTimeout: const Duration(seconds: 3)),
+      logout: auth.logout,
+    );
   }
 
   Future<void> _loadContactSummary() async {
@@ -73,7 +89,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     await context.read<SessionProvider>().refreshProfile();
     if (!mounted) return;
-    setState(() => _profileData = _loadProfile());
+    setState(() {
+      _profileData = _loadProfile();
+    });
   }
 
   Future<void> _openContactSettings() async {
@@ -81,66 +99,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     await context.read<SessionProvider>().refreshProfile();
     if (!mounted) return;
-    setState(() => _profileData = _loadProfile());
+    setState(() {
+      _profileData = _loadProfile();
+    });
     await _loadContactSummary();
   }
 
   Future<void> _openPersonalInformation(UserModel user) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => PersonalInformationScreen(user: user)),
-    );
+    await context.read<ProfileProvider>().fetchProfile(force: true);
     if (!mounted) return;
-    await context.read<SessionProvider>().refreshProfile();
+    final latest = context.read<SessionProvider>().currentUser;
+    if (latest == null || latest.id != user.id) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const PersonalInformationScreen()),
+    );
   }
 
-  Future<void> _changeEvidenceAccess(
+  Future<bool> _initializeEvidence(
     UserModel user,
     EvidenceAccessStatus access,
-    bool enabled,
   ) async {
-    if (_changingEvidenceAccess) return;
+    if (access.isEnabled) return true;
+    if (_changingEvidenceAccess) return false;
     if (!context.read<ConnectivityProvider>().isOnline) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Connect to the internet to change Evidence access.'),
+          content: Text('Connect to the internet to start Evidence.'),
         ),
       );
-      return;
+      return false;
     }
     final evidenceProvider = context.read<EvidenceProvider>();
-    String? pin;
-    String? confirmation;
-    if (enabled) {
-      final values = await _showPinDialog(confirm: !access.hasPin);
-      if (values == null) return;
-      pin = values.$1;
-      confirmation = values.$2;
-    }
+    final values = await _showPinDialog(confirm: !access.hasPin);
+    if (values == null) return false;
+    final pin = values.$1;
+    final confirmation = values.$2;
 
     setState(() => _changingEvidenceAccess = true);
     try {
-      if (enabled && !access.hasPin) {
-        await evidenceProvider.createPin(user.id, pin!, confirmation!);
+      if (!access.hasPin) {
+        await evidenceProvider.createPin(user.id, pin, confirmation!);
       } else {
-        await evidenceProvider.setAccess(user.id, enabled, pin: pin);
+        await evidenceProvider.setAccess(user.id, true, pin: pin);
       }
-      if (!mounted) return;
-      setState(() => _profileData = _loadProfile());
+      if (!mounted) return false;
+      setState(() {
+        _profileData = _loadProfile();
+      });
+      return true;
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_evidenceAccessError(error, enabling: enabled))),
-      );
+      if (!mounted) return false;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_evidenceAccessError(error))));
+      return false;
     } finally {
       if (mounted) setState(() => _changingEvidenceAccess = false);
     }
   }
 
-  String _evidenceAccessError(Object error, {required bool enabling}) {
+  String _evidenceAccessError(Object error) {
     if (error is AppFailure) return error.message;
-    return enabling
-        ? 'Cannot connect to the Evidence API. Make sure the backend is running on port 5080.'
-        : 'Unable to disable Evidence: $error';
+    return 'Cannot connect to the Evidence API. Make sure the backend is running on port 5080.';
   }
 
   Future<void> _changeEvidencePin(UserModel user) async {
@@ -193,6 +213,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _recoverEvidencePin(UserModel user) async {
+    if (_recoveringEvidencePin) return;
+    if (!context.read<ConnectivityProvider>().isOnline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Connect to the internet to recover the Evidence PIN.'),
+        ),
+      );
+      return;
+    }
+
+    final provider = context.read<EvidenceProvider>();
+    setState(() => _recoveringEvidencePin = true);
+    try {
+      final expiresInSeconds = await provider.requestPinRecovery(user.id);
+      if (!mounted) return;
+      final recoveryToken = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _EvidenceRecoveryOtpDialog(
+          email: user.email,
+          initialSeconds: expiresInSeconds,
+          onVerify: (otp) => provider.verifyPinRecoveryOtp(user.id, otp),
+          onResend: () => provider.requestPinRecovery(user.id),
+        ),
+      );
+      if (recoveryToken == null || !mounted) return;
+
+      final pins = await showDialog<(String, String)>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const _ResetEvidencePinDialog(),
+      );
+      if (pins == null || !mounted) return;
+      await provider.resetPin(user.id, recoveryToken, pins.$1, pins.$2);
+      if (!mounted) return;
+      setState(() {
+        _profileData = _loadProfile();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A new Evidence PIN has been created.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_evidenceRecoveryError(error))));
+    } finally {
+      if (mounted) setState(() => _recoveringEvidencePin = false);
+    }
+  }
+
+  String _evidenceRecoveryError(Object error) => error is AppFailure
+      ? error.message
+      : 'Unable to recover the Evidence PIN. Please try again.';
+
   Future<(String, String?)?> _showPinDialog({required bool confirm}) async {
     return showDialog<(String, String?)>(
       context: context,
@@ -208,13 +284,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _openEvidence(EvidenceAccessStatus access) async {
-    if (!access.isEnabled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Turn Evidence on before opening it.')),
-      );
-      return;
-    }
+  Future<void> _openEvidence(
+    UserModel user,
+    EvidenceAccessStatus access,
+  ) async {
+    if (!access.isEnabled && !await _initializeEvidence(user, access)) return;
+    if (!mounted) return;
     final evidenceProvider = context.read<EvidenceProvider>();
     evidenceProvider.lock();
     await Navigator.of(context).push(
@@ -241,8 +316,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final horizontalPadding = width > 640 ? (width - 600) / 2 : 20.0;
     return Scaffold(
       backgroundColor: AppPalette.ground,
-      appBar: MainPageHeader(
-        title: 'Profile',
+      appBar: AppBar(
+        flexibleSpace: const AppHeaderBackground(),
+        title: const Text('Profile'),
         leading: BackButton(
           onPressed: () {
             final tabs = MainTabScope.maybeOf(context);
@@ -253,6 +329,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }
           },
         ),
+        actions: const [NotificationBell(), SizedBox(width: 6)],
       ),
       body: ProfileEntrance(
         child: FutureBuilder<_ProfileData>(
@@ -295,6 +372,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.verified_user_outlined,
                   ),
                   const SizedBox(height: 10),
+                  if (user != null &&
+                      [
+                        'customer',
+                        'supporter',
+                      ].contains(user.userType.toLowerCase()))
+                    ProfileActionTile(
+                      icon: Icons.badge_outlined,
+                      title: 'Identity verification · eKYC',
+                      subtitle:
+                          'Document and face checks · verification status',
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.ekyc),
+                    ),
+                  if (user?.userType == 'Customer')
+                    ProfileActionTile(
+                      icon: user?.supporterStatus?.toLowerCase() == 'demoted'
+                          ? Icons.lock_clock_outlined
+                          : Icons.volunteer_activism_outlined,
+                      title: user?.supporterStatus?.toLowerCase() == 'demoted'
+                          ? 'Supporter reinstatement'
+                          : 'Register as Supporter',
+                      subtitle:
+                          user?.supporterStatus?.toLowerCase() == 'demoted'
+                          ? 'View reinstatement eligibility and cooldown'
+                          : 'Verified identity required',
+                      onTap: () => Navigator.pushNamed(
+                        context,
+                        AppRoutes.supporterRegistration,
+                      ),
+                    ),
                   ProfileActionTile(
                     key: const ValueKey('community-credibility-tile'),
                     icon: Icons.verified_user_outlined,
@@ -317,12 +423,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _EvidenceSettingsCard(
                       access: data.evidenceAccess!,
                       changing: _changingEvidenceAccess,
-                      onTap: () => _openEvidence(data.evidenceAccess!),
-                      onChanged: (value) => _changeEvidenceAccess(
-                        user,
-                        data.evidenceAccess!,
-                        value,
-                      ),
+                      onTap: () => _openEvidence(user, data.evidenceAccess!),
+                      onChanged: () =>
+                          _initializeEvidence(user, data.evidenceAccess!),
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -331,6 +434,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'SOS settings',
                     subtitle: 'Manage your SOS message, recording and alerts.',
                     onTap: _openSosSettings,
+                  ),
+                  const SizedBox(height: 10),
+                  ProfileActionTile(
+                    key: const ValueKey('iot-devices-tile'),
+                    icon: Icons.bluetooth_outlined,
+                    title: 'IoT devices',
+                    subtitle: 'Connect and manage your ESP32 Bluetooth device.',
+                    onTap: () =>
+                        Navigator.pushNamed(context, AppRoutes.iotDevices),
                   ),
                   const SizedBox(height: 10),
                   ProfileActionTile(
@@ -392,22 +504,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           'Enter the current PIN and confirm a new 6-digit PIN',
                       onTap: () => _changeEvidencePin(user),
                     ),
+                    const SizedBox(height: 10),
+                    ProfileActionTile(
+                      key: const ValueKey('forgot-evidence-pin-tile'),
+                      icon: Icons.mark_email_unread_outlined,
+                      title: _recoveringEvidencePin
+                          ? 'Sending recovery OTP...'
+                          : 'Forgot Evidence PIN',
+                      subtitle:
+                          'Verify a 60-second email OTP, then create a new PIN',
+                      onTap: () => _recoverEvidencePin(user),
+                    ),
                   ],
                   const SizedBox(height: 10),
-                  ProfileActionTile(
-                    key: const ValueKey('profile-logout-tile'),
-                    icon: Icons.logout_rounded,
-                    title: 'Log out',
-                    subtitle: 'Sign out of your account.',
-                    isDestructive: true,
-                    onTap: () async {
-                      final liveLocation = context
-                          .read<LiveLocationSharingService>();
-                      await liveLocation.stop();
-                      if (!context.mounted) return;
-                      await context.read<AuthProvider>().logout();
-                    },
-                  ),
+                  _logoutTile(),
                 ],
               ),
             );
@@ -757,6 +867,275 @@ class _ChangeEvidencePinDialogState extends State<_ChangeEvidencePinDialog> {
   );
 }
 
+class _EvidenceRecoveryOtpDialog extends StatefulWidget {
+  const _EvidenceRecoveryOtpDialog({
+    required this.email,
+    required this.initialSeconds,
+    required this.onVerify,
+    required this.onResend,
+  });
+
+  final String email;
+  final int initialSeconds;
+  final Future<String> Function(String otp) onVerify;
+  final Future<int> Function() onResend;
+
+  @override
+  State<_EvidenceRecoveryOtpDialog> createState() =>
+      _EvidenceRecoveryOtpDialogState();
+}
+
+class _EvidenceRecoveryOtpDialogState
+    extends State<_EvidenceRecoveryOtpDialog> {
+  final _otpController = TextEditingController();
+  Timer? _timer;
+  late int _secondsLeft;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _startCountdown(widget.initialSeconds);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _otpController.dispose();
+    super.dispose();
+  }
+
+  void _startCountdown(int seconds) {
+    _timer?.cancel();
+    _secondsLeft = seconds.clamp(1, 60);
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      if (_secondsLeft <= 1) {
+        timer.cancel();
+        setState(() => _secondsLeft = 0);
+      } else {
+        setState(() => _secondsLeft--);
+      }
+    });
+  }
+
+  Future<void> _verify() async {
+    if (_submitting) return;
+    final otp = _otpController.text.trim();
+    if (_secondsLeft == 0) {
+      setState(() => _error = 'This OTP has expired. Send a new code.');
+      return;
+    }
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      setState(() => _error = 'OTP must contain exactly 6 digits.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final recoveryToken = await widget.onVerify(otp);
+      if (mounted) Navigator.pop(context, recoveryToken);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is AppFailure
+              ? error.message
+              : 'Unable to verify the OTP.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _resend() async {
+    if (_submitting || _secondsLeft > 0) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final seconds = await widget.onResend();
+      if (!mounted) return;
+      _otpController.clear();
+      setState(() => _startCountdown(seconds));
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is AppFailure
+              ? error.message
+              : 'Unable to send a new OTP.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const ValueKey('evidence-recovery-otp-dialog'),
+    icon: const Icon(Icons.mark_email_read_outlined, size: 36),
+    title: const Text('Verify your email'),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Enter the 6-digit OTP sent to ${widget.email}. The code expires in 60 seconds.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 18),
+          TextField(
+            key: const ValueKey('evidence-recovery-otp-field'),
+            controller: _otpController,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 6,
+            textAlign: TextAlign.center,
+            onChanged: (_) => setState(() => _error = null),
+            onSubmitted: (_) => _verify(),
+            decoration: InputDecoration(
+              labelText: 'Email OTP',
+              counterText: '',
+              helperText: _secondsLeft > 0
+                  ? 'Expires in ${_secondsLeft}s'
+                  : 'OTP expired',
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              key: const ValueKey('evidence-recovery-otp-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _submitting ? null : () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        key: const ValueKey('resend-evidence-recovery-otp-button'),
+        onPressed: _submitting || _secondsLeft > 0 ? null : _resend,
+        child: const Text('Send new OTP'),
+      ),
+      FilledButton(
+        key: const ValueKey('verify-evidence-recovery-otp-button'),
+        onPressed: _submitting || _secondsLeft == 0 ? null : _verify,
+        child: Text(_submitting ? 'Verifying…' : 'Verify OTP'),
+      ),
+    ],
+  );
+}
+
+class _ResetEvidencePinDialog extends StatefulWidget {
+  const _ResetEvidencePinDialog();
+
+  @override
+  State<_ResetEvidencePinDialog> createState() =>
+      _ResetEvidencePinDialogState();
+}
+
+class _ResetEvidencePinDialogState extends State<_ResetEvidencePinDialog> {
+  final _pinController = TextEditingController();
+  final _confirmationController = TextEditingController();
+  bool _hidePin = true;
+  bool _hideConfirmation = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    _confirmationController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final pin = _pinController.text;
+    final confirmation = _confirmationController.text;
+    if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
+      setState(() => _error = 'PIN must contain exactly 6 digits.');
+      return;
+    }
+    if (pin != confirmation) {
+      setState(() => _error = 'The two new PIN values do not match.');
+      return;
+    }
+    Navigator.pop(context, (pin, confirmation));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const ValueKey('reset-evidence-pin-dialog'),
+    icon: const Icon(Icons.lock_reset_outlined, size: 36),
+    title: const Text('Create a new Evidence PIN'),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Enter the same 6-digit PIN twice.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 18),
+          _EvidencePinField(
+            controller: _pinController,
+            label: 'New PIN',
+            autofocus: true,
+            obscureText: _hidePin,
+            textInputAction: TextInputAction.next,
+            onVisibilityPressed: () => setState(() => _hidePin = !_hidePin),
+            onChanged: (_) => setState(() => _error = null),
+          ),
+          const SizedBox(height: 14),
+          _EvidencePinField(
+            controller: _confirmationController,
+            label: 'Confirm new PIN',
+            obscureText: _hideConfirmation,
+            textInputAction: TextInputAction.done,
+            onVisibilityPressed: () =>
+                setState(() => _hideConfirmation = !_hideConfirmation),
+            onChanged: (_) => setState(() => _error = null),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              key: const ValueKey('reset-evidence-pin-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const ValueKey('confirm-reset-evidence-pin-button'),
+        onPressed: _submit,
+        child: const Text('Create new PIN'),
+      ),
+    ],
+  );
+}
+
 class _EvidencePinField extends StatelessWidget {
   const _EvidencePinField({
     required this.controller,
@@ -800,7 +1179,7 @@ class _EvidencePinField extends StatelessWidget {
       labelText: label,
       counterText: '',
       filled: true,
-      fillColor: const Color(0xFFF6F9F8),
+      fillColor: AppPalette.ground,
       prefixIcon: const Icon(Icons.pin_outlined),
       suffixIcon: IconButton(
         tooltip: obscureText ? 'Show PIN' : 'Hide PIN',
@@ -862,7 +1241,7 @@ class _EvidenceSettingsCard extends StatelessWidget {
   final EvidenceAccessStatus access;
   final bool changing;
   final VoidCallback onTap;
-  final ValueChanged<bool> onChanged;
+  final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -895,15 +1274,18 @@ class _EvidenceSettingsCard extends StatelessWidget {
       ),
       subtitle: Text(
         access.isEnabled
-            ? 'ON · PIN required to open'
-            : 'OFF · Evidence remains safely stored',
+            ? 'STARTED · PIN required to open'
+            : 'NOT STARTED · Create a PIN to start',
       ),
       trailing: changing
           ? const SizedBox.square(
               dimension: 24,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : Switch(value: access.isEnabled, onChanged: onChanged),
+          : Switch(
+              value: access.isEnabled,
+              onChanged: access.isEnabled ? null : (_) => onChanged(),
+            ),
     ),
   );
 }

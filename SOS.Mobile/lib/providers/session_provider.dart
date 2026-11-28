@@ -23,6 +23,8 @@ class SessionProvider extends ChangeNotifier {
   bool _signingOut = false;
   Future<bool>? _refreshFuture;
   Future<void> _sessionMutation = Future.value();
+  UserModel? _unpersistedUser;
+  int? _unpersistedVersion;
   int get sessionVersion => _sessionVersion;
 
   SessionState state = SessionState.initializing;
@@ -37,30 +39,27 @@ class SessionProvider extends ChangeNotifier {
   bool get canUseRemoteServices => state == SessionState.authenticated;
 
   Future<void> initialize() async {
+    if (_disposed || _signingOut) return;
+    final version = _sessionVersion;
     state = SessionState.initializing;
     errorMessage = null;
     _notify();
     try {
       final user = await _repository.readCurrentUser();
       final storedAccessToken = await _repository.readAccessToken();
-      if (_disposed) return;
+      if (_disposed || _signingOut || version != _sessionVersion) return;
       final tokenUserId = storedAccessToken == null
           ? null
           : JwtAccessToken.activeSubject(storedAccessToken);
-      final hasDevelopmentSession =
-          kDebugMode &&
-          user != null &&
-          storedAccessToken?.isNotEmpty == true &&
-          JwtAccessToken.subject(storedAccessToken!) == null;
       currentUser = user;
-      state = user != null && (tokenUserId == user.id || hasDevelopmentSession)
-          ? SessionState.authenticated
+      // Local token inspection restores cached/offline access only. The backend
+      // must confirm the session before remote services are enabled.
+      state = user != null && tokenUserId == user.id
+          ? SessionState.authenticatedOffline
           : SessionState.unauthenticated;
-      accessToken = state == SessionState.authenticated
-          ? storedAccessToken
-          : null;
+      accessToken = null;
     } catch (_) {
-      if (_disposed) return;
+      if (_disposed || _signingOut || version != _sessionVersion) return;
       currentUser = null;
       accessToken = null;
       state = SessionState.error;
@@ -73,6 +72,7 @@ class SessionProvider extends ChangeNotifier {
     if (_disposed || _signingOut || state != SessionState.unauthenticated) {
       return false;
     }
+    final version = _sessionVersion;
     final repository = _repository;
     if (repository is! RefreshTokenSessionRepository) return false;
     final refreshRepository = repository as RefreshTokenSessionRepository;
@@ -81,14 +81,14 @@ class SessionProvider extends ChangeNotifier {
       final user = currentUser ?? await repository.readCurrentUser();
       final refreshToken = await refreshRepository.readRefreshToken();
       final storedAccessToken = await repository.readAccessToken();
-      if (_disposed || _signingOut) return false;
+      if (_disposed || _signingOut || version != _sessionVersion) return false;
       if (user == null || refreshToken == null || refreshToken.isEmpty) {
         return false;
       }
       final tokenOwner = storedAccessToken == null
           ? null
           : JwtAccessToken.subject(storedAccessToken);
-      if (tokenOwner != null && tokenOwner != user.id) return false;
+      if (tokenOwner != user.id) return false;
       currentUser = user;
       accessToken = null;
       state = SessionState.authenticatedOffline;
@@ -96,7 +96,7 @@ class SessionProvider extends ChangeNotifier {
       _notify();
       return true;
     } catch (_) {
-      if (_disposed) return false;
+      if (_disposed || _signingOut || version != _sessionVersion) return false;
       currentUser = null;
       accessToken = null;
       state = SessionState.error;
@@ -104,6 +104,61 @@ class SessionProvider extends ChangeNotifier {
       _notify();
       return false;
     }
+  }
+
+  Future<void> useOfflineSession() async {
+    if (_disposed || _signingOut) return;
+    if (state == SessionState.authenticated && currentUser != null) {
+      state = SessionState.authenticatedOffline;
+      accessToken = null;
+      _notify();
+    } else if (state == SessionState.unauthenticated) {
+      await restoreOfflineSession();
+    }
+  }
+
+  Future<bool> validateOnlineSession(AuthRepository auth) async {
+    if (_disposed || _signingOut) return false;
+    final version = _sessionVersion;
+    final user = currentUser;
+    final token = await _repository.readAccessToken();
+    if (_disposed || _signingOut || version != _sessionVersion) return false;
+    if (user != null &&
+        token != null &&
+        JwtAccessToken.activeSubject(token) == user.id &&
+        auth is AuthSessionValidator) {
+      try {
+        final owner = await (auth as AuthSessionValidator).validateSession();
+        if (_disposed || _signingOut || version != _sessionVersion) {
+          return false;
+        }
+        if (owner != user.id) {
+          await signOut();
+          return false;
+        }
+        final confirmedToken = await _repository.readAccessToken();
+        if (_disposed || _signingOut || version != _sessionVersion) {
+          return false;
+        }
+        if (confirmedToken != null &&
+            JwtAccessToken.activeSubject(confirmedToken) == user.id) {
+          accessToken = confirmedToken;
+          state = SessionState.authenticated;
+          errorMessage = null;
+          _notify();
+          return true;
+        }
+      } on AppFailure catch (error) {
+        if (error.kind != FailureKind.unauthorized) rethrow;
+        final refreshed = await attemptRefresh(
+          auth,
+          throwOnTransientError: true,
+        );
+        if (!refreshed && version == _sessionVersion) await signOut();
+        return refreshed;
+      }
+    }
+    return attemptRefresh(auth, throwOnTransientError: true);
   }
 
   Future<bool> attemptRefresh(
@@ -184,9 +239,10 @@ class SessionProvider extends ChangeNotifier {
     if (JwtAccessToken.activeSubject(accessToken) != user.id) {
       throw StateError('Access token does not belong to the signed-in user.');
     }
+    final persistedUser = _preserveLocalSosSettings(user);
     await _mutateSession(() async {
       if (_disposed || version != _sessionVersion) return;
-      await _repository.establishSession(user, accessToken);
+      await _repository.establishSession(persistedUser, accessToken);
       if (refreshToken != null &&
           _repository is RefreshTokenSessionRepository) {
         await (_repository as RefreshTokenSessionRepository).writeRefreshToken(
@@ -195,11 +251,29 @@ class SessionProvider extends ChangeNotifier {
       }
     });
     if (_disposed || version != _sessionVersion) return;
-    currentUser = user;
+    currentUser = persistedUser;
     this.accessToken = accessToken;
     state = SessionState.authenticated;
     errorMessage = null;
     _notify();
+  }
+
+  UserModel _preserveLocalSosSettings(UserModel remoteUser) {
+    final localUser = currentUser;
+    if (localUser == null ||
+        localUser.id != remoteUser.id ||
+        localUser.sosSettingsUpdatedAt == null) {
+      return remoteUser;
+    }
+    return remoteUser.copyWith(
+      contentTemplate: localUser.contentTemplate,
+      countdownSeconds: localUser.countdownSeconds,
+      autoRecordEvidence: localUser.autoRecordEvidence,
+      notifyContacts: localUser.notifyContacts,
+      notifySafetyCircle: localUser.notifySafetyCircle,
+      useContactSettings: localUser.useContactSettings,
+      sosSettingsUpdatedAt: localUser.sosSettingsUpdatedAt,
+    );
   }
 
   Future<void> updateSosSettings({
@@ -222,41 +296,75 @@ class SessionProvider extends ChangeNotifier {
   }
 
   Future<void> refreshProfile() async {
-    final user = await _repository.readCurrentUser();
-    if (_disposed) return;
-    currentUser = user;
-    if (user == null) {
-      state = SessionState.unauthenticated;
-      accessToken = null;
-    } else if (!hasAuthenticatedSession) {
-      state = SessionState.unauthenticated;
-    }
-    _notify();
+    final version = _sessionVersion;
+    final before = currentUser;
+    // Never replace a confirmed server response with the older disk snapshot
+    // after a local write failure. A successful later profile save/GET repairs it.
+    if (before != null &&
+        before.id == _unpersistedUser?.id &&
+        version == _unpersistedVersion)
+      return;
+    await _mutateSession(() async {
+      if (_disposed ||
+          _signingOut ||
+          version != _sessionVersion ||
+          !identical(before, currentUser))
+        return;
+      final user = await _repository.readCurrentUser();
+      if (_disposed ||
+          _signingOut ||
+          version != _sessionVersion ||
+          !identical(before, currentUser))
+        return;
+      currentUser = user;
+      if (user == null) {
+        state = SessionState.unauthenticated;
+        accessToken = null;
+      } else if (!hasAuthenticatedSession) {
+        state = SessionState.unauthenticated;
+      }
+      _notify();
+    });
   }
 
   Future<void> updateUserLocally(
     UserModel updatedUser, {
     int? expectedSessionVersion,
+    bool Function()? shouldApply,
+    bool publishOnPersistenceFailure = false,
   }) async {
     final version = expectedSessionVersion ?? _sessionVersion;
     bool current() =>
         !_disposed &&
         !_signingOut &&
+        (shouldApply?.call() ?? true) &&
         version == _sessionVersion &&
         currentUser?.id == updatedUser.id;
     if (!current()) return;
     await _mutateSession(() async {
       if (!current()) return;
       final repository = _repository;
-      if (repository is MutableSessionRepository) {
-        await (repository as MutableSessionRepository).writeCurrentUser(
-          updatedUser,
-        );
+      try {
+        if (repository is MutableSessionRepository) {
+          await (repository as MutableSessionRepository).writeCurrentUser(
+            updatedUser,
+          );
+        }
+      } catch (_) {
+        if (current() && publishOnPersistenceFailure) {
+          _unpersistedUser = updatedUser;
+          _unpersistedVersion = version;
+          currentUser = updatedUser;
+          _notify();
+        }
+        rethrow;
       }
+      if (!current()) return;
+      _unpersistedUser = null;
+      _unpersistedVersion = null;
+      currentUser = updatedUser;
+      _notify();
     });
-    if (!current()) return;
-    currentUser = updatedUser;
-    _notify();
   }
 
   Future<void> applyContactSmsContent(

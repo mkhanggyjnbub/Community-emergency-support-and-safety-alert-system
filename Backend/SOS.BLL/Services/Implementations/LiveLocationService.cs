@@ -3,6 +3,7 @@ using SOS.DAL.Entities;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.DAL.Repositories.Models;
 using SOS.BLL.DTOs.SafetyCircles;
+using SOS.BLL.Policies.Credibility;
 
 namespace SOS.BLL.Services.Implementations;
 
@@ -14,14 +15,17 @@ public sealed class LiveLocationService : ILiveLocationService
     private readonly ILiveLocationStore _store;
     private readonly ILiveLocationRealtimePublisher _publisher;
     private readonly TimeProvider _clock;
+    private readonly ICredibilityAccessService? _credibilityAccess;
 
     public LiveLocationService(ISafetyCircleRepository circles, ILiveLocationStore store,
-        ILiveLocationRealtimePublisher publisher, TimeProvider clock)
+        ILiveLocationRealtimePublisher publisher, TimeProvider clock,
+        ICredibilityAccessService? credibilityAccess = null)
     {
         _circles = circles;
         _store = store;
         _publisher = publisher;
         _clock = clock;
+        _credibilityAccess = credibilityAccess;
     }
 
     public async Task<LiveLocationResponse> StartAsync(Guid userId, StartLiveLocationRequest request,
@@ -40,12 +44,12 @@ public sealed class LiveLocationService : ILiveLocationService
         };
         var now = _clock.GetUtcNow();
         var sample = ValidateSample(request.Latitude, request.Longitude, request.Accuracy,
-            request.CapturedAt, now);
+            request.CapturedAt, now, request.Speed, request.Device);
         var state = new LiveLocationStateData(userId, ownCircle.OwnerUser.FullName, sample,
             now, duration is { } value ? now.Add(value) : null);
         _store.Set(state);
         await PublishToEligibleCirclesAsync("LocationSharingStarted", state, now, cancellationToken);
-        return ToResponse(ownCircle.CircleId, state, now);
+        return ToResponse(ownCircle, state, now);
     }
 
     public async Task<LiveLocationResponse> UpdateAsync(Guid userId, UpdateLiveLocationRequest request,
@@ -55,16 +59,16 @@ public sealed class LiveLocationService : ILiveLocationService
         if (_store.Get(userId, now) is null)
             throw new InvalidOperationException("Live location sharing is no longer active.");
         var sample = ValidateSample(request.Latitude, request.Longitude, request.Accuracy,
-            request.CapturedAt, now);
+            request.CapturedAt, now, request.Speed, request.Device);
         if (!_store.TryUpdate(userId, sample, now, out var state) || state is null)
             throw new InvalidOperationException("Live location sharing expired or the sample is older than the latest update.");
         var circles = await EligibleCirclesAsync(userId, cancellationToken);
         foreach (var circle in circles)
             await _publisher.PublishLocationAsync("LocationUpdated", Recipients(circle),
-                ToResponse(circle.CircleId, state, now), cancellationToken);
+                ToResponse(circle, state, now), cancellationToken);
         var ownCircle = circles.FirstOrDefault(circle => circle.OwnerUserId == userId)
             ?? throw new KeyNotFoundException();
-        return ToResponse(ownCircle.CircleId, state, now);
+        return ToResponse(ownCircle, state, now);
     }
 
     public Task<MyLiveLocationStatusResponse> GetStatusAsync(Guid userId)
@@ -95,7 +99,7 @@ public sealed class LiveLocationService : ILiveLocationService
         var states = _store.GetAll(now);
         return visible.Where(circle => circleId is null || circle.CircleId == circleId)
             .SelectMany(circle => states.Where(state => CanShare(circle, state.UserId))
-                .Select(state => ToResponse(circle.CircleId, state, now)))
+                .Select(state => ToResponse(circle, state, now)))
             .ToList();
     }
 
@@ -103,6 +107,11 @@ public sealed class LiveLocationService : ILiveLocationService
         bool consent, CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty || circleId == Guid.Empty) throw new ArgumentException("Invalid circle or user.");
+        if (consent && _credibilityAccess is not null)
+            await _credibilityAccess.EnsureAllowedAsync(
+                userId,
+                CredibilityFeatureCodes.SafetyCircleManage,
+                cancellationToken);
         var member = await _circles.GetMemberByCircleAndUserAsync(circleId, userId, cancellationToken);
         if (member is null || member.Status != "accepted") throw new KeyNotFoundException();
         if (member.LocationSharingConsent == consent) return new LocationConsentResponse(circleId, consent);
@@ -116,7 +125,7 @@ public sealed class LiveLocationService : ILiveLocationService
             var circle = await _circles.GetCircleWithParticipantsAsync(circleId, cancellationToken);
             if (circle is not null)
                 await _publisher.PublishLocationAsync("LocationSharingStarted", Recipients(circle),
-                    ToResponse(circleId, state, _clock.GetUtcNow()), cancellationToken);
+                    ToResponse(circle, state, _clock.GetUtcNow()), cancellationToken);
         }
         return new LocationConsentResponse(circleId, consent);
     }
@@ -162,7 +171,7 @@ public sealed class LiveLocationService : ILiveLocationService
     {
         foreach (var circle in await EligibleCirclesAsync(state.UserId, cancellationToken))
             await _publisher.PublishLocationAsync(eventName, Recipients(circle),
-                ToResponse(circle.CircleId, state, now), cancellationToken);
+                ToResponse(circle, state, now), cancellationToken);
     }
 
     private static bool CanShare(SafetyCircle circle, Guid userId) =>
@@ -170,11 +179,13 @@ public sealed class LiveLocationService : ILiveLocationService
             member.MemberUserId == userId && member.Status == "accepted" && member.LocationSharingConsent);
 
     private static Guid[] Recipients(SafetyCircle circle) =>
-        circle.SafetyCircleMembers.Select(member => member.MemberUserId)
+        circle.SafetyCircleMembers.Where(member => member.Status == "accepted")
+            .Select(member => member.MemberUserId)
             .Append(circle.OwnerUserId).Distinct().ToArray();
 
     private static LiveLocationSampleData ValidateSample(double latitude, double longitude,
-        double? accuracy, DateTimeOffset capturedAt, DateTimeOffset now)
+        double? accuracy, DateTimeOffset capturedAt, DateTimeOffset now,
+        double? speed, LiveDeviceStatus? device)
     {
         if (!double.IsFinite(latitude) || latitude is < -90 or > 90 ||
             !double.IsFinite(longitude) || longitude is < -180 or > 180 ||
@@ -182,12 +193,41 @@ public sealed class LiveLocationService : ILiveLocationService
             capturedAt == default || capturedAt > now.AddSeconds(5) ||
             capturedAt < now.Subtract(MaximumSampleAge))
             throw new ArgumentException("Enter a valid, recent location sample.");
-        return new LiveLocationSampleData(latitude, longitude, accuracy, capturedAt);
+        var validSpeed = speed is { } s && double.IsFinite(s) && s >= 0 ? speed : null;
+        LiveDeviceStatusData? status = null;
+        if (device is not null && device.CapturedAt != default &&
+            device.CapturedAt <= now.AddSeconds(5) && device.CapturedAt >= now.Subtract(Freshness))
+        {
+            var network = device.NetworkType is "wifi" or "mobile" or "ethernet" or "none" or "other"
+                ? device.NetworkType : null;
+            status = new LiveDeviceStatusData(device.CapturedAt,
+                device.BatteryPercentage is >= 0 and <= 100 ? device.BatteryPercentage : null,
+                network);
+        }
+        return new LiveLocationSampleData(latitude, longitude, accuracy, capturedAt, validSpeed, status);
     }
 
-    private static LiveLocationResponse ToResponse(Guid circleId, LiveLocationStateData state, DateTimeOffset now) =>
-        new(circleId, state.UserId, state.DisplayName,
+    private static LiveLocationResponse ToResponse(SafetyCircle circle, LiveLocationStateData state,
+        DateTimeOffset now)
+    {
+        var participant = circle.OwnerUserId == state.UserId
+            ? circle.OwnerUser
+            : circle.SafetyCircleMembers
+                .First(member => member.MemberUserId == state.UserId)
+                .MemberUser;
+        var evocativeName = circle.SafetyCircleMembers
+            .FirstOrDefault(member => member.MemberUserId == state.UserId)
+            ?.EvocativeName;
+        var displayName = string.IsNullOrWhiteSpace(evocativeName)
+            ? participant.FullName
+            : evocativeName.Trim();
+        var device = state.Sample.Device;
+        var liveDevice = device is not null && now - device.CapturedAt <= Freshness
+            ? new LiveDeviceStatus(device.CapturedAt, device.BatteryPercentage, device.NetworkType)
+            : null;
+        return new LiveLocationResponse(circle.CircleId, state.UserId, displayName, participant.AvatarUrl,
             state.Sample.Latitude, state.Sample.Longitude, state.Sample.Accuracy,
             state.Sample.CapturedAt, state.ExpiresAt, state.Sample.CapturedAt.Add(Freshness),
-            now - state.Sample.CapturedAt <= Freshness);
+            now - state.Sample.CapturedAt <= Freshness, state.Sample.Speed, liveDevice);
+    }
 }

@@ -1,7 +1,10 @@
+import 'package:provider/provider.dart';
+import 'package:community_emergency_sos/providers/session_provider.dart';
+import 'package:community_emergency_sos/data/repositories/session_repository.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,15 @@ import 'package:community_emergency_sos/app/theme.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/presentation/components/profile_widgets.dart';
 import 'package:community_emergency_sos/presentation/screens/settings/personal_information_screen.dart';
+
+class _ProfileSessionRepository extends Fake implements SessionRepository {}
+
+Widget _personalInformation(UserModel user) =>
+    ChangeNotifierProvider<SessionProvider>(
+      create: (_) =>
+          SessionProvider(_ProfileSessionRepository())..currentUser = user,
+      child: const PersonalInformationScreen(),
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -152,7 +164,7 @@ void main() {
     );
 
     expect(find.text('Nguyễn Minh An'), findsOneWidget);
-    expect(find.text('Your community profile'), findsOneWidget);
+    expect(find.text('CUSTOMER'), findsOneWidget);
     expect(find.text('test@example.com'), findsOneWidget);
     expect(find.text('Customer'), findsNothing);
     expect(find.text('0 pts'), findsNothing);
@@ -172,12 +184,34 @@ void main() {
     expect(taps, 2);
   });
 
+  for (final verified in [true, false]) {
+    testWidgets('personal information displays eKYC status $verified', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: _personalInformation(
+            UserModel(
+              id: 'ekyc-user',
+              fullName: 'Demo',
+              email: 'demo@example.test',
+              isEkycVerified: verified,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('eKYC'), findsOneWidget);
+      expect(find.text(verified ? 'Verified' : 'Not verified'), findsOneWidget);
+    });
+  }
+
   testWidgets('personal information opens on its own page', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
-        home: const PersonalInformationScreen(
-          user: UserModel(
+        home: _personalInformation(
+          UserModel(
             id: 'test',
             fullName: 'Nguyễn Minh An',
             email: 'test@example.com',
@@ -191,16 +225,68 @@ void main() {
       ),
     );
 
-    expect(find.text('Personal information'), findsOneWidget);
+    expect(find.text('Personal information'), findsNWidgets(2));
     expect(find.text('Full name'), findsOneWidget);
     expect(find.text('Nguyễn Minh An'), findsOneWidget);
     expect(find.text('0901234567'), findsOneWidget);
     expect(find.text('2000-01-02'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('edit-personal-information')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(
       find.byKey(const ValueKey('edit-personal-information')),
       findsOneWidget,
     );
   });
+
+  testWidgets('Supporter personal information shows the original DB address', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: _personalInformation(
+          UserModel(
+            id: 'supporter',
+            fullName: 'Test',
+            email: 'test@example.invalid',
+            userType: 'Supporter',
+            address: 'Vĩnh Long - Trà Ôn',
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Address'), findsOneWidget);
+    expect(find.text('Vĩnh Long - Trà Ôn'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Profile identity card keeps address in personal information only',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: ProfileIdentityCard(
+                user: UserModel(
+                  id: 's',
+                  fullName: 'Test',
+                  email: 'test@example.invalid',
+                  userType: 'Supporter',
+                  address: 'Vĩnh Long - Trà Ôn',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Address'), findsNothing);
+      expect(find.text('Vĩnh Long - Trà Ôn'), findsNothing);
+    },
+  );
 
   testWidgets('profile visual preview', (tester) async {
     const output = String.fromEnvironment('PROFILE_PREVIEW_PATH');

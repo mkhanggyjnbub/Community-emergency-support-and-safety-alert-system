@@ -3,28 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My Profile | Community SOS</title>
+  <title>Profile | Community SOS</title>
   <link rel="stylesheet" href="../../css/style.css">
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/profile.css?v=3">
+  <link rel="stylesheet" href="../../css/pages/profile.css?v=20261119.1">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body class="profile-page">
   <div class="app-shell" data-layout="profile">
 
     <main class="page-content">
-      <div class="page-header">
-        <h1>My Profile</h1>
-      </div>
-
       <div class="profile-container">
         <!-- LEFT COLUMN: Avatar & Quick Info -->
         <div class="profile-sidebar">
           <div class="profile-card">
             <div class="profile-avatar-section">
-              <img src="../../assets/images/community-mark.svg" alt="Avatar" class="profile-avatar" id="avatarImage">
+              <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22128%22%20height%3D%22128%22%20viewBox%3D%220%200%20128%20128%22%3E%3Crect%20width%3D%22128%22%20height%3D%22128%22%20rx%3D%2264%22%20fill%3D%22%23e6edda%22%2F%3E%3Ccircle%20cx%3D%2264%22%20cy%3D%2246%22%20r%3D%2220%22%20fill%3D%22%23647648%22%2F%3E%3Cpath%20d%3D%22M28%20112a36%2036%200%200%201%2072%200%22%20fill%3D%22%23647648%22%2F%3E%3C%2Fsvg%3E" alt="Avatar" class="profile-avatar" id="avatarImage">
               <div class="status-dot"></div>
               <h3 class="profile-name" id="profileName">Loading...</h3>
               <div class="profile-badges">
@@ -34,7 +31,39 @@
             </div>
 
             <ul class="profile-info-list">
-              <li class="profile-info-item">
+              <li class="profile-info-item profile-info-item--action" id="itemCredibilityScore" style="display: none;">
+                <a class="profile-info-button" href="./credibility_management.html" aria-label="View credibility details" title="View credibility details">
+                  <span class="info-label">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
+                    </svg>
+                    Credibility Score
+                  </span>
+                  <span class="profile-info-action">
+                    <strong class="info-value" id="profileCredibilityScore">0</strong>
+                    <svg class="profile-info-action__arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </span>
+                </a>
+              </li>
+              <li class="profile-info-item profile-info-item--action" id="itemSupportPoints" style="display: none;">
+                <a class="profile-info-button" href="./support_point_management.html" aria-label="View Support Points and performance" title="View Support Points and performance">
+                  <span class="info-label">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
+                    </svg>
+                    Support Points
+                  </span>
+                  <span class="profile-info-action">
+                    <strong class="info-value" id="profileSupportPoints">0</strong>
+                    <svg class="profile-info-action__arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </span>
+                </a>
+              </li>
+              <li class="profile-info-item profile-info-item--email">
                 <div class="info-label">
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75" />
@@ -43,13 +72,11 @@
                 </div>
                 <div class="info-value-verified">
                   <span id="profileEmail">...</span>
-                  <span class="verified-tag" id="profileEmailVerified" style="display: none;">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="width: 12px; height: 12px;">
-                      <path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12Zm13.36-1.814a.75.75 0 1 0-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.094l3.75-5.25Z" clip-rule="evenodd" />
-                    </svg>
-                    Verified
-                  </span>
                 </div>
+              </li>
+              <li class="profile-info-item" id="itemEkyc" hidden>
+                <div class="info-label">eKYC</div>
+                <span id="profileEkycStatus" class="profile-ekyc-status">Not verified</span>
               </li>
               <li class="profile-info-item">
                 <div class="info-label">
@@ -71,28 +98,6 @@
                   Jurisdiction
                 </div>
                 <div class="info-value" id="profileJurisdiction">...</div>
-              </li>
-              <li class="profile-info-item profile-info-item--action" id="itemCredibilityScore" style="display: none;">
-                <button type="button" class="profile-info-button" id="openCredibilityDialog" aria-haspopup="dialog" aria-controls="userCredibilityDialog">
-                  <span class="info-label">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
-                    </svg>
-                    Credibility Score
-                  </span>
-                  <span class="info-value" id="profileCredibilityScore">0</span>
-                </button>
-              </li>
-              <li class="profile-info-item profile-info-item--action" id="itemSupportPoints" style="display: none;">
-                <button type="button" class="profile-info-button" id="openSupportPointsDialog" aria-haspopup="dialog" aria-controls="userCredibilityDialog">
-                  <span class="info-label">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
-                    </svg>
-                    Support Points
-                  </span>
-                  <span class="info-value" id="profileSupportPoints">0</span>
-                </button>
               </li>
               <li class="profile-info-item">
                 <div class="info-label">
@@ -176,33 +181,6 @@
                 </div>
               </div>
 
-              <!-- STAFF SPECIFIC SECTION -->
-              <div id="staffSpecificFields" class="profile-role-section" style="display: none;">
-                <h3 class="profile-role-section__title">Staff Operational Details</h3>
-                <div class="form-grid">
-                  <div class="form-group form-group-full">
-                    <label for="displayName">Professional Display Name (Audit Identifier)</label>
-                    <input type="text" id="displayName" value="" disabled>
-                    <div class="input-hint">Displayed on public verification timestamps, emergency pin audits, and peer triage cards.</div>
-                  </div>
-
-                  <div class="form-group">
-                    <label for="timezone">Timezone / Operational Shift</label>
-                    <select id="timezone" disabled>
-                      <option value="UTC+07:00" selected>UTC+07:00 (Indochina Time - APAC Shift)</option>
-                    </select>
-                  </div>
-
-                  <div class="form-group">
-                    <label for="language">Language</label>
-                    <select id="language" disabled>
-                      <option value="en">English (US) - Primary</option>
-                      <option value="vi" selected>Vietnamese - Secondary</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
               <!-- USER SPECIFIC SECTION -->
               <div id="userSpecificFields" class="profile-role-section" style="display: none;">
                 <h3 class="profile-role-section__title">User Account Status</h3>
@@ -221,199 +199,9 @@
             </form>
           </div>
 
-          <dialog class="profile-credibility-dialog" id="userCredibilityDialog" aria-labelledby="userCredibilityTitle">
-            <button type="button" class="profile-credibility-dialog__close" id="closeCredibilityDialog" aria-label="Close credibility panel">&times;</button>
-            <section class="profile-card profile-credibility" id="userCredibilityPanel" hidden aria-labelledby="userCredibilityTitle">
-              <div class="card-header">
-                <div class="card-title-group">
-                  <h2 id="userCredibilityTitle">Community Credibility</h2>
-                  <p>View current scores, point history, violation rules and submit restore requests.</p>
-                </div>
-              </div>
-
-            <nav class="profile-credibility__features" role="tablist" aria-label="Credibility features">
-              <button type="button" id="credibilityTabCurrent" role="tab" aria-selected="true" aria-controls="currentCredibility" data-credibility-tab="currentCredibility">Current Score</button>
-              <button type="button" id="credibilityTabHistory" role="tab" aria-selected="false" aria-controls="credibilityHistory" data-credibility-tab="credibilityHistory">Point History</button>
-              <button type="button" id="credibilityTabPerformance" role="tab" aria-selected="false" aria-controls="supporterPerformance" data-credibility-tab="supporterPerformance" hidden>Performance</button>
-              <button type="button" id="credibilityTabViolations" role="tab" aria-selected="false" aria-controls="violationBehaviors" data-credibility-tab="violationBehaviors">Violation Behaviors</button>
-              <button type="button" id="credibilityTabPenalties" role="tab" aria-selected="false" aria-controls="penalties" data-credibility-tab="penalties">Penalties</button>
-              <button type="button" id="credibilityTabRestore" role="tab" aria-selected="false" aria-controls="credibilityRestoreRequests" data-credibility-tab="credibilityRestoreRequests">Restore Requests</button>
-            </nav>
-
-            <section class="profile-credibility__section" id="currentCredibility" role="tabpanel" aria-labelledby="credibilityTabCurrent" data-credibility-panel>
-              <!-- Customer Credibility View -->
-              <div class="profile-credibility__customer-view" id="customerCredibilityView">
-                <div class="profile-credibility__section-heading">
-                  <div>
-                    <h3 id="currentCredibilityTitle">Community Credibility (Customer)</h3>
-                    <p>Your account credibility level is used for verification and emergency support prioritization.</p>
-                  </div>
-                  <span class="badge" id="currentCredibilityBadge">Good</span>
-                </div>
-
-                <div class="stats-grid customer-stats-grid">
-                  <div class="stat-box customer-stat-box">
-                    <div class="stat-label">Credibility Score</div>
-                    <div class="stat-value" id="currentCredibilityScore">0</div>
-                  </div>
-                  <div class="stat-box customer-stat-box">
-                    <div class="stat-label">Status</div>
-                    <div class="stat-value" id="currentCredibilityStatus" style="font-size: 1.25rem;">Loading</div>
-                  </div>
-                  <div class="stat-box customer-stat-box">
-                    <div class="stat-label">SOS Priority</div>
-                    <div class="stat-value" id="customerPriorityValue" style="font-size: 1.25rem; color: #16a34a;">Standard</div>
-                  </div>
-                </div>
-
-                <div class="supporter-score-container" style="margin-top: 1.25rem;">
-                  <div class="supporter-score-header">
-                    <span class="supporter-score-label">Credibility Score (0 - 100)</span>
-                    <strong class="supporter-score-val" id="customerScoreVal">0 / 100</strong>
-                  </div>
-                  <div class="supporter-score-bar-bg">
-                    <div id="customerScoreBar" class="supporter-score-bar-fill" style="width: 0%;"></div>
-                  </div>
-                  <p class="customer-score-hint" id="customerScoreHint" style="margin: 0.75rem 0 0; font-size: 0.8rem; color: var(--muted);">
-                    💡 Keep your credibility score at <strong>80 or above</strong> so emergency requests can receive higher priority.
-                  </p>
-                </div>
-                <p id="credibilitySummaryFeedback" class="profile-credibility__feedback" role="status" style="margin-top: 0.5rem;"></p>
-              </div>
-
-              <!-- Supporter Credibility View -->
-              <div class="profile-credibility__supporter-view" id="supporterCredibilityView" style="display: none;">
-                <div class="profile-credibility__section-heading">
-                  <div>
-                    <h3 id="supporterPerformanceTitle">Credibility and Support Points (Supporter)</h3>
-                    <p>Overview of your cumulative Support Points and current credibility.</p>
-                  </div>
-                  <span class="badge badge-success" id="supporterStatusBadge">Good</span>
-                </div>
-
-                <div class="supporter-score-container supporter-points-container">
-                  <div class="supporter-score-header">
-                    <span class="supporter-score-label">Support Points</span>
-                    <strong class="supporter-score-val" id="supporterStatPoints">0</strong>
-                  </div>
-                  <p class="supporter-points-hint">Cumulative points · No maximum</p>
-                </div>
-
-                <div class="supporter-score-container">
-                  <div class="supporter-score-header">
-                    <span class="supporter-score-label">Overall Credibility Score</span>
-                    <strong class="supporter-score-val" id="supporterStatScore">0</strong>
-                  </div>
-                  <div class="supporter-score-bar-bg">
-                    <div id="supporterScoreBar" class="supporter-score-bar-fill"></div>
-                  </div>
-                </div>
-
-              </div>
-            </section>
-
-            <section class="profile-credibility__section" id="supporterPerformance" role="tabpanel" aria-labelledby="credibilityTabPerformance" data-credibility-panel hidden>
-              <div class="profile-credibility__section-heading">
-                <div><h3>Supporter Performance</h3><p>Metrics are calculated directly from your rescue tasks.</p></div>
-              </div>
-              <p id="supporterPerformanceFeedback" class="profile-credibility__feedback" role="status"></p>
-              <div class="stats-grid supporter-stats-grid">
-                <div class="stat-box supporter-stat-box"><div class="stat-label">Assigned</div><div class="stat-value" id="performanceAssigned">0</div></div>
-                <div class="stat-box supporter-stat-box"><div class="stat-label">Completed</div><div class="stat-value" id="performanceCompleted">0</div></div>
-                <div class="stat-box supporter-stat-box"><div class="stat-label">Cancelled</div><div class="stat-value" id="performanceCancelled">0</div></div>
-                <div class="stat-box supporter-stat-box"><div class="stat-label">Declined</div><div class="stat-value" id="performanceDeclined">0</div></div>
-                <div class="stat-box supporter-stat-box"><div class="stat-label">Success Rate</div><div class="stat-value" id="performanceSuccess">0%</div></div>
-                <div class="stat-box supporter-stat-box"><div class="stat-label">Average Response</div><div class="stat-value" id="performanceResponse">0s</div></div>
-              </div>
-            </section>
-
-            <section class="profile-credibility__section" id="credibilityHistory" role="tabpanel" aria-labelledby="credibilityTabHistory" data-credibility-panel hidden>
-              <div class="profile-credibility__section-heading">
-                <div>
-                  <h3 id="credibilityHistoryTitle">Point History</h3>
-                </div>
-                <p>Review all credibility and Support Point changes.</p>
-              </div>
-              <div class="profile-rule-audience-tabs" role="tablist" aria-label="Point history type">
-                <button type="button" aria-pressed="true" data-point-history="credibility">Credibility</button>
-                <button type="button" aria-pressed="false" data-point-history="support" id="supportPointHistoryTab" hidden>Support Points</button>
-              </div>
-              <div id="credibilityPointHistoryPanel">
-              <p id="credibilityHistoryFeedback" class="profile-credibility__feedback" role="status"></p>
-              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Credibility point history">
-                <table class="profile-credibility__table">
-                  <thead>
-                    <tr><th>Date</th><th>Reason</th><th>Change</th><th>Balance</th><th>Restore</th></tr>
-                  </thead>
-                  <tbody id="profileCredibilityHistoryBody"></tbody>
-                </table>
-              </div>
-              <div class="profile-credibility__pagination">
-                <button type="button" class="btn-outline" id="credibilityHistoryPrevious">Previous</button>
-                <span id="credibilityHistoryPageLabel">Page 1 / 1</span>
-                <button type="button" class="btn-outline" id="credibilityHistoryNext">Next</button>
-              </div>
-              </div>
-              <div id="supportPointHistoryPanel" hidden>
-                <p id="supportPointHistoryFeedback" class="profile-credibility__feedback" role="status"></p>
-                <div class="profile-credibility__table-wrap" tabindex="0">
-                  <table class="profile-credibility__table">
-                    <thead><tr><th>Date</th><th>Reason</th><th>Change</th><th>Balance</th><th>Restore</th></tr></thead>
-                    <tbody id="supportPointHistoryBody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </section>
-
-            <section class="profile-credibility__section" id="violationBehaviors" role="tabpanel" aria-labelledby="credibilityTabViolations" data-credibility-panel hidden>
-              <div class="profile-credibility__section-heading">
-                <div>
-                  <h3 id="violationBehaviorsTitle">Violation Behaviors</h3>
-                </div>
-                <p>Behavior definitions currently applied to the community.</p>
-              </div>
-              <div class="profile-rule-audience-tabs" role="group" aria-label="Violation behavior audience">
-                <button type="button" aria-pressed="false" data-violation-audience="customer">Customer</button>
-                <button type="button" aria-pressed="false" data-violation-audience="supporter">Supporter</button>
-              </div>
-              <p id="violationBehaviorFeedback" class="profile-credibility__feedback" role="status"></p>
-              <div id="profileViolationBehaviorList" class="profile-violation-list"></div>
-            </section>
-
-            <section class="profile-credibility__section" id="penalties" role="tabpanel" aria-labelledby="credibilityTabPenalties" data-credibility-panel hidden>
-              <div class="profile-credibility__section-heading">
-                <div><h3>Applicable Penalties</h3></div>
-                <p>Credibility deductions and suspension durations for each behavior.</p>
-              </div>
-              <div class="profile-rule-audience-tabs" role="group" aria-label="Penalty audience">
-                <button type="button" aria-pressed="false" data-penalty-audience="customer">Customer</button>
-                <button type="button" aria-pressed="false" data-penalty-audience="supporter">Supporter</button>
-              </div>
-              <p id="penaltyFeedback" class="profile-credibility__feedback" role="status"></p>
-              <div id="profilePenaltyList" class="profile-violation-list"></div>
-            </section>
-
-            <section class="profile-credibility__section" id="credibilityRestoreRequests" role="tabpanel" aria-labelledby="credibilityTabRestore" data-credibility-panel hidden>
-              <div class="profile-credibility__section-heading">
-                <div>
-                  <h3>Restore Credibility Points</h3>
-                </div>
-                <p>Select a deduction and explain why it should be reviewed.</p>
-              </div>
-              <p id="credibilityRestoreOptionsFeedback" class="profile-credibility__feedback" role="status"></p>
-              <div class="profile-credibility__table-wrap" tabindex="0" role="region" aria-label="Deductions eligible for restore requests">
-                <table class="profile-credibility__table">
-                  <thead>
-                    <tr><th>Date</th><th>Reason</th><th>Points Deducted</th><th>Action</th></tr>
-                  </thead>
-                  <tbody id="profileCredibilityRestoreBody"></tbody>
-                </table>
-              </div>
-            </section>
-            </section>
-          </dialog>
-
           <!-- Security & Authentication Card -->
+          <a href="../ekyc/identity-verification.html" class="btn btn-outline" data-ekyc-user-entry hidden>Verify identity · eKYC</a>
+          <button type="button" class="btn btn-outline" id="registerSupporter" hidden>Register as Supporter</button>
           <div class="profile-card">
             <div class="card-header card-header--compact">
               <div class="card-title-group">
@@ -451,48 +239,6 @@
       </div>
     </main>
   </div>
-
-  <dialog class="profile-restore-dialog" id="credibilityRestoreDialog" aria-labelledby="credibilityRestoreTitle">
-    <form method="dialog" id="credibilityRestoreForm">
-      <div class="profile-modal__header profile-modal__header--static">
-        <div>
-          <h2 class="profile-modal__title" id="credibilityRestoreTitle">Restore Credibility Points</h2>
-          <p class="profile-modal__description" id="restoreHistoryContext"></p>
-        </div>
-      </div>
-      <div class="profile-modal__body">
-        <input type="hidden" id="restoreHistoryId">
-        <label class="profile-restore-dialog__label" for="restoreRequestContent">Request reason</label>
-        <textarea id="restoreRequestContent" rows="6" minlength="10" maxlength="2000" required placeholder="Explain why this deduction should be reviewed..."></textarea>
-        <p id="restoreRequestFeedback" class="profile-credibility__feedback" role="alert"></p>
-      </div>
-      <div class="profile-modal__footer">
-        <button type="button" class="btn-outline" id="cancelRestoreRequest">Cancel</button>
-        <button type="submit" class="btn-primary" id="submitRestoreRequest">Submit Request</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog class="profile-restore-dialog" id="supportPointRestoreDialog" aria-labelledby="supportPointRestoreTitle">
-    <form method="dialog" id="supportPointRestoreForm">
-      <div class="profile-modal__header profile-modal__header--static">
-        <div>
-          <h2 class="profile-modal__title" id="supportPointRestoreTitle">Request Support Point Restoration</h2>
-          <p class="profile-modal__description" id="supportPointRestoreContext"></p>
-        </div>
-      </div>
-      <div class="profile-modal__body">
-        <input type="hidden" id="supportPointHistoryId">
-        <label class="profile-restore-dialog__label" for="supportPointRestoreContent">Request reason</label>
-        <textarea id="supportPointRestoreContent" rows="6" minlength="10" maxlength="2000" required></textarea>
-        <p id="supportPointRestoreFeedback" class="profile-credibility__feedback" role="alert"></p>
-      </div>
-      <div class="profile-modal__footer">
-        <button type="button" class="btn-outline" id="cancelSupportPointRestore">Cancel</button>
-        <button type="submit" class="btn-primary" id="submitSupportPointRestore">Send Request</button>
-      </div>
-    </form>
-  </dialog>
 
   <!-- Update Profile Modal -->
   <div id="updateProfileModal" class="profile-modal" style="display: none;">
@@ -554,6 +300,7 @@
           <div class="form-group" id="modalFgGender">
             <label for="modalGender">Gender</label>
             <select id="modalGender" style="background: white;">
+              <option value="">Select gender</option>
               <option value="Male">Male</option>
               <option value="Female">Female</option>
               <option value="Other">Other</option>
@@ -565,8 +312,16 @@
           </div>
 
           <div class="form-group form-group-full" id="modalFgAddress">
-            <label for="modalAddress">Address</label>
-            <input type="text" id="modalAddress" value="" style="background: white;">
+            <div id="profileAddressPicker">
+              <label for="modalProvince">Province / City</label>
+              <input type="text" id="modalProvince" data-address-province list="profileProvinceOptions" autocomplete="off" placeholder="Search or select a province/city" disabled>
+              <datalist id="profileProvinceOptions" data-address-provinces></datalist>
+              <label for="modalWard" style="margin-top: 1rem;">Ward / Commune</label>
+              <input type="text" id="modalWard" data-address-ward list="profileWardOptions" autocomplete="off" placeholder="Select a province/city first" disabled>
+              <datalist id="profileWardOptions" data-address-wards></datalist>
+              <p data-address-feedback role="status" style="font-size: .875rem; color: #64748b;"></p>
+              <button type="button" data-address-retry hidden>Retry address options</button>
+            </div>
           </div>
 
           <div class="form-group form-group-full">
@@ -634,14 +389,16 @@
     </div>
   </div>
 
-  <script type="module" src="../../js/app.js?v=20261006.4"></script>
+  <script type="module" src="../../js/app.js?v=20261116.1"></script>
   <script type="module">
     import { profileService } from '../../js/services/profileService.js';
+    import { mountProfileAddressPicker } from '../../js/components/profileAddressPicker.js';
+    import { fitProfileEditor, validateProfileEditor } from '../../js/components/profileEditor.js';
     import { mountProfilePasswordStatus } from '../../js/pages/profilePasswordStatus.js';
     import { avatarDataUrl } from '../../js/utils/avatar.js';
     import { qrcode } from '../../js/vendor/qrcode.mjs';
     import { validateProfileAvatar as validateAvatar } from '../../js/utils/profileValidation.js';
-    import { mountProfileCredibility } from '../../js/pages/profileCredibilityPage.js?v=6';
+    import { showNotice } from '../../js/components/systemDialog.js';
 
     // Top-level await is supported in modern browsers for ES modules.
     // If not, we can wrap it in an IIFE. Let's use an IIFE for maximum compatibility.
@@ -652,15 +409,17 @@
 
           // Determine profile type
           const isStaff = profile.type === 'Staff';
+          document.getElementById('registerSupporter').hidden = isStaff || profile.role !== 'Customer';
 
           // --- LEFT COLUMN ---
           document.getElementById('profileName').textContent = profile.fullName || 'Unknown';
           document.getElementById('profileEmail').textContent = profile.email || 'N/A';
+          document.getElementById('profileEmail').title = profile.email || '';
           document.getElementById('profilePhone').textContent = profile.phoneNumber || 'N/A';
-
-          if(profile.emailVerifiedAt) {
-            document.getElementById('profileEmailVerified').style.display = 'inline-flex';
-          }
+          document.getElementById('itemEkyc').hidden = isStaff;
+          const ekycStatus = document.getElementById('profileEkycStatus');
+          ekycStatus.textContent = profile.isEkycVerified === true ? 'Verified' : 'Not verified';
+          ekycStatus.classList.toggle('is-verified', profile.isEkycVerified === true);
 
           if(profile.avatarUrl) {
             document.getElementById('avatarImage').src = profile.avatarUrl;
@@ -694,23 +453,22 @@
              document.getElementById('modalFgDob').style.display = 'none';
              document.getElementById('modalFgAddress').style.display = 'none';
           } else {
-             const isSupporter = profile.role === 'Supporter' || profile.supporterStatus === 'active';
-             document.getElementById('profileRoleBadge').textContent = isSupporter ? 'Supporter' : 'Customer';
+             const isCurrentSupporter = profile.role === 'Supporter';
+             const canViewSupportPoints = isCurrentSupporter || profile.supportPoints != null;
+             document.getElementById('profileRoleBadge').textContent = isCurrentSupporter ? 'Supporter' : 'Customer';
 
              document.getElementById('profileCredibilityScore').textContent = profile.credibilityScore ?? 0;
              document.getElementById('itemCredibilityScore').style.display = 'flex';
 
              const itemSupport = document.getElementById('itemSupportPoints');
              if (itemSupport) {
-               if (isSupporter) {
+               if (canViewSupportPoints) {
                  document.getElementById('profileSupportPoints').textContent = profile.supportPoints ?? 0;
                  itemSupport.style.display = 'flex';
                } else {
                  itemSupport.style.display = 'none';
                }
              }
-
-             await mountProfileCredibility(document);
 
              document.getElementById('qrCodeContainer').style.display = 'block';
 
@@ -742,10 +500,7 @@
           document.getElementById('address').value = profile.address || '';
 
           // Show specific fields
-          if (isStaff) {
-            document.getElementById('staffSpecificFields').style.display = 'block';
-            document.getElementById('displayName').value = `${fullNameSafe} (${profile.position || 'Staff'} #${profile.staffCode || 'N/A'})`;
-          } else {
+          if (!isStaff) {
             document.getElementById('userSpecificFields').style.display = 'block';
             document.getElementById('supporterStatus').value = profile.supporterStatus || 'None';
             document.getElementById('accountStatus').value = profile.status || 'Active';
@@ -762,6 +517,7 @@
       const btnCloseModal = document.getElementById('btnCloseModal');
       const btnCancelModal = document.getElementById('btnCancelModal');
       const btnModalSave = document.getElementById('btnModalSave');
+      const addressPicker = mountProfileAddressPicker(document.getElementById('profileAddressPicker'), () => profileService.getAddressOptions());
 
       const avatarInput = document.getElementById('avatarInput');
       const btnUploadPhoto = document.getElementById('btnUploadPhoto');
@@ -771,11 +527,14 @@
         document.getElementById('modalFirstName').value = document.getElementById('firstName').value;
         document.getElementById('modalLastName').value = document.getElementById('lastName').value;
         document.getElementById('modalContactPhone').value = document.getElementById('contactPhone').value;
-        document.getElementById('modalGender').value = document.getElementById('gender').value || 'Male';
+        document.getElementById('modalGender').value = document.getElementById('gender').value || '';
         document.getElementById('modalDob').value = document.getElementById('dob').value;
-        document.getElementById('modalAddress').value = document.getElementById('address').value;
+        addressPicker.reset(document.getElementById('address').value);
         modal.style.display = 'flex';
+        fitProfileEditor(modal);
       };
+      window.addEventListener('resize', () => { if (modal.style.display !== 'none') fitProfileEditor(modal); });
+      window.addEventListener('scroll', () => { if (modal.style.display !== 'none') fitProfileEditor(modal); }, { passive: true });
 
       const closeModal = () => {
         modal.style.display = 'none';
@@ -794,7 +553,7 @@
         const file = avatarInput.files?.[0];
         if (!file) return;
         try { validateAvatar(file); }
-        catch (error) { avatarInput.value = ''; alert(error.message); return; }
+        catch (error) { avatarInput.value = ''; void showNotice({ title: 'Photo not selected', message: error.message, tone: 'danger' }); return; }
         const reader = new FileReader();
         reader.onload = () => { if (avatarInput.files?.[0] === file) editAvatarPreview.src = reader.result; };
         reader.readAsDataURL(file);
@@ -802,7 +561,11 @@
 
       btnModalSave.addEventListener('click', async () => {
         if (btnModalSave.disabled) return;
-        try { validateAvatar(avatarInput.files?.[0]); } catch (error) { alert(error.message); return; }
+        if (!validateProfileEditor(modal)) return;
+        let addressFields;
+        try { addressFields = document.getElementById('modalFgAddress').style.display === 'none' ? {} : addressPicker.getUpdateFields(); }
+        catch (error) { void showNotice({ title: 'Address needs attention', message: error.message, tone: 'warning' }); return; }
+        try { validateAvatar(avatarInput.files?.[0]); } catch (error) { void showNotice({ title: 'Photo needs attention', message: error.message, tone: 'warning' }); return; }
         const originalContent = btnModalSave.innerHTML;
         btnModalSave.innerHTML = 'Saving...';
         btnModalSave.disabled = true;
@@ -823,9 +586,7 @@
         if(dob) formData.append('dateOfBirth', dob);
         formData.append('clearDateOfBirth', String(!dob));
 
-        const address = document.getElementById('modalAddress').value;
-        if(address) formData.append('address', address);
-        formData.append('clearAddress', String(!address.trim()));
+        for (const [key, value] of Object.entries(addressFields)) formData.append(key, value);
 
         if (avatarInput.files.length > 0) {
           formData.append('avatar', avatarInput.files[0]);
@@ -833,11 +594,11 @@
 
         try {
           await profileService.updateProfile(formData);
-          alert('Profile updated successfully!');
+          await showNotice({ title: 'Profile updated', message: 'Your profile changes were saved successfully.', tone: 'success' });
           window.location.reload();
         } catch (error) {
           console.error('Update profile error', error);
-          alert('An error occurred while updating the profile.');
+          await showNotice({ title: 'Profile not updated', message: error.message || 'An error occurred while updating the profile.', tone: 'danger' });
           btnModalSave.innerHTML = originalContent;
           btnModalSave.disabled = false;
         }
@@ -845,5 +606,23 @@
 
     })();
   </script>
+  <dialog id="supporterRegistrationDialog" class="supporter-registration-dialog" aria-labelledby="supporterRegistrationTitle">
+    <form id="supporterRegistrationForm">
+      <h2 id="supporterRegistrationTitle">Register as Supporter</h2>
+      <p id="supporterRegistrationMessage" role="status" aria-live="polite"></p>
+      <a id="supporterRegistrationCredibilityLink" href="./credibility_management.html?tab=access" hidden>View credibility access status</a>
+      <p id="supporterRegistrationStatus" hidden></p>
+      <a id="supporterRegistrationVerify" class="btn btn-primary" href="../ekyc/identity-verification.html" hidden>Verify identity</a>
+      <div id="supporterRegistrationField" hidden>
+        <label for="supporterRegistrationReason">Why would you like to become a Supporter? (optional)</label>
+        <textarea id="supporterRegistrationReason" rows="4" maxlength="1000"></textarea>
+      </div>
+      <div class="supporter-registration-actions">
+        <button type="button" id="supporterRegistrationClose" class="btn btn-outline">Close</button>
+        <button type="submit" id="supporterRegistrationSubmit" class="btn btn-primary" hidden>Submit application</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="../../js/pages/supporterRegistration.js?v=20261119.1"></script>
 </body>
 </html>

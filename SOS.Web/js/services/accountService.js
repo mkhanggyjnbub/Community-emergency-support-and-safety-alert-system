@@ -4,13 +4,20 @@ import { authService } from './authService.js';
 export const accountService = {
   async requireAccess({ create = false } = {}) {
     const session = await authService.getSession();
-    if (!session || session.loginType !== 'STAFF' || !['Administrator', 'Dispatcher', 'MapModerator'].includes(session.role)
+    if (!session || session.loginType !== 'STAFF' || session.role !== 'Administrator'
         || (create && session.role !== 'Administrator')) {
       const error = new Error('You do not have permission to manage these accounts.');
       error.status = session ? 403 : 401;
       throw error;
     }
     return session;
+  },
+  async promoteToSupporter(code) {
+    await this.requireAccess({ create: true });
+    const response = await accountApi.promoteToSupporter(code);
+    if (response?.success !== true || response.data?.role !== 'Supporter')
+      throw new Error(response?.message || 'Could not promote this account.');
+    return response.data;
   },
   async fetchAccounts(type, filters = {}, options = {}) {
     const response = await accountApi.getAccounts(type, filters, options);

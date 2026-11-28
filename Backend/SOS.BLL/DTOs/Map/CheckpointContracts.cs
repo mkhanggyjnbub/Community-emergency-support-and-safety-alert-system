@@ -8,7 +8,10 @@ public sealed record CreateCheckpointRequest(
     double Longitude,
     double CurrentLatitude,
     double CurrentLongitude,
-    string RiskLevel);
+    string RiskLevel,
+    string Visibility = "public",
+    DateTime? ExpiresAt = null,
+    bool RequiresReview = false);
 
 public sealed record CreateManagedCheckpointRequest(
     string CheckpointName,
@@ -16,7 +19,9 @@ public sealed record CreateManagedCheckpointRequest(
     double Latitude,
     double Longitude,
     string RiskLevel,
-    string Status);
+    string Status,
+    string Visibility = "public",
+    DateTime? ExpiresAt = null);
 
 public sealed record UpdateCheckpointRequest(
     string CheckpointName,
@@ -24,7 +29,9 @@ public sealed record UpdateCheckpointRequest(
     double Latitude,
     double Longitude,
     string RiskLevel,
-    string Status);
+    string Status,
+    string Visibility = "public",
+    DateTime? ExpiresAt = null);
 
 public sealed record CheckpointResponse(
     Guid CheckpointId,
@@ -40,7 +47,14 @@ public sealed record CheckpointResponse(
     string? PendingChangeType,
     string? PendingChangeStatus,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string Visibility = "public",
+    DateTime? ExpiresAt = null,
+    DateTime? VerificationEligibleAt = null)
+{
+    public string? CreatorAvatarUrl { get; init; }
+    public string? CreatorRole { get; init; }
+}
 
 public sealed record CreateCheckpointChangeRequest(
     string RequestType,
@@ -48,7 +62,9 @@ public sealed record CreateCheckpointChangeRequest(
     string? Description,
     double? Latitude,
     double? Longitude,
-    string? RiskLevel);
+    string? RiskLevel,
+    string? Visibility = null,
+    DateTime? ExpiresAt = null);
 
 public sealed record ReviewCheckpointChangeRequest(
     bool Approved,
@@ -69,6 +85,8 @@ public sealed record CheckpointChangeRequestResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     DateTime? ReviewedAt,
+    string? ProposedVisibility,
+    DateTime? ProposedExpiresAt,
     CheckpointResponse Checkpoint);
 
 public sealed record CheckpointImageResponse(byte[] Bytes, string ContentType);

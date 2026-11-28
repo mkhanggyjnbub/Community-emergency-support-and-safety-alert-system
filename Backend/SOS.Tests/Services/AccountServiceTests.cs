@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using SOS.API.Extensions;
 using Microsoft.AspNetCore.Authorization;
+using Moq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SOS.API.Controllers;
 using SOS.BLL.DTOs.Account;
@@ -24,16 +25,20 @@ public sealed class AccountServiceTests
     private readonly List<Staff> _staff = [];
     private readonly List<LoginDevice> _devices = [];
     private readonly List<AuthToken> _tokens = [];
+    private bool _registrationChallengeRevokedWithAccountUpdate;
     private readonly Work _work = new();
+    private readonly Mock<ISupporterPerformanceRepository> _performance = new();
     private AccountService Service(TimeProvider? timeProvider = null) => new(
         Repo<AppUser, IUserRepository>(_users), Repo<Staff, IStaffRepository>(_staff), new Hasher(),
-        Repo<LoginDevice, ILoginDeviceRepository>(_devices), Repo<AuthToken, IAuthTokenRepository>(_tokens), _work, timeProvider ?? TimeProvider.System,
+        Repo<LoginDevice, ILoginDeviceRepository>(_devices), Repo<AuthToken, IAuthTokenRepository>(_tokens, _registrationChallengeRevokedWithAccountUpdate), _work, timeProvider ?? TimeProvider.System,
         new AccountListRequestValidator(), new CreateAccountRequestValidator(), new UpdateAccountBasicInfoRequestValidator(),
-        new UpdateAccountStatusRequestValidator());
-    private static TInterface Repo<TEntity, TInterface>(List<TEntity> items) where TEntity : class where TInterface : class
+        new UpdateAccountStatusRequestValidator(), _performance.Object);
+    private static TInterface Repo<TEntity, TInterface>(List<TEntity> items, bool registrationChallengeRevokedWithAccountUpdate = false) where TEntity : class where TInterface : class
     {
         var proxy = DispatchProxy.Create<TInterface, RepositoryProxy<TEntity>>();
-        ((RepositoryProxy<TEntity>)(object)proxy).Items = items;
+        var repository = (RepositoryProxy<TEntity>)(object)proxy;
+        repository.Items = items;
+        repository.RegistrationChallengeRevokedWithAccountUpdate = registrationChallengeRevokedWithAccountUpdate;
         return proxy;
     }
     private AppUser AddUser(string name = "User", string email = "user@example.com", string status = "active",
@@ -56,6 +61,70 @@ public sealed class AccountServiceTests
         _staff.Add(staff);
         return staff;
     }
+    [TestMethod]
+    public async Task CreateUser_InitialCredibilityIs100()
+    {
+        await Service().CreateAccountAsync(Create("User", "Customer", "StrongPass1!"));
+        Assert.AreEqual(100, _users.Single().CredibilityScore);
+    }
+
+    [TestMethod]
+    public async Task PromoteCustomer_ChangesRoleAndRevokesOldSessions()
+    {
+        var user = AddUser(); user.CredibilityScore = 73;
+        var result = await Service().PromoteToSupporterAsync(user.ConnectionCode);
+        Assert.IsNotNull(result); Assert.IsTrue(result.Changed);
+        Assert.AreEqual("Supporter", user.UserType); Assert.AreEqual("active", user.SupporterStatus);
+        Assert.AreEqual(73, user.CredibilityScore);
+        _performance.Verify(repository => repository.InitializePointsIfMissingAsync(
+            user.AppUserId, 80, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        Assert.IsTrue(_devices.All(d => d.RevokedAt is not null));
+    }
+
+    [TestMethod]
+    public async Task PromoteSupporter_RetryDoesNotResetPointsOrSupporterStatus()
+    {
+        var user = AddUser(role: "Supporter"); user.SupporterStatus = "suspended";
+        user.SupporterPerformance = new() { CurrentSupportPoints = 42 };
+        var result = await Service().PromoteToSupporterAsync(user.ConnectionCode);
+        Assert.IsNotNull(result); Assert.IsFalse(result.Changed);
+        Assert.AreEqual(42, user.SupporterPerformance.CurrentSupportPoints);
+        Assert.AreEqual("suspended", user.SupporterStatus);
+        _performance.VerifyNoOtherCalls();
+        Assert.IsTrue(_devices.All(d => d.RevokedAt is null));
+    }
+
+    [TestMethod]
+    public async Task PromoteSupporter_DemotedCustomerMustUseReinstatementWorkflow()
+    {
+        var user = AddUser(role: "Customer");
+        user.SupporterStatus = "demoted";
+
+        await Assert.ThrowsExactlyAsync<SOS.BLL.Exceptions.ConflictException>(() =>
+            Service().PromoteToSupporterAsync(user.ConnectionCode));
+
+        Assert.AreEqual("Customer", user.UserType);
+        Assert.AreEqual("demoted", user.SupporterStatus);
+    }
+
+    [TestMethod]
+    [DataRow("pending")]
+    [DataRow("suspended")]
+    [DataRow("inactive")]
+    [DataRow("deleted")]
+    public async Task PromoteCustomer_RejectsInactiveAccount(string status)
+    {
+        var user = AddUser(status: status);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().PromoteToSupporterAsync(user.ConnectionCode));
+        Assert.AreEqual("Customer", user.UserType);
+    }
+
+    [TestMethod]
+    public async Task PromoteCustomer_MissingAccountReturnsNull()
+    {
+        Assert.IsNull(await Service().PromoteToSupporterAsync("missing"));
+    }
+
     private static CreateAccountRequest Create(string type = "Staff", string role = "Dispatcher", string password = "123456") => new()
     { AccountType = type, Role = role, Password = password, FullName = " Test ", Email = " STAFF@Example.com ", PhoneNumber = "0912345678" };
 
@@ -1040,7 +1109,7 @@ public sealed class AccountServiceTests
     public void Controller_RequiresStaffIdentityAndAdminOnlyForCreation()
     {
         var attributes = typeof(AccountController).GetCustomAttributes<AuthorizeAttribute>().ToArray();
-        Assert.IsTrue(attributes.Any(a => a.Roles == "Administrator,Dispatcher,MapModerator"));
+        Assert.IsTrue(attributes.Any(a => a.Roles == "Administrator"));
         Assert.IsTrue(attributes.Any(a => a.Policy == "StaffAccountManagement"));
         Assert.AreEqual("Administrator", typeof(AccountController).GetMethod("CreateAccount")!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
     }
@@ -1053,7 +1122,8 @@ public sealed class AccountServiceTests
             ["Jwt:Key"] = new string('k', 32),
             ["Jwt:Issuer"] = "tests",
             ["Jwt:Audience"] = "tests",
-            ["ConnectionStrings:Redis"] = "localhost:6379"
+            ["ConnectionStrings:Redis"] = "localhost:6379",
+            ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=sos_auth_test"
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging(); services.AddPresentation(configuration);
@@ -1065,7 +1135,7 @@ public sealed class AccountServiceTests
         var create = await AuthorizationPolicy.CombineAsync(policies, attributes.Concat(typeof(AccountController).GetMethod("CreateAccount")!.GetCustomAttributes<AuthorizeAttribute>()));
         foreach (var (role, type, manage, provision) in new[]
         {
-            ("Administrator", "STAFF", true, true), ("Dispatcher", "STAFF", true, false), ("MapModerator", "STAFF", true, false),
+            ("Administrator", "STAFF", true, true), ("Dispatcher", "STAFF", false, false), ("MapModerator", "STAFF", false, false),
             ("Customer", "USER", false, false), ("Supporter", "USER", false, false), ("Administrator", "USER", false, false)
         })
         {
@@ -1151,9 +1221,60 @@ public sealed class AccountServiceTests
     [TestMethod]
     public void AccountMutations_RequireAdministrator()
     {
-        foreach (var name in new[] { "UpdateAccountBasicInfo", "UpdateAccountStatus" })
+        foreach (var name in new[] { "UpdateAccountBasicInfo", "UpdateAccountStatus", "PromoteToSupporter" })
             Assert.AreEqual("Administrator", typeof(AccountController).GetMethod(name)!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
     }
+    [TestMethod]
+    [DataRow("user", "suspended")]
+    [DataRow("staff", "suspended")]
+    [DataRow("user", "deleted")]
+    [DataRow("staff", "deleted")]
+    public async Task UpdateAccountStatus_PendingAccountCannotBeDeactivated(string type, string status)
+    {
+        var user = AddUser(status: "pending", code: "U001");
+        user.EmailVerifiedAt = null;
+        var staff = AddStaff("S001", "Pending Staff", "pending.staff@example.com", "pending");
+        staff.EmailVerifiedAt = null;
+
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            Service().UpdateAccountStatusAsync(type == "user" ? "U001" : "S001", type, new() { Status = status }));
+
+        Assert.AreEqual("pending", user.Status);
+        Assert.AreEqual("pending", staff.Status);
+        Assert.AreEqual(0, _work.Commits);
+    }
+
+    [TestMethod]
+    [DataRow("suspended", true)]
+    [DataRow("suspended", false)]
+    [DataRow("deleted", true)]
+    [DataRow("deleted", false)]
+    public async Task UpdateAccountStatus_RecoversOnlyRegistrationDeactivatedWithOutstandingOtp(string status, bool invalidatedByDeactivation)
+    {
+        var user = AddUser(status: status, code: "U001");
+        user.EmailVerifiedAt = null;
+        _registrationChallengeRevokedWithAccountUpdate = invalidatedByDeactivation;
+
+        var service = Service();
+        var detail = await service.GetAccountDetailAsync("U001", "user");
+        Assert.AreEqual(invalidatedByDeactivation, detail!.CanRestoreRegistration);
+        if (invalidatedByDeactivation)
+        {
+            await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+                service.UpdateAccountStatusAsync("U001", "user", new() { Status = "deleted" }));
+            Assert.AreEqual(status, user.Status);
+            Assert.IsTrue(await service.UpdateAccountStatusAsync("U001", "user", new() { Status = "pending" }));
+            Assert.AreEqual("pending", user.Status);
+            Assert.IsNull(user.EmailVerifiedAt);
+        }
+        else
+        {
+            await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+                service.UpdateAccountStatusAsync("U001", "user", new() { Status = "pending" }));
+            Assert.AreEqual(status, user.Status);
+        }
+    }
+
     // UT015-07 (Abnormal): an unverified USER cannot be activated.
     [TestMethod]
     public async Task UnverifiedAccount_CannotBeRestoredAroundActivation()
@@ -1252,6 +1373,7 @@ public class RepositoryProxy<TEntity> : DispatchProxy where TEntity : class
     public IReadOnlyList<TEntity>? PageItemsOverride { get; set; }
     public Exception? SaveFailure { get; set; }
     public int Saves { get; private set; }
+    public bool RegistrationChallengeRevokedWithAccountUpdate { get; set; }
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         var name = targetMethod!.Name; var values = args!;
@@ -1273,6 +1395,8 @@ public class RepositoryProxy<TEntity> : DispatchProxy where TEntity : class
             case "RevokeAllAsync":
                 foreach (var device in Items.Cast<LoginDevice>().Where(d => (bool)values[1]! ? d.StaffId == (Guid)values[0]! : d.AppUserId == (Guid)values[0]!)) device.RevokedAt = (DateTime)values[2]!;
                 return Task.CompletedTask;
+            case "WasRegistrationChallengeRevokedWithAccountUpdateAsync":
+                return Task.FromResult(RegistrationChallengeRevokedWithAccountUpdate);
             case "InvalidateAsync":
                 foreach (var token in Items.Cast<AuthToken>().Where(t => ((bool)values[1]! ? t.StaffId == (Guid)values[0]! : t.AppUserId == (Guid)values[0]!) && t.Purpose == (string)values[2]!)) token.UsedAt = (DateTime)values[3]!;
                 return Task.CompletedTask;

@@ -1,5 +1,8 @@
 using System.Text.Json;
 using SOS.BLL.Exceptions;
+using SOS.Shared.Exceptions;
+using SOS.BLL.DTOs.Credibility;
+using SOS.BLL.Policies.Credibility;
 using SOS.Shared.Responses;
 
 namespace SOS.API.Middleware;
@@ -39,7 +42,12 @@ public sealed class ExceptionHandlingMiddleware(
             {
                 AuthRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
                 RegistrationEmailUnavailableException delivery => delivery.RetryAfterSeconds,
+                EvidenceRecoveryEmailUnavailableException delivery => delivery.RetryAfterSeconds,
+                PasswordResetEmailUnavailableException delivery => delivery.RetryAfterSeconds,
                 EvidenceRateLimitException rateLimit => rateLimit.RetryAfterSeconds,
+                MapSubmissionLimitException rateLimit => rateLimit.RetryAfterSeconds,
+                CredibilityQuotaExceededException quota when quota.Decision.ResetAt is { } resetAt =>
+                    Math.Max(1, (int)Math.Ceiling((resetAt - DateTime.UtcNow).TotalSeconds)),
                 _ => (int?)null
             };
             if (retryAfterSeconds is not null)
@@ -55,10 +63,22 @@ public sealed class ExceptionHandlingMiddleware(
             RegistrationEmailUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),
+            EvidenceRecoveryEmailUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
+            EvidenceAccessEmailUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
+            PasswordResetEmailUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
             AuthRateLimitException => (
                 StatusCodes.Status429TooManyRequests,
                 ApiResponse<object>.Fail(exception.Message)),
             EvidenceRateLimitException => (
+                StatusCodes.Status429TooManyRequests,
+                ApiResponse<object>.Fail(exception.Message)),
+            MapSubmissionLimitException => (
                 StatusCodes.Status429TooManyRequests,
                 ApiResponse<object>.Fail(exception.Message)),
             ExpiredPasswordResetException => (
@@ -67,13 +87,31 @@ public sealed class ExceptionHandlingMiddleware(
             ProfileStorageUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),
+            ExternalServiceUnavailableException => (
+                StatusCodes.Status503ServiceUnavailable,
+                ApiResponse<object>.Fail(exception.Message)),
             RequestValidationException validation => (
                 StatusCodes.Status400BadRequest,
                 ApiResponse<object>.Fail(validation.Message, [.. validation.Errors])),
             AuthenticationFailedException or InvalidAuthTokenException => (
                 StatusCodes.Status401Unauthorized,
                 ApiResponse<object>.Fail(exception.Message)),
-            AccountDisabledException => (
+            LoginAccessDeniedException or AccountDisabledException => (
+                StatusCodes.Status403Forbidden,
+                ApiResponse<object>.Fail(exception.Message)),
+            CredibilityAccessException credibility => (
+                StatusCodes.Status403Forbidden,
+                ApiResponse<object>.Fail(
+                    credibility.Code,
+                    credibility.Message,
+                    CredibilityAccessErrorData.FromDecision(credibility.Decision))),
+            CredibilityQuotaExceededException quota => (
+                StatusCodes.Status429TooManyRequests,
+                ApiResponse<object>.Fail(
+                    CredibilityAccessErrorCodes.RateLimited,
+                    quota.Message,
+                    CredibilityAccessErrorData.FromDecision(quota.Decision))),
+            ForbiddenException or UnauthorizedAccessException => (
                 StatusCodes.Status403Forbidden,
                 ApiResponse<object>.Fail(exception.Message)),
             KeyNotFoundException => (

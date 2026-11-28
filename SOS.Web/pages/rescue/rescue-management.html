@@ -8,16 +8,77 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
+  <link rel="stylesheet" href="../../css/pages/rescue.css">
   <link rel="stylesheet" href="../../css/components/ui.css">
+  <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
-<body>
+<body class="rescue-page">
   <div class="app-shell">
     <main class="page-content">
-      <section class="page-card" data-feature="rescue-management">
-        <h1>Rescue management</h1>
-        <p>Rescue assignments and statuses will be listed here.</p>
-        <a href="./rescue-detail.html">Open rescue detail placeholder</a>
-      </section>
+      <div class="rescue-workspace" data-feature="rescue-management" aria-busy="true">
+        <header class="rescue-heading" data-rescue-heading>
+          <h1>Rescue</h1>
+          <p data-rescue-heading-description>Manage nearby SOS requests and your rescue history.</p>
+        </header>
+
+        <section class="rescue-mode" aria-labelledby="rescueModeTitle" data-supporter-rescue>
+          <div class="rescue-mode__copy">
+            <h2 id="rescueModeTitle" data-rescue-mode-title>Loading availability…</h2>
+          </div>
+          <label class="rescue-switch">
+            <span class="sr-only">Receive nearby SOS requests</span>
+            <input type="checkbox" role="switch" data-rescue-mode-toggle disabled>
+            <span class="rescue-switch__track" aria-hidden="true"><span></span></span>
+          </label>
+        </section>
+
+        <p class="rescue-feedback" data-rescue-mode-feedback data-supporter-rescue role="status" aria-live="polite"></p>
+
+        <section class="rescue-panel rescue-assignments" data-supporter-rescue aria-labelledby="dispatcherRequestsTitle">
+          <header class="rescue-panel__heading">
+            <div>
+              <h2 id="dispatcherRequestsTitle">Dispatcher requests</h2>
+              <p data-support-assignment-summary>Loading requests assigned to you...</p>
+            </div>
+            <button type="button" class="rescue-refresh" data-support-assignment-refresh>Refresh</button>
+          </header>
+          <div class="rescue-list" data-support-assignment-list aria-live="polite"></div>
+        </section>
+
+        <nav class="rescue-tabs" aria-label="Rescue information" data-supporter-rescue>
+          <button type="button" data-rescue-tab="requests" aria-selected="true">Current requests</button>
+          <button type="button" data-rescue-tab="history" aria-selected="false">Rescue history</button>
+        </nav>
+
+        <section class="rescue-panel" data-rescue-panel="requests" data-supporter-rescue aria-label="Current requests">
+          <header class="rescue-panel__heading">
+            <p data-rescue-requests-summary>Loading requests sent to you…</p>
+            <button type="button" class="rescue-refresh" data-rescue-requests-refresh>Refresh</button>
+          </header>
+          <div class="rescue-list" data-rescue-requests-list aria-live="polite"></div>
+        </section>
+
+        <section class="rescue-panel" data-rescue-panel="history" data-supporter-rescue aria-label="Rescue history" hidden>
+          <header class="rescue-panel__heading">
+            <p data-rescue-history-summary>Loading rescue history…</p>
+            <button type="button" class="rescue-refresh" data-rescue-history-refresh>Refresh</button>
+          </header>
+          <div class="rescue-list" data-rescue-history-list aria-live="polite"></div>
+          <button type="button" class="rescue-load-more" data-rescue-history-more hidden>Load more</button>
+        </section>
+
+        <section class="rescue-panel rescue-review" data-rescue-review-panel hidden aria-labelledby="rescueReviewTitle">
+          <header class="rescue-panel__heading">
+            <div>
+              <h2 id="rescueReviewTitle">Pending reward reviews</h2>
+              <p data-rescue-review-summary>Loading completed rescues waiting for point verification...</p>
+            </div>
+            <button type="button" class="rescue-refresh" data-rescue-review-refresh>Refresh</button>
+          </header>
+          <div class="rescue-list" data-rescue-review-list aria-live="polite"></div>
+          <button type="button" class="rescue-load-more" data-rescue-review-more hidden>Load more</button>
+        </section>
+      </div>
     </main>
   </div>
   <script type="module" src="../../js/app.js"></script>

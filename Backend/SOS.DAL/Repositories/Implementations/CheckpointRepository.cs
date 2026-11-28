@@ -24,7 +24,9 @@ public sealed class CheckpointRepository : ICheckpointRepository
     {
         var query = BaseQuery();
         if (!includeUnapproved)
-            query = query.Where(item => item.Status == "approved");
+            query = query.Where(item => item.Status == "approved"
+                && item.Visibility == "public"
+                && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow));
 
         var checkpoints = await query
             .OrderByDescending(item => item.CreatedAt)
@@ -39,7 +41,9 @@ public sealed class CheckpointRepository : ICheckpointRepository
     {
         var checkpoint = await BaseQuery().FirstOrDefaultAsync(
             item => item.CheckpointId == checkpointId
-                && (includeUnapproved || item.Status == "approved"),
+                && (includeUnapproved || (item.Status == "approved"
+                    && item.Visibility == "public"
+                    && (item.ExpiresAt == null || item.ExpiresAt > DateTime.UtcNow))),
             cancellationToken);
         return checkpoint is null ? null : ToData(checkpoint);
     }
@@ -78,13 +82,15 @@ public sealed class CheckpointRepository : ICheckpointRepository
             Location = CreatePoint(checkpoint.Longitude, checkpoint.Latitude),
             RiskLevel = checkpoint.RiskLevel,
             Status = checkpoint.Status,
+            Visibility = checkpoint.Visibility,
             ImageFileName = checkpoint.ImageFileName,
             ImageOwnerId = checkpoint.ImageOwnerId,
             CreatedByAppUserId = checkpoint.CreatedByAppUserId,
             CreatedByStaffId = checkpoint.CreatedByStaffId,
             ReviewedByStaffId = checkpoint.ReviewedByStaffId,
             CreatedAt = checkpoint.CreatedAt,
-            UpdatedAt = checkpoint.UpdatedAt
+            UpdatedAt = checkpoint.UpdatedAt,
+            ExpiresAt = checkpoint.ExpiresAt
         };
 
         await _dbContext.Checkpoints.AddAsync(entity, cancellationToken);
@@ -111,6 +117,8 @@ public sealed class CheckpointRepository : ICheckpointRepository
         entity.Location = CreatePoint(checkpoint.Longitude, checkpoint.Latitude);
         entity.RiskLevel = checkpoint.RiskLevel;
         entity.Status = checkpoint.Status;
+        entity.Visibility = checkpoint.Visibility;
+        entity.ExpiresAt = checkpoint.ExpiresAt;
         entity.ReviewedByStaffId = checkpoint.ReviewedByStaffId;
         entity.UpdatedAt = checkpoint.UpdatedAt;
         if (checkpoint.ReplacementImageFileName is not null
@@ -191,7 +199,9 @@ public sealed class CheckpointRepository : ICheckpointRepository
             request.ProposedLongitude,
             request.ProposedRiskLevel,
             request.ProposedImageFileName,
-            request.ProposedImageOwnerId);
+            request.ProposedImageOwnerId,
+            request.ProposedVisibility,
+            request.ProposedExpiresAt);
         var entity = new Report
         {
             ReportId = request.ChangeRequestId,
@@ -252,6 +262,8 @@ public sealed class CheckpointRepository : ICheckpointRepository
                     : throw new InvalidOperationException("The update request location is missing.");
             checkpoint.RiskLevel = payload.ProposedRiskLevel
                 ?? throw new InvalidOperationException("The update request risk level is missing.");
+            checkpoint.Visibility = payload.ProposedVisibility ?? checkpoint.Visibility;
+            checkpoint.ExpiresAt = payload.ProposedExpiresAt;
             checkpoint.ReviewedByStaffId = reviewerStaffId;
             checkpoint.UpdatedAt = reviewedAt;
             if (payload.ProposedImageFileName is not null && payload.ProposedImageOwnerId is not null)
@@ -337,7 +349,13 @@ public sealed class CheckpointRepository : ICheckpointRepository
             pendingChangeTypeOverride ?? pendingPayload?.RequestType,
             pendingChangeStatusOverride ?? pendingChange?.Status,
             checkpoint.CreatedAt,
-            checkpoint.UpdatedAt);
+            checkpoint.UpdatedAt,
+            checkpoint.Visibility,
+            checkpoint.ExpiresAt)
+        {
+            CreatorAvatarUrl = checkpoint.CreatedByAppUser?.AvatarUrl ?? checkpoint.CreatedByStaff?.AvatarUrl,
+            CreatorRole = checkpoint.CreatedByAppUser?.UserType ?? checkpoint.CreatedByStaff?.Position
+        };
     }
 
     private static CheckpointChangeRequestData ToChangeRequestData(Report request)
@@ -364,7 +382,9 @@ public sealed class CheckpointRepository : ICheckpointRepository
             ToData(
                 request.Checkpoint ?? throw new InvalidOperationException("Checkpoint target is missing."),
                 request.Status == "pending" ? payload.RequestType : null,
-                request.Status == "pending" ? "pending" : null));
+                request.Status == "pending" ? "pending" : null),
+            payload.ProposedVisibility,
+            payload.ProposedExpiresAt);
     }
 
     private static CheckpointChangePayload ParsePayload(string reason) =>
@@ -394,7 +414,9 @@ public sealed class CheckpointRepository : ICheckpointRepository
 
     private static bool IsPublic(Checkpoint checkpoint)
     {
-        return string.Equals(checkpoint.Status, "approved", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(checkpoint.Status, "approved", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(checkpoint.Visibility, "public", StringComparison.OrdinalIgnoreCase)
+            && (checkpoint.ExpiresAt is null || checkpoint.ExpiresAt > DateTime.UtcNow);
     }
 
     private sealed record CheckpointChangePayload(
@@ -406,5 +428,7 @@ public sealed class CheckpointRepository : ICheckpointRepository
         double? ProposedLongitude,
         string? ProposedRiskLevel,
         string? ProposedImageFileName,
-        Guid? ProposedImageOwnerId);
+        Guid? ProposedImageOwnerId,
+        string? ProposedVisibility = null,
+        DateTime? ProposedExpiresAt = null);
 }

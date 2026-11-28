@@ -1,3 +1,4 @@
+import 'package:community_emergency_sos/models/live_device_status.dart';
 import 'package:community_emergency_sos/data/repositories/map_repository.dart';
 import 'package:community_emergency_sos/data/repositories/notification_repository.dart';
 import 'package:community_emergency_sos/data/repositories/safety_circle_repository.dart';
@@ -18,7 +19,7 @@ import 'package:community_emergency_sos/providers/safety_circle_provider.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:community_emergency_sos/services/live_location_sharing_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
@@ -79,6 +80,49 @@ void main() {
     );
   });
 
+  testWidgets('opens directions for an SOS destination passed by the route', (
+    tester,
+  ) async {
+    final provider = MapProvider(const _FailingMapRepository());
+    final sosProvider = SosProvider(_MapSosRepository(), _MapLocationService());
+    final dependencies = _MapScreenDependencies();
+    addTearDown(provider.dispose);
+    addTearDown(sosProvider.dispose);
+    addTearDown(dependencies.dispose);
+
+    const destination = LocationDetail(
+      display: 'SOS location for Nguyen An',
+      name: 'SOS location',
+      address: '10.77690, 106.70090',
+      street: '',
+      ward: '',
+      district: '',
+      city: '',
+      latitude: 10.7769,
+      longitude: 106.7009,
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: provider),
+          ChangeNotifierProvider.value(value: sosProvider),
+          ChangeNotifierProvider.value(value: dependencies.safetyCircles),
+          ChangeNotifierProvider.value(value: dependencies.notifications),
+        ],
+        child: const MaterialApp(
+          home: MapScreen(initialDirectionsDestination: destination),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(provider.directionsOpen, isTrue);
+    expect(provider.directionsDestinationLabel, 'SOS location');
+    expect(provider.directionsDestination?.latitude, 10.7769);
+    expect(provider.directionsDestination?.longitude, 106.7009);
+  });
+
   for (final index in [2, 3]) {
     testWidgets('tab $index SOS action activates, cancels, and stops SOS', (
       tester,
@@ -110,7 +154,10 @@ void main() {
       expect(provider.isSosActive, isTrue);
 
       await tester.tap(find.text('STOP'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('I activated SOS by accident'));
+      await tester.tap(find.text('Cancel SOS'));
+      await tester.pumpAndSettle();
       expect(provider.isSosActive, isFalse);
 
       final cancelGesture = await tester.startGesture(
@@ -137,7 +184,10 @@ void main() {
       expect(provider.isSosActive, isTrue);
 
       await tester.tap(find.text('STOP'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('I activated SOS by accident'));
+      await tester.tap(find.text('Cancel SOS'));
+      await tester.pumpAndSettle();
       expect(provider.isSosActive, isFalse);
 
       provider.triggerState = SosTriggerState.countingDown;
@@ -258,6 +308,9 @@ class _MapScreenDependencies {
 }
 
 class _FakeNotificationRepository implements NotificationRepository {
+  @override
+  Future<void> deleteNotification(String id) => throw UnimplementedError();
+
   const _FakeNotificationRepository();
 
   @override
@@ -292,6 +345,11 @@ class _FakeSafetyCircleRepository implements SafetyCircleRepository {
   @override
   Future<void> addMemberByCode(String code) => throw UnimplementedError();
   @override
+  Future<SafetyCircleJoinPreview> getJoinPreview(String code) =>
+      throw UnimplementedError();
+  @override
+  Future<void> requestToJoin(String code) => throw UnimplementedError();
+  @override
   Future<void> deleteMember(String memberId) => throw UnimplementedError();
   @override
   Future<SafetyCircleMemberPreview> previewCode(String code) =>
@@ -300,13 +358,18 @@ class _FakeSafetyCircleRepository implements SafetyCircleRepository {
   Future<void> reviewRequest(String memberId, bool approve) =>
       throw UnimplementedError();
   @override
-  Future<LiveLocationStatus> start(Position position, String duration) =>
-      throw UnimplementedError();
+  Future<LiveLocationStatus> start(
+    Position position,
+    String duration, {
+    LiveDeviceStatus? device,
+  }) => throw UnimplementedError();
   @override
   Future<void> stop() async {}
   @override
-  Future<LiveLocationStatus> update(Position position) =>
-      throw UnimplementedError();
+  Future<LiveLocationStatus> update(
+    Position position, {
+    LiveDeviceStatus? device,
+  }) => throw UnimplementedError();
   @override
   Future<bool> updateConsent(String circleId, bool consent) async => consent;
   @override
@@ -356,6 +419,9 @@ class _MapSosRepository implements SosRepository {
   final List<SosModel> requests = [];
 
   @override
+  Future<void> markCompletedByServer(String sosId) async {}
+
+  @override
   Future<UserModel?> getCurrentUser() async => const UserModel(
     id: 'map-user',
     fullName: 'Map User',
@@ -370,7 +436,12 @@ class _MapSosRepository implements SosRepository {
   }
 
   @override
-  Future<void> enqueueClose(String sosId, DateTime closedAt) async {}
+  Future<void> enqueueClose(
+    String sosId,
+    DateTime closedAt, {
+    String reasonCode = 'safe',
+    String? reasonDetail,
+  }) async {}
 
   @override
   Future<List<SosModel>> getActiveRequests() async => requests;

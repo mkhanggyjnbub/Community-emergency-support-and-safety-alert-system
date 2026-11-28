@@ -6,12 +6,30 @@ public interface IMapService
 {
     MapProviderConfigurationResponse GetProviderConfiguration();
 
+    Task<MapAiAnalysisResponse> GetMapAiAnalysisAsync(
+        string targetType,
+        Guid targetId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<MapPlaceSuggestionResponse>> SearchPlacesAsync(
         string? query,
         CancellationToken cancellationToken = default);
 
     Task<MapPlaceDetailResponse?> GetPlaceDetailAsync(
         string? refId,
+        CancellationToken cancellationToken = default);
+
+    Task<MapPlaceDetailResponse?> ReverseGeocodeAsync(
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken = default);
+
+    Task<MapDirectionsResponse?> GetDirectionsAsync(
+        MapDirectionsRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<SafeMapDirectionsResponse?> GetSafeDirectionsAsync(
+        MapDirectionsRequest request,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<CheckpointResponse>> GetCheckpointsAsync(
@@ -55,8 +73,19 @@ public interface IMapService
         long imageSizeBytes,
         CancellationToken cancellationToken = default);
 
+    Task<CheckpointResponse> UpdateOwnedPrivateCheckpointAsync(
+        Guid checkpointId,
+        Guid userId,
+        UpdateCheckpointRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<bool> DeleteCheckpointAsync(
         Guid checkpointId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteOwnedPrivateCheckpointAsync(
+        Guid checkpointId,
+        Guid userId,
         CancellationToken cancellationToken = default);
 
     Task<CheckpointChangeRequestResponse> CreateCheckpointChangeRequestAsync(
@@ -129,8 +158,19 @@ public interface IMapService
         long imageSizeBytes,
         CancellationToken cancellationToken = default);
 
+    Task<DangerousRouteResponse> UpdateOwnedPrivateDangerousRouteAsync(
+        Guid routeId,
+        Guid userId,
+        UpdateDangerousRouteRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<bool> DeleteDangerousRouteAsync(
         Guid routeId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteOwnedPrivateDangerousRouteAsync(
+        Guid routeId,
+        Guid userId,
         CancellationToken cancellationToken = default);
 
     Task<CheckpointImageResponse?> GetDangerousRouteImageAsync(

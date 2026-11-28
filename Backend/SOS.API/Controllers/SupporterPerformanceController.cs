@@ -12,7 +12,7 @@ namespace SOS.API.Controllers;
 public sealed class SupporterPerformanceController(ISupporterPerformanceService service) : ControllerBase
 {
     [HttpGet("points")]
-    [Authorize(Roles = "Supporter,Dispatcher,Administrator")]
+    [Authorize(Roles = "Customer,Supporter,Dispatcher,Administrator")]
     public Task<IActionResult> GetSupportPoints([FromQuery] Guid? targetUserId, CancellationToken cancellationToken) =>
         ExecuteAsync((id, role) => service.GetSupportPointsAsync(id, role, targetUserId, cancellationToken));
 
@@ -22,7 +22,7 @@ public sealed class SupporterPerformanceController(ISupporterPerformanceService 
         ExecuteAsync((id, role) => service.GetPerformanceAsync(id, role, targetUserId, cancellationToken));
 
     [HttpGet("history")]
-    [Authorize(Roles = "Supporter,Dispatcher,Administrator")]
+    [Authorize(Roles = "Customer,Supporter,Dispatcher,Administrator")]
     public Task<IActionResult> GetHistory(
         [FromQuery] Guid? targetUserId,
         [FromQuery] int pageNumber = 1,
@@ -38,20 +38,63 @@ public sealed class SupporterPerformanceController(ISupporterPerformanceService 
         ExecuteAsync((id, role) => service.UpdatePointsAsync(id, role, request, cancellationToken));
 
     [HttpPost("restore-requests")]
-    [Authorize(Roles = "Supporter")]
+    [Authorize(Roles = "Customer,Supporter")]
     public Task<IActionResult> CreateRestoreRequest(
         [FromBody] CreateSupportPointRestoreRequestDto request,
         CancellationToken cancellationToken) =>
         ExecuteAsync((id, role) => service.CreateRestoreRequestAsync(id, role, request, cancellationToken), created: true);
 
+    [HttpGet("restore-requests")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    public Task<IActionResult> GetRestoreRequests(
+        [FromQuery] Guid? requesterUserId,
+        [FromQuery] string? status = null,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync((_, role) => service.GetRestoreRequestsAsync(
+            role,
+            new SupportPointRestoreRequestListRequestDto(
+                requesterUserId,
+                status,
+                pageNumber,
+                pageSize),
+            cancellationToken), requireStaff: true);
+
+    [HttpGet("restore-requests/{restoreRequestId:guid}")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    public Task<IActionResult> GetRestoreRequestById(
+        [FromRoute] Guid restoreRequestId,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync((_, role) => service.GetRestoreRequestByIdAsync(
+            role,
+            restoreRequestId,
+            cancellationToken), requireStaff: true);
+
+    [HttpPost("restore-requests/{restoreRequestId:guid}/review")]
+    [Authorize(Roles = "Administrator,Dispatcher,MapModerator")]
+    public Task<IActionResult> ReviewRestoreRequest(
+        [FromRoute] Guid restoreRequestId,
+        [FromBody] ReviewSupportPointRestoreRequestDto request,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync((id, role) => service.ReviewRestoreRequestAsync(
+            id,
+            role,
+            restoreRequestId,
+            request,
+            cancellationToken), requireStaff: true);
+
     private async Task<IActionResult> ExecuteAsync<T>(
         Func<Guid, string, Task<T>> operation,
-        bool created = false)
+        bool created = false,
+        bool requireStaff = false)
     {
         var idValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         var role = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
         if (!Guid.TryParse(idValue, out var actorId) || actorId == Guid.Empty || string.IsNullOrWhiteSpace(role))
             return Unauthorized(ApiResponse<object>.Fail("A valid authenticated user is required."));
+        if (requireStaff && User.FindFirstValue(SOS.Shared.Constants.AuthConstants.LoginTypeClaim) != SOS.Shared.Constants.AuthConstants.StaffLoginType)
+            return Unauthorized(ApiResponse<object>.Fail("A staff session is required."));
         try
         {
             var result = await operation(actorId, role);

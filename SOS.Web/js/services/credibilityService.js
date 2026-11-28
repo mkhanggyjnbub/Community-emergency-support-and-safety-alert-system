@@ -67,6 +67,14 @@ export const credibilityService = {
     return responseData(response, "credibility update");
   },
 
+  async fetchRestoreAccounts(params) {
+    return responseData(await credibilityApi.getRestoreAccounts(params), "restore request account list");
+  },
+
+  async getRestoreRequestById(restoreRequestId) {
+    return responseData(await credibilityApi.getRestoreRequestById(restoreRequestId), "restore request detail");
+  },
+
   async fetchRestoreRequests(params = {}, token = null) {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const response = await credibilityApi.getRestoreRequests(params, headers);
@@ -89,6 +97,32 @@ export const credibilityService = {
     );
   },
 
+  async getCheckInStatus() {
+    return dataOf(await credibilityApi.getCheckInStatus(), "loading check-in status");
+  },
+
+  async checkIn() {
+    return dataOf(await credibilityApi.checkIn(), "checking in");
+  },
+
+  async getAccessPreview(score) {
+    const data = dataOf(await credibilityApi.getAccessPreview(score), "loading credibility access preview");
+    if (data.score !== score || !Array.isArray(data.features)) throw new Error("The credibility preview response is invalid.");
+    return data;
+  },
+
+  async getAccess(targetUserId = null, token = null) {
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const data = dataOf(
+      await credibilityApi.getAccess(targetUserId, headers),
+      "loading credibility access",
+    );
+    if (!Number.isFinite(data.score) || !Array.isArray(data.features)) {
+      throw new Error("The credibility access response is invalid.");
+    }
+    return data;
+  },
+
   async reviewRestoreRequest(restoreRequestId, payload, token = null) {
     if (!restoreRequestId) throw new Error("Restore request ID is required.");
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -108,6 +142,8 @@ export const credibilityService = {
         return "badge-restricted";
       case "banned":
         return "badge-banned";
+      case "critical":
+        return "badge-critical";
       default:
         return "badge-secondary";
     }
