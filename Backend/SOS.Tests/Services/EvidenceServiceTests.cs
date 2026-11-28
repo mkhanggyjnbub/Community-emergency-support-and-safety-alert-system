@@ -95,6 +95,28 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
+    public async Task SetAccessAsync_CannotTurnOffInitializedEvidence()
+    {
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(
+            repository,
+            new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        var userId = Guid.NewGuid();
+        await service.CreatePinAsync(
+            new CreateEvidencePinRequest(userId, "123456", "123456"));
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.SetAccessAsync(new SetEvidenceAccessRequest(userId, false, null)));
+
+        Assert.AreEqual(
+            "Evidence cannot be turned off after it has been initialized.",
+            exception.Message);
+        Assert.IsTrue(repository.Password!.IsEnabled);
+        Assert.AreEqual(1, repository.SaveChangesCallCount);
+    }
+
+    [TestMethod]
     public async Task ChangePinAsync_WithValidCurrentPin_ReplacesTheHash()
     {
         var userId = Guid.NewGuid();

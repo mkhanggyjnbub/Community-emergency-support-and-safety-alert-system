@@ -61,7 +61,7 @@ void main() {
       ),
     );
 
-    expect(find.text('View Rescue Request Details'), findsOneWidget);
+    expect(find.text('SOS request detail'), findsOneWidget);
     expect(find.text('Nguyen An'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('rescue-requester-avatar')),
@@ -236,7 +236,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('submit-rescue-completion')));
     await tester.pump();
 
-    expect(find.text('View Rescue Request Details'), findsOneWidget);
+    expect(find.text('SOS request detail'), findsOneWidget);
     expect(find.textContaining('Camera access is required'), findsOneWidget);
   });
 
@@ -250,9 +250,48 @@ void main() {
     expect(find.textContaining('protected rescue details'), findsOneWidget);
     expect(find.byKey(const ValueKey('open-rescue-detail-map')), findsNothing);
   });
+
+  testWidgets('hides active mission actions after the SOS is resolved', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(
+            create: (_) => RescueProvider(_FakeRescueRepository()),
+          ),
+          ChangeNotifierProvider(
+            create: (_) => SessionProvider(_FakeSessionRepository()),
+          ),
+        ],
+        child: MaterialApp(
+          home: RescueRequestDetailsScreen(
+            detail: _detail(sosStatus: 'resolved'),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('submit-rescue-completion')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('create-additional-rescue-request')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('cancel-accepted-rescue')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('open-rescue-detail-map')),
+      findsOneWidget,
+    );
+  });
 }
 
-RescueDetail _detail() => RescueDetail(
+RescueDetail _detail({
+  String sosStatus = 'active',
+  String supportStatus = 'accepted',
+}) => RescueDetail(
   rescueRequestId: 'rescue-1',
   sosRequestId: 'sos-1',
   requesterUserId: 'requester-1',
@@ -263,8 +302,8 @@ RescueDetail _detail() => RescueDetail(
   longitude: 106.7009,
   locationCapturedAt: DateTime.utc(2026, 11, 5, 12),
   dangerLevel: 'high',
-  sosStatus: 'active',
-  supportStatus: 'accepted',
+  sosStatus: sosStatus,
+  supportStatus: supportStatus,
   triggeredAt: DateTime.utc(2026, 11, 5, 11, 58),
   assignedAt: DateTime.utc(2026, 11, 5, 12, 1),
 );

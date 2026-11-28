@@ -704,11 +704,8 @@ public sealed class RescueService(
             throw new RequestValidationException("A rejection reason is required.");
         if (note?.Length > 1000)
             throw new RequestValidationException("Review note cannot exceed 1000 characters.");
-        var overrideReason = request.OverrideReason?.Trim();
         if (request.OverridePairLimit && !request.Approved)
             throw new RequestValidationException("A pair-limit exception can only be used when approving.");
-        if (overrideReason?.Length > 500)
-            throw new RequestValidationException("Pair-limit exception reason cannot exceed 500 characters.");
 
         var now = timeProvider.GetUtcNow();
         var (dayStart, dayEnd) = GetVietnamDayBounds(now);
@@ -723,12 +720,9 @@ public sealed class RescueService(
         var assessment = ToRewardPolicyAssessment(policyData);
         if (request.Approved && assessment.RequiresPairOverride && !request.OverridePairLimit)
             throw new ConflictException(
-                "This Customer-Supporter pair already received a reward in the last 24 hours. Record an approved exception to continue.");
+                "This Customer-Supporter pair already had a reward approved in the last 24 hours. Record an approved exception to continue.");
         if (request.OverridePairLimit && !assessment.RequiresPairOverride)
             throw new RequestValidationException("A pair-limit exception is not required for this review.");
-        if (request.OverridePairLimit && string.IsNullOrWhiteSpace(overrideReason))
-            throw new RequestValidationException("Enter a reason for the pair-limit exception.");
-
         var reviewedAt = now.UtcDateTime;
         SOS.DAL.Repositories.Models.RescueReviewPersistenceResult? persistence;
         try
@@ -744,7 +738,6 @@ public sealed class RescueService(
                 dayStart,
                 dayEnd,
                 request.OverridePairLimit,
-                overrideReason,
                 reviewedAt,
                 cancellationToken);
         }
@@ -1015,27 +1008,22 @@ public sealed class RescueService(
             DailyRescueRewardPointCap;
         var warnings = new List<string>();
         if (requiresPairOverride)
-            warnings.Add("This Customer-Supporter pair already received a reward in the last 24 hours.");
+            warnings.Add("This Customer-Supporter pair already had a reward approved in the last 24 hours.");
         if (dailyCapWouldBeExceeded)
             warnings.Add($"This Supporter has passed the {DailyRescueRewardPointCap}-point daily review threshold.");
         if (data.SamePairRewardsLast30Days >= 3)
-            warnings.Add($"This pair received {data.SamePairRewardsLast30Days} rewards in the last 30 days.");
+            warnings.Add($"This pair had {data.SamePairRewardsLast30Days} rewards approved in the last 30 days.");
         if (data.ReciprocalRewardsLast30Days > 0)
-            warnings.Add("The requester and Supporter have rewarded rescue activity in both directions.");
+            warnings.Add("The requester and Supporter have approved rescue rewards in both directions.");
         if (data.SupporterRewardsLast30Days >= 4 && data.DistinctRequestersLast30Days <= 2)
-            warnings.Add("Most recent rewards are concentrated among two or fewer requester accounts.");
+            warnings.Add("Most recent reward approvals are concentrated among two or fewer requester accounts.");
 
-        var recentRewards = data.RecentRewards.Select(history =>
-        {
-            var assignment = history.RescueRequest!;
-            var requester = assignment.SosRequest.RequesterUser;
-            return new RescueRewardHistoryItemResponse(
-                assignment.RescueRequestId,
-                assignment.SosRequest.RequesterUserId,
-                requester.FullName,
-                history.PointDelta,
-                ToDateTimeOffset(history.CreatedAt));
-        }).ToArray();
+        var recentRewards = data.RecentRewards.Select(approval => new RescueRewardHistoryItemResponse(
+            approval.RescueRequestId,
+            approval.RequesterUserId,
+            approval.RequesterName,
+            approval.AwardedPoints,
+            ToDateTimeOffset(approval.ReviewedAt))).ToArray();
 
         return new RescueRewardPolicyAssessmentResponse(
             CompletionRewardPoints,
