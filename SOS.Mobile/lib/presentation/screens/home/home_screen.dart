@@ -521,8 +521,8 @@ class _QuickActionsSection extends StatelessWidget {
               Expanded(
                 child: _QuickActionTile(
                   key: const ValueKey('quick-action-rescue'),
-                  title: 'Rescue',
-                  icon: Icons.volunteer_activism_rounded,
+                  title: 'SOS requests',
+                  icon: Icons.sos_rounded,
                   iconKey: const ValueKey('quick-action-rescue-icon'),
                   iconColor: const Color(0xFF1F3A14),
                   backgroundColor: const Color(0xFFF7FBF3),

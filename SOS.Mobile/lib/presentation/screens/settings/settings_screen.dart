@@ -115,56 +115,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _changeEvidenceAccess(
+  Future<bool> _initializeEvidence(
     UserModel user,
     EvidenceAccessStatus access,
-    bool enabled,
   ) async {
-    if (_changingEvidenceAccess) return;
+    if (access.isEnabled) return true;
+    if (_changingEvidenceAccess) return false;
     if (!context.read<ConnectivityProvider>().isOnline) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Connect to the internet to change Evidence access.'),
+          content: Text('Connect to the internet to start Evidence.'),
         ),
       );
-      return;
+      return false;
     }
     final evidenceProvider = context.read<EvidenceProvider>();
-    String? pin;
-    String? confirmation;
-    if (enabled) {
-      final values = await _showPinDialog(confirm: !access.hasPin);
-      if (values == null) return;
-      pin = values.$1;
-      confirmation = values.$2;
-    }
+    final values = await _showPinDialog(confirm: !access.hasPin);
+    if (values == null) return false;
+    final pin = values.$1;
+    final confirmation = values.$2;
 
     setState(() => _changingEvidenceAccess = true);
     try {
-      if (enabled && !access.hasPin) {
-        await evidenceProvider.createPin(user.id, pin!, confirmation!);
+      if (!access.hasPin) {
+        await evidenceProvider.createPin(user.id, pin, confirmation!);
       } else {
-        await evidenceProvider.setAccess(user.id, enabled, pin: pin);
+        await evidenceProvider.setAccess(user.id, true, pin: pin);
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _profileData = _loadProfile();
       });
+      return true;
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_evidenceAccessError(error, enabling: enabled))),
-      );
+      if (!mounted) return false;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_evidenceAccessError(error))));
+      return false;
     } finally {
       if (mounted) setState(() => _changingEvidenceAccess = false);
     }
   }
 
-  String _evidenceAccessError(Object error, {required bool enabling}) {
+  String _evidenceAccessError(Object error) {
     if (error is AppFailure) return error.message;
-    return enabling
-        ? 'Cannot connect to the Evidence API. Make sure the backend is running on port 5080.'
-        : 'Unable to disable Evidence: $error';
+    return 'Cannot connect to the Evidence API. Make sure the backend is running on port 5080.';
   }
 
   Future<void> _changeEvidencePin(UserModel user) async {
@@ -288,13 +284,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _openEvidence(EvidenceAccessStatus access) async {
-    if (!access.isEnabled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Turn Evidence on before opening it.')),
-      );
-      return;
-    }
+  Future<void> _openEvidence(
+    UserModel user,
+    EvidenceAccessStatus access,
+  ) async {
+    if (!access.isEnabled && !await _initializeEvidence(user, access)) return;
+    if (!mounted) return;
     final evidenceProvider = context.read<EvidenceProvider>();
     evidenceProvider.lock();
     await Navigator.of(context).push(
@@ -428,12 +423,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _EvidenceSettingsCard(
                       access: data.evidenceAccess!,
                       changing: _changingEvidenceAccess,
-                      onTap: () => _openEvidence(data.evidenceAccess!),
-                      onChanged: (value) => _changeEvidenceAccess(
-                        user,
-                        data.evidenceAccess!,
-                        value,
-                      ),
+                      onTap: () => _openEvidence(user, data.evidenceAccess!),
+                      onChanged: () =>
+                          _initializeEvidence(user, data.evidenceAccess!),
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -1249,7 +1241,7 @@ class _EvidenceSettingsCard extends StatelessWidget {
   final EvidenceAccessStatus access;
   final bool changing;
   final VoidCallback onTap;
-  final ValueChanged<bool> onChanged;
+  final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -1282,15 +1274,18 @@ class _EvidenceSettingsCard extends StatelessWidget {
       ),
       subtitle: Text(
         access.isEnabled
-            ? 'ON · PIN required to open'
-            : 'OFF · Evidence remains safely stored',
+            ? 'STARTED · PIN required to open'
+            : 'NOT STARTED · Create a PIN to start',
       ),
       trailing: changing
           ? const SizedBox.square(
               dimension: 24,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : Switch(value: access.isEnabled, onChanged: onChanged),
+          : Switch(
+              value: access.isEnabled,
+              onChanged: access.isEnabled ? null : (_) => onChanged(),
+            ),
     ),
   );
 }

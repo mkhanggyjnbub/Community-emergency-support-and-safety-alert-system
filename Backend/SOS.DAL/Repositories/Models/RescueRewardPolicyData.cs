@@ -11,7 +11,14 @@ public sealed record RescueRewardPolicyData(
     int ReciprocalRewardsLast30Days,
     int SupporterRewardsLast30Days,
     int DistinctRequestersLast30Days,
-    IReadOnlyList<SupportPointHistory> RecentRewards);
+    IReadOnlyList<ApprovedRescueReward> RecentRewards);
+
+public sealed record ApprovedRescueReward(
+    Guid RescueRequestId,
+    Guid RequesterUserId,
+    string RequesterName,
+    int AwardedPoints,
+    DateTime ReviewedAt);
 
 public sealed record RescueReviewPersistenceResult(
     RescueRequest Rescue,

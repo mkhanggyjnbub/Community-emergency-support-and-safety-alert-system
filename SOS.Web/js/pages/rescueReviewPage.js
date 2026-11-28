@@ -51,7 +51,7 @@ function createDecisionDialog() {
   const policySummary = element("dl", "rescue-review-policy__summary");
   const warningTitle = element("h3", "", "Account history warnings");
   const warnings = element("ul", "rescue-review-policy__warnings");
-  const historyTitle = element("h3", "", "Recent rewarded rescues");
+  const historyTitle = element("h3", "", "Recent reward approvals");
   const history = element("div", "rescue-review-policy__history");
   policy.append(policyTitle, policySummary, warningTitle, warnings, historyTitle, history);
   const overrideLabel = element("label", "rescue-review-override");
@@ -59,14 +59,8 @@ function createDecisionDialog() {
   override.type = "checkbox";
   const overrideCopy = element("span", "", "Approve a 24-hour pair-limit exception");
   overrideLabel.append(override, overrideCopy);
-  const overrideReasonLabel = element("label", "rescue-review-dialog__label", "Exception reason");
-  const overrideReason = element("textarea", "rescue-review-dialog__note");
-  overrideReason.maxLength = 500;
-  overrideReason.rows = 3;
-  overrideReason.placeholder = "Explain why this repeated Customer-Supporter pair is legitimate";
-  overrideReasonLabel.append(overrideReason);
   const overrideArea = element("div", "rescue-review-override-area");
-  overrideArea.append(overrideLabel, overrideReasonLabel);
+  overrideArea.append(overrideLabel);
   overrideArea.hidden = true;
   const label = element("label", "rescue-review-dialog__label", "Review note");
   const note = element("textarea", "rescue-review-dialog__note");
@@ -81,7 +75,7 @@ function createDecisionDialog() {
   cancel.type = "button";
   const reject = element("button", "rescue-review-reject", "Reject reward");
   reject.type = "button";
-  const approve = element("button", "rescue-review-approve", "Approve & award 5 points");
+  const approve = element("button", "rescue-review-approve", "Approve reward");
   approve.type = "button";
   actions.append(cancel, reject, approve);
   form.append(title, image, context, policy, overrideArea, label, feedback, actions);
@@ -89,7 +83,7 @@ function createDecisionDialog() {
   document.body.append(dialog);
   return {
     dialog, image, context, policySummary, warnings, history, overrideArea,
-    override, overrideReason, note, feedback, cancel, reject, approve,
+    override, note, feedback, cancel, reject, approve,
   };
 }
 
@@ -101,10 +95,10 @@ function policyFact(label, value) {
 
 function renderRewardPolicy(modal, policy) {
   modal.policySummary.replaceChildren(
-    policyFact("Reward", `${policy.rewardPoints} points`),
+    policyFact("Maximum reward", `${policy.rewardPoints} points`),
     policyFact("Awarded today", `${policy.pointsAwardedToday} points`),
-    policyFact("Pair rewards / 24h", String(policy.samePairRewardsLast24Hours)),
-    policyFact("Pair rewards / 30d", String(policy.samePairRewardsLast30Days)),
+    policyFact("Pair approvals / 24h", String(policy.samePairRewardsLast24Hours)),
+    policyFact("Pair approvals / 30d", String(policy.samePairRewardsLast30Days)),
   );
   modal.warnings.replaceChildren();
   if (policy.warnings.length) {
@@ -114,7 +108,7 @@ function renderRewardPolicy(modal, policy) {
   }
   modal.history.replaceChildren();
   if (!policy.recentRewards.length) {
-    modal.history.append(element("p", "rescue-review-policy__empty", "No rewarded rescues in the last 30 days."));
+    modal.history.append(element("p", "rescue-review-policy__empty", "No reward approvals in the last 30 days."));
   } else {
     policy.recentRewards.forEach((reward) => {
       const row = element("div", "rescue-review-policy__history-row");
@@ -129,8 +123,6 @@ function renderRewardPolicy(modal, policy) {
   }
   modal.overrideArea.hidden = !policy.requiresPairOverride;
   modal.override.checked = false;
-  modal.overrideReason.value = "";
-  modal.overrideReason.disabled = true;
   modal.approve.disabled = false;
   if (policy.dailyCapWouldBeExceeded) {
     modal.feedback.textContent = `This Supporter has passed the ${policy.dailyPointCap}-point daily review threshold. Approval is still allowed after verification.`;
@@ -141,7 +133,7 @@ export async function mountRescueReviewPage(root, { rescues = rescueService } = 
   root.querySelectorAll("[data-supporter-rescue]").forEach((node) => { node.hidden = true; });
   const heading = root.querySelector("[data-rescue-heading]");
   heading.querySelector("h1").textContent = "Rescue reward review";
-  heading.querySelector("p").textContent = "The rescue is already complete. Verify supporter evidence before awarding 5 points.";
+  heading.querySelector("p").textContent = "The rescue is already complete. Verify the evidence before approving a reward of up to 5 points.";
   const panel = root.querySelector("[data-rescue-review-panel]");
   const list = root.querySelector("[data-rescue-review-list]");
   const summary = root.querySelector("[data-rescue-review-summary]");
@@ -256,15 +248,9 @@ export async function mountRescueReviewPage(root, { rescues = rescueService } = 
       return;
     }
     const overridePairLimit = !modal.overrideArea.hidden && modal.override.checked;
-    const overrideReason = modal.overrideReason.value.trim();
     if (approved && selected.rewardPolicy?.requiresPairOverride && !overridePairLimit) {
-      modal.feedback.textContent = "Approve and explain the pair-limit exception, or reject this completion.";
+      modal.feedback.textContent = "Approve the pair-limit exception, or reject this completion.";
       modal.override.focus();
-      return;
-    }
-    if (overridePairLimit && !overrideReason) {
-      modal.feedback.textContent = "Enter a reason for the pair-limit exception.";
-      modal.overrideReason.focus();
       return;
     }
     decisionBusy = true;
@@ -273,7 +259,6 @@ export async function mountRescueReviewPage(root, { rescues = rescueService } = 
     try {
       await rescues.reviewCompletion(selected.rescueRequestId, approved, note, {
         overridePairLimit,
-        overrideReason,
       });
       modal.dialog.close();
       selected = null;
@@ -288,10 +273,6 @@ export async function mountRescueReviewPage(root, { rescues = rescueService } = 
   }
 
   modal.cancel.addEventListener("click", () => modal.dialog.close());
-  modal.override.addEventListener("change", () => {
-    modal.overrideReason.disabled = !modal.override.checked;
-    if (modal.override.checked) modal.overrideReason.focus();
-  });
   modal.approve.addEventListener("click", () => decide(true));
   modal.reject.addEventListener("click", () => decide(false));
   refresh.addEventListener("click", () => load());

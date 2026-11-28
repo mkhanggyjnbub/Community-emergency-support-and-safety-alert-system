@@ -56,7 +56,6 @@ public interface IRescueRepository : IGenericRepository<RescueRequest>
         DateTime dayStart,
         DateTime dayEnd,
         bool overridePairLimit,
-        string? overrideReason,
         DateTime reviewedAt,
         CancellationToken cancellationToken = default);
 }
