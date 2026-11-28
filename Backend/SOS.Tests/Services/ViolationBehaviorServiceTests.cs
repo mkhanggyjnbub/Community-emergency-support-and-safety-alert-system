@@ -11,6 +11,7 @@ namespace SOS.Tests.Services;
 public sealed class ViolationBehaviorServiceTests
 {
     [TestMethod]
+    [TestCategory("UT050-01")]
     public async Task CreateAsync_NormalizesAndPersistsDefinition()
     {
         var repository = new RepositoryStub();
@@ -33,6 +34,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT050-02")]
     public async Task CreateAsync_WhenCodeExists_ReturnsConflict()
     {
         var repository = new RepositoryStub { CodeExists = true };
@@ -48,6 +50,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT050-03")]
     public async Task CreateAsync_WhenSeverityIsInvalid_ReturnsValidationFailure()
     {
         var service = new ViolationBehaviorService(new RepositoryStub());
@@ -62,6 +65,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT050-04")]
     public async Task CreateAsync_WithMinimumFieldLengths_PersistsDefinition()
     {
         var repository = new RepositoryStub();
@@ -76,6 +80,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT050-05")]
     public async Task CreateAsync_WithMaximumFieldLengths_PersistsDefinition()
     {
         var repository = new RepositoryStub();
@@ -93,6 +98,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT048-01")]
     public async Task GetAsync_NormalizesPagingAndMapsItems()
     {
         var behavior = Behavior();
@@ -119,6 +125,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT048-02")]
     public async Task GetAsync_ForCustomerOrSupporter_ForcesActiveFilter()
     {
         var repository = new RepositoryStub();
@@ -132,6 +139,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT048-05")]
     public async Task GetAsync_WithGeneralAudience_NormalizesAndForwardsAudience()
     {
         var repository = new RepositoryStub();
@@ -145,6 +153,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT048-03")]
     public async Task GetAsync_WithInvalidSeverity_RejectsBeforeRepositoryQuery()
     {
         var repository = new RepositoryStub();
@@ -157,6 +166,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT048-04")]
     public async Task GetAsync_WithMinimumPageSizeAndNoMatches_ReturnsEmptyFirstPage()
     {
         var repository = new RepositoryStub();
@@ -173,6 +183,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT049-02")]
     public async Task GetByIdAsync_ForCustomerOrSupporter_HidesInactiveDefinition()
     {
         var behavior = Behavior();
@@ -185,6 +196,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT049-01")]
     public async Task GetByIdAsync_WithActiveDefinition_ReturnsMappedDefinition()
     {
         var behavior = Behavior();
@@ -197,6 +209,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT049-03")]
     public async Task GetByIdAsync_WithEmptyId_RejectsBeforeRepositoryLookup()
     {
         var repository = new RepositoryStub();
@@ -208,6 +221,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT049-04")]
     public async Task GetByIdAsync_WithInactiveDefinitionAndManagementAccess_ReturnsDefinition()
     {
         var behavior = Behavior();
@@ -222,6 +236,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT051-01")]
     public async Task UpdateAsync_UpdatesTrackedDefinition()
     {
         var behavior = Behavior();
@@ -245,6 +260,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT051-02")]
     public async Task UpdateAsync_WhenBehaviorDoesNotExist_ThrowsWithoutSaving()
     {
         var repository = new RepositoryStub();
@@ -258,6 +274,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT051-03")]
     public async Task UpdateAsync_WithNameAtMaximumLength_SavesSuccessfully()
     {
         var behavior = Behavior();
@@ -273,6 +290,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT051-04")]
     public async Task UpdateAsync_WhenAnotherBehaviorOwnsCode_RejectsWithoutMutationOrSave()
     {
         var behavior = Behavior();
@@ -294,6 +312,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT050-06")]
     public async Task CreateAsync_WithSuffixOnly_AddsTargetActorPrefix()
     {
         var repository = new RepositoryStub();
@@ -311,6 +330,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT050-07")]
     public async Task CreateAsync_WhenPrefixDoesNotMatchTargetActor_RejectsBeforeSaving()
     {
         var repository = new RepositoryStub();
@@ -329,6 +349,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT052-02")]
     public async Task DeleteAsync_WhenBehaviorHasDependencies_DeactivatesDefinition()
     {
         var behavior = Behavior();
@@ -347,6 +368,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT052-01")]
     public async Task DeleteAsync_WhenBehaviorIsEligible_DeletesDefinition()
     {
         var behavior = Behavior();
@@ -361,6 +383,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT052-03")]
     public async Task DeleteAsync_WhenBehaviorDoesNotExist_ThrowsWithoutSaving()
     {
         var repository = new RepositoryStub();
@@ -373,6 +396,7 @@ public sealed class ViolationBehaviorServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT052-04")]
     public async Task DeleteAsync_WithEmptyId_RejectsBeforeRepositoryAccess()
     {
         var repository = new RepositoryStub();

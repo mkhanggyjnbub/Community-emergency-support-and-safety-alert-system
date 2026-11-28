@@ -36,6 +36,92 @@ public sealed class SafetyCircleServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // BR-077: a nickname belongs to the owner's Circle relationship, not the member profile.
+    [TestMethod]
+    [TestCategory("BR077-01")]
+    public async Task UpdateEvocativeNameAsync_AllowsOwnerAndRejectsUnrelatedUser()
+    {
+        var repository = new CircleRepositoryStub();
+        repository.Member = NewMember(repository, "accepted");
+        var member = repository.Member;
+        var profileName = member.MemberUser.FullName;
+        var service = CreateService(repository);
+
+        var result = await service.UpdateEvocativeNameAsync(
+            repository.OwnerId, member.CircleMemberId, "  Mum  ");
+
+        Assert.AreEqual("Mum", result.EvocativeName);
+        Assert.AreEqual("Mum", member.EvocativeName);
+        Assert.AreEqual(profileName, member.MemberUser.FullName);
+        Assert.IsTrue(repository.Saved);
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            service.UpdateEvocativeNameAsync(Guid.NewGuid(), member.CircleMemberId, "Other"));
+        Assert.AreEqual("Mum", member.EvocativeName);
+    }
+
+    // BR-078: the trimmed nickname accepts one through fifty characters only.
+    [TestMethod]
+    [TestCategory("BR078-01")]
+    public async Task UpdateEvocativeNameAsync_EnforcesTrimmedLengthBoundaries()
+    {
+        var repository = new CircleRepositoryStub();
+        repository.Member = NewMember(repository, "accepted");
+        var service = CreateService(repository);
+        var memberId = repository.Member.CircleMemberId;
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.UpdateEvocativeNameAsync(repository.OwnerId, memberId, null));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.UpdateEvocativeNameAsync(repository.OwnerId, memberId, "   "));
+        await service.UpdateEvocativeNameAsync(repository.OwnerId, memberId, " X ");
+        Assert.AreEqual("X", repository.Member.EvocativeName);
+        await service.UpdateEvocativeNameAsync(repository.OwnerId, memberId, new string('N', 50));
+        Assert.AreEqual(50, repository.Member.EvocativeName!.Length);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            service.UpdateEvocativeNameAsync(repository.OwnerId, memberId, new string('N', 51)));
+        Assert.AreEqual(50, repository.Member.EvocativeName.Length);
+    }
+
+    // BR-075: removed and declined relationships are excluded from Circle lists.
+    [TestMethod]
+    [TestCategory("BR075-01")]
+    public async Task CircleLists_IncludeAcceptedAndInvitedButExcludeInactiveMemberships()
+    {
+        var repository = new CircleRepositoryStub();
+        var service = CreateService(repository);
+
+        foreach (var status in new[] { "accepted", "invited", "removed", "declined" })
+        {
+            repository.Member = NewMember(repository, status);
+            var ownerMembers = await service.GetMembersAsync(repository.OwnerId);
+            var userMemberships = await service.GetMembershipsAsync(repository.MemberId);
+            var visible = status is "accepted" or "invited";
+            Assert.AreEqual(visible ? 1 : 0, ownerMembers.Count);
+            Assert.AreEqual(visible ? 1 : 0, userMemberships.Count);
+        }
+    }
+
+    // BR-076: an invitation exposes the Circle summary but not accepted-member details.
+    [TestMethod]
+    [TestCategory("BR076-01")]
+    public async Task CircleMembership_InvitedUserSeesSummaryWithoutParticipantList()
+    {
+        var repository = new CircleRepositoryStub();
+        repository.Member = NewMember(repository, "invited");
+        repository.Member.Circle.SafetyCircleMembers.Add(repository.Member);
+        var service = CreateService(repository);
+
+        var invited = (await service.GetMembershipsAsync(repository.MemberId)).Single();
+        Assert.AreEqual("Family", invited.CircleName);
+        Assert.AreEqual("Owner", invited.OwnerName);
+        Assert.HasCount(0, invited.Members);
+
+        repository.Member.Status = "accepted";
+        var accepted = (await service.GetMembershipsAsync(repository.MemberId)).Single();
+        Assert.HasCount(1, accepted.Members);
+        Assert.AreEqual(repository.MemberId, accepted.Members.Single().UserId);
+    }
+
     [TestMethod]
     public async Task ProfileCodePreviewAndJoinResolveTheSameAccount()
     {
@@ -63,6 +149,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT027-01")]
     public async Task AddMemberByProfileCodeCreatesOwnerScopedMembershipWithoutLocationConsent()
     {
         var repository = new CircleRepositoryStub();
@@ -89,6 +176,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT027-02")]
     public async Task AddMemberByProfileCodeRejectsOwnAndInactiveCodes()
     {
         var repository = new CircleRepositoryStub();
@@ -101,6 +189,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT026-02")]
     public async Task PreviewMemberByCodeAsync_WithBlankCode_RejectsBeforeLookup()
     {
         var repository = new CircleRepositoryStub();
@@ -112,6 +201,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT026-01")]
     public async Task PreviewMemberByCodeAsync_WithValidCode_NormalizesAndReturnsMember()
     {
         var repository = new CircleRepositoryStub();
@@ -125,6 +215,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT026-03")]
     public async Task PreviewMemberByCodeAsync_WithCodeAtMaximumLength_ReturnsMember()
     {
         var repository = new CircleRepositoryStub();
@@ -138,6 +229,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT026-04")]
     public async Task PreviewMemberByCodeAsync_WhenCodeResolvesToOwner_RejectsSelfPreview()
     {
         var repository = new CircleRepositoryStub();
@@ -150,6 +242,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT026-05")]
     public async Task PreviewMemberByCodeAsync_WithUnknownCode_ThrowsWithoutMutation()
     {
         var repository = new CircleRepositoryStub();
@@ -163,6 +256,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT026-06")]
     public async Task PreviewMemberByCodeAsync_WithCodeAboveMaximum_RejectsBeforeLookup()
     {
         var repository = new CircleRepositoryStub();
@@ -176,6 +270,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT027-03")]
     public async Task AddMemberByCodeAsync_WithCodeAtMaximumLength_CreatesMembership()
     {
         var repository = new CircleRepositoryStub();
@@ -188,6 +283,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT027-04")]
     public async Task AddMemberByCodeAsync_WhenMemberAlreadyAccepted_RejectsWithoutSaving()
     {
         var repository = new CircleRepositoryStub
@@ -207,6 +303,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT027-05")]
     public async Task AddMemberByCodeAsync_WithRemovedRelationship_ReusesAndResetsMembership()
     {
         var repository = new CircleRepositoryStub();
@@ -229,6 +326,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT027-06")]
     public async Task AddMemberByCodeAsync_WhenSaveFails_DoesNotCommitAndDisposesTransaction()
     {
         var repository = new CircleRepositoryStub
@@ -247,6 +345,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT028-02")]
     public async Task OwnerCannotRequestOwnCircle()
     {
         var repository = new CircleRepositoryStub();
@@ -260,6 +359,7 @@ public sealed class SafetyCircleServiceTests
     [TestMethod]
     [DataRow("accepted", "You have already joined this Safety Circle.")]
     [DataRow("invited", "You already have a pending request to join this Safety Circle.")]
+    [TestCategory("UT028-04")]
     public async Task CurrentMemberOrPendingRequestCannotPreviewOrRequestAgain(string status, string message)
     {
         var repository = new CircleRepositoryStub();
@@ -279,6 +379,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT028-01")]
     public async Task NewUserCreatesPendingRequest()
     {
         var repository = new CircleRepositoryStub();
@@ -290,7 +391,30 @@ public sealed class SafetyCircleServiceTests
         Assert.IsFalse(repository.Member!.LocationSharingConsent);
     }
 
+    // UT028-06: a queued join notification must not be published before the save commits.
     [TestMethod]
+    [TestCategory("UT028-06")]
+    public async Task RequestToJoinAsync_WhenSavingFails_DoesNotCommitOrPublish()
+    {
+        var repository = new CircleRepositoryStub
+        {
+            SaveJoinFailure = new InvalidOperationException("save failed")
+        };
+        var notifications = new NotificationStub();
+
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            CreateService(repository, notifications).RequestToJoinAsync(repository.MemberId, "OWNER"));
+
+        Assert.AreEqual("save failed", error.Message);
+        Assert.AreEqual(1, notifications.Queued);
+        Assert.AreEqual(1, repository.SaveJoinCallCount);
+        Assert.AreEqual(0, repository.TransactionCommitCount);
+        Assert.AreEqual(1, repository.TransactionDisposeCount);
+        Assert.AreEqual(0, notifications.PublishCount);
+    }
+
+    [TestMethod]
+    [TestCategory("UT028-05")]
     public async Task RemovedMemberRejoinsUsingSameRelationshipWithConsentRevoked()
     {
         var repository = new CircleRepositoryStub();
@@ -341,6 +465,8 @@ public sealed class SafetyCircleServiceTests
     [TestMethod]
     [DataRow(true, "accepted")]
     [DataRow(false, "declined")]
+    [TestCategory("UT029-01")]
+    [TestCategory("UT029-04")]
     public async Task ReviewJoinRequest_NotifiesAffectedUsersAfterSavingDecision(
         bool approve, string expectedStatus)
     {
@@ -396,6 +522,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT028-03")]
     public async Task RequestToJoinAsync_WithCodeAtMaximumLength_CreatesPendingRequest()
     {
         var repository = new CircleRepositoryStub();
@@ -408,6 +535,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT029-02")]
     public async Task ReviewJoinRequestAsync_WhenRequestDoesNotExist_ThrowsWithoutNotification()
     {
         var repository = new CircleRepositoryStub();
@@ -422,6 +550,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT029-03")]
     public async Task ReviewJoinRequestAsync_WithEmptyMemberId_RejectsBeforeRepositoryLookup()
     {
         var repository = new CircleRepositoryStub();
@@ -436,6 +565,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT029-05")]
     public async Task ReviewJoinRequestAsync_ForForeignOwner_ThrowsWithoutMutationOrNotification()
     {
         var repository = new CircleRepositoryStub();
@@ -453,6 +583,7 @@ public sealed class SafetyCircleServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT029-06")]
     public async Task ReviewJoinRequestAsync_WhenSaveFails_DoesNotPublishResult()
     {
         var repository = new CircleRepositoryStub
