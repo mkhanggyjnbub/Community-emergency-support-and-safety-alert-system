@@ -119,6 +119,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT002-01")]
     public async Task ChangePasswordAsync_HashesPasswordBeforeSaving()
     {
         var user = new AppUser
@@ -195,6 +196,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT003-02")]
     public async Task Logout_RejectsAnotherOwnersDevice()
     {
         var actor = EnabledUser();
@@ -222,6 +224,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT003-03")]
     public async Task Logout_ExpiredSessionStillSucceedsAndRevokesAtCurrentTime()
     {
         var user = EnabledUser();
@@ -819,6 +822,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT003-01")]
     public async Task Logout_RevokesRotatedSessionButKeepsAnotherDevice()
     {
         var user = EnabledUser();
@@ -848,6 +852,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT002-02")]
     public async Task ChangePassword_WrongCurrentPasswordIsValidationAndKeepsSession()
     {
         var user = EnabledUser();
@@ -886,6 +891,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT002-03")]
     public async Task ChangePassword_EmptyUserIdThrowsBeforeRepositoryLookup()
     {
         var userRepository = new UserRepositoryStub(EnabledUser());
@@ -910,6 +916,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT002-04")]
     public async Task ChangePassword_RevokesAllDevices()
     {
         var user = EnabledUser();
@@ -928,6 +935,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT001-05")]
     public async Task Login_NormalizesEmailAndLimitsAccountAttempts()
     {
         var user = EnabledUser();
@@ -1668,6 +1676,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT005-04")]
     public async Task InitiateRegistration_DeliveryFailureKeepsAccountPendingAndRetainsCooldown()
     {
         var users = new UserRepositoryStub(null);
@@ -2385,6 +2394,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT002-05")]
     public async Task ChangePassword_FiveWrongGuessesLockForFiveMinutes()
     {
         var user = EnabledUser();
@@ -2559,6 +2569,33 @@ public sealed class AuthServiceTests
         public Task<GoogleIdentity> VerifyAsync(string token, CancellationToken cancellationToken = default) => Task.FromResult(identity);
     }
 
+    private sealed class RejectingGoogleVerifierStub : IGoogleIdentityVerifier
+    {
+        public Task<GoogleIdentity> VerifyAsync(string token, CancellationToken cancellationToken = default) =>
+            throw new Google.Apis.Auth.InvalidJwtException("sensitive-token-marker");
+    }
+
+    // BR-030 / BR-032: failed third-party verification must preserve the linked account
+    // and replace provider details with a generic authentication error.
+    [TestMethod]
+    public async Task GoogleLogin_RejectedVerifierPreservesLinkedAccountAndHidesProviderError()
+    {
+        var user = EnabledUser();
+        user.GoogleSub = "linked-google-sub";
+        var devices = new LoginDeviceRepositoryStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true),
+            new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices,
+            google: new RejectingGoogleVerifierStub());
+
+        var error = await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() =>
+            service.GoogleLoginAsync(new() { IdToken = "sensitive-token-marker" }));
+
+        Assert.IsFalse(error.Message.Contains("sensitive-token-marker", StringComparison.Ordinal));
+        Assert.AreEqual("linked-google-sub", user.GoogleSub);
+        Assert.IsEmpty(devices.Devices);
+    }
+
     [TestMethod]
     public async Task GoogleLogin_ExistingEmailPreservesUserAndPassword()
     {
@@ -2649,6 +2686,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT002-06")]
     public async Task PasswordStatusAndSetup_GoogleAccountAddsPasswordToSameUser()
     {
         var user = EnabledUser();
@@ -2666,6 +2704,8 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT002-07")]
+    [TestCategory("UT002-08")]
     public async Task PasswordSetup_RejectsMismatchedConfirmationAndDisabledAccount()
     {
         var user = EnabledUser();
@@ -2748,6 +2788,7 @@ public sealed class AuthServiceTests
     }
     // Additional cross-domain registration coverage for an email owned by a staff account.
     [TestMethod]
+    [TestCategory("UT005-05")]
     public async Task InitiateRegistration_StaffEmailThrowsConflictWithoutSideEffects()
     {
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = "active" };
@@ -2781,6 +2822,7 @@ public sealed class AuthServiceTests
         Assert.IsNull(users.Added);
     }
     [TestMethod]
+    [TestCategory("UT002-09")]
     public async Task GoogleOnlyStaffCanSetFirstPasswordWithoutChangingIdentity()
     {
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Position = "Dispatcher", Status = "active", GoogleSub = "staff-sub" };

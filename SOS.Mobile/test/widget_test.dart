@@ -64,7 +64,7 @@ void main() {
     expect(find.text('Emergency numbers'), findsOneWidget);
     expect(find.text('Quick actions'), findsOneWidget);
     expect(find.text('Evidence'), findsOneWidget);
-    expect(find.text('Rescue'), findsOneWidget);
+    expect(find.text('SOS requests'), findsOneWidget);
     expect(find.text('SOS Tracking'), findsOneWidget);
     expect(find.text('Circle'), findsOneWidget);
     expect(find.text('Danger area nearby'), findsOneWidget);
@@ -179,7 +179,7 @@ void main() {
       tester
           .widget<Icon>(find.byKey(const ValueKey('quick-action-rescue-icon')))
           .icon,
-      Icons.volunteer_activism_rounded,
+      Icons.sos_rounded,
     );
     expect(
       tester

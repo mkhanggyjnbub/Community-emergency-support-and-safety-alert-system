@@ -164,6 +164,36 @@ public sealed class DangerousRouteServiceTests
         Assert.IsEmpty(result);
     }
 
+    // UT154-C01: an approved route detail retains its geometry and risk level.
+    [TestMethod]
+    public async Task GetDangerousRouteAsync_ApprovedRoute_MapsSafetyDetails()
+    {
+        var route = CreateRoute("approved");
+        var service = CreateService(new DangerousRouteRepositoryStub(route));
+
+        var detail = await service.GetDangerousRouteAsync(route.RouteId);
+
+        Assert.IsNotNull(detail);
+        Assert.AreEqual(route.RouteId, detail.RouteId);
+        Assert.AreEqual(route.RouteName, detail.RouteName);
+        Assert.AreEqual(route.RiskLevel, detail.RiskLevel);
+        Assert.AreEqual(route.PathCoordinates.Count, detail.PathCoordinates.Count);
+        Assert.AreEqual(route.EndLatitude, detail.EndLatitude);
+    }
+
+    // UT154-C02: public detail excludes pending data while an explicit moderation read can include it.
+    [TestMethod]
+    public async Task GetDangerousRouteAsync_PendingRoute_RequiresModerationScope()
+    {
+        var pending = CreateRoute("pending");
+        var service = CreateService(new DangerousRouteRepositoryStub(pending));
+
+        Assert.IsNull(await service.GetDangerousRouteAsync(pending.RouteId));
+        var moderationDetail = await service.GetDangerousRouteAsync(pending.RouteId, includeUnapproved: true);
+        Assert.IsNotNull(moderationDetail);
+        Assert.AreEqual("pending", moderationDetail.Status);
+    }
+
     [TestMethod]
     public async Task UpdateOwnedPrivateDangerousRouteAsync_PrivateTarget_UpdatesWithoutChangeRequest()
     {

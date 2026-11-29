@@ -53,7 +53,7 @@ class _RescueRequestDetailsScreenState
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: const AppHeaderBackground(),
-        title: const Text('View Rescue Request Details'),
+        title: const Text('SOS request detail'),
       ),
       body: rescue == null
           ? const _UnavailableDetail()
@@ -61,6 +61,16 @@ class _RescueRequestDetailsScreenState
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
               children: [
                 _SituationHeader(detail: rescue),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  key: const ValueKey('open-rescue-detail-map'),
+                  onPressed: () => _openDirections(rescue),
+                  icon: const Icon(Icons.directions_outlined),
+                  label: const Text('Get directions to SOS location'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                ),
                 if (context.watch<SessionProvider>().currentUser?.userType ==
                         'Supporter' &&
                     const [
@@ -142,6 +152,17 @@ class _RescueRequestDetailsScreenState
                   ),
                 ),
                 const SizedBox(height: 24),
+                if (_hasCompletionState(rescue) ||
+                    _completionSubmitted ||
+                    _canRequestAdditionalSupport(rescue)) ...[
+                  Text(
+                    'Mission actions',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (_hasCompletionState(rescue) || _completionSubmitted) ...[
                   _CompletionStateCard(
                     status: _completionSubmitted
@@ -166,7 +187,7 @@ class _RescueRequestDetailsScreenState
                     label: Text(
                       _submittingCompletion
                           ? 'Submitting...'
-                          : 'Complete support with photo',
+                          : 'Submit completion photo',
                     ),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
@@ -189,7 +210,7 @@ class _RescueRequestDetailsScreenState
                     label: Text(
                       _requestingAdditionalSupport
                           ? 'Sending request...'
-                          : 'Request reinforcement',
+                          : 'Request more supporters',
                     ),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
@@ -224,15 +245,6 @@ class _RescueRequestDetailsScreenState
                   ),
                   const SizedBox(height: 12),
                 ],
-                FilledButton.icon(
-                  key: const ValueKey('open-rescue-detail-map'),
-                  onPressed: () => _openDirections(rescue),
-                  icon: const Icon(Icons.directions_outlined),
-                  label: const Text('Get directions to SOS location'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                ),
               ],
             ),
     );
@@ -939,7 +951,9 @@ bool _canRequestAdditionalSupport(RescueDetail detail) {
 
 bool _canSubmitCompletion(RescueDetail detail) {
   final status = detail.supportStatus.toLowerCase();
+  final sosStatus = detail.sosStatus.toLowerCase();
   return detail.additionalRescueRequestId == null &&
+      (sosStatus == 'pending' || sosStatus == 'active') &&
       (status == 'accepted' || status == 'en_route' || status == 'arrived');
 }
 

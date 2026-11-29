@@ -245,7 +245,6 @@ test("dispatcher reward queue and decisions use staff-scoped endpoints", async (
     approved: true,
     note: "Verified",
     overridePairLimit: false,
-    overrideReason: null,
   });
   assert.equal(decision.awardedPoints, 5);
 });
@@ -261,14 +260,12 @@ test("dispatcher can record an approved pair-limit exception", async () => {
 
   const result = await rescueService.reviewCompletion("rescue-1", true, "Evidence verified", {
     overridePairLimit: true,
-    overrideReason: "Separate verified incident",
   });
 
   assert.deepEqual(JSON.parse(request.options.body), {
     approved: true,
     note: "Evidence verified",
     overridePairLimit: true,
-    overrideReason: "Separate verified incident",
   });
   assert.equal(result.pairLimitOverridden, true);
 });
