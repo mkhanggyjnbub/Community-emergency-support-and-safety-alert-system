@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
@@ -7,8 +8,11 @@ namespace SOS.Tests.ExternalServices;
 [TestClass]
 public sealed class EkycAdapterTests
 {
-    private static VnptEkycProvider Provider(HttpClient http) => new(http, Options.Create(new VnptEkycOptions {
-        BaseUrl = "https://vnpt.invalid/", AccessToken = "Bearer unit-test-token", TokenId = "unit-id", TokenKey = "unit-key" }));
+    private const string TestDocumentNumber = "000000000001";
+    private static readonly byte[] TestDocumentKey = Enumerable.Repeat((byte)0x29, 32).ToArray();
+    private static VnptEkycProvider Provider(HttpClient http, string? key = null) => new(http, Options.Create(new VnptEkycOptions {
+        BaseUrl = "https://vnpt.invalid/", AccessToken = "Bearer unit-test-token", TokenId = "unit-id", TokenKey = "unit-key" }),
+        Options.Create(new EkycOptions { DocumentHmacKey = key ?? Convert.ToBase64String(TestDocumentKey) }));
     private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
     private static EkycImages Images() => new(new([255,216,255,0,0,0,0,0,0,0,0,0],"front.jpg","image/jpeg"),
         new([255,216,255,0,0,0,0,0,0,0,0,0],"back.jpg","image/jpeg"),new([255,216,255,0,0,0,0,0,0,0,0,0],"selfie.jpg","image/jpeg"));
@@ -32,7 +36,7 @@ public sealed class EkycAdapterTests
             if (path == "/ai/v1/ocr/id") {
                 Assert.AreEqual(7, body.EnumerateObject().Count()); Assert.AreEqual("hash-1", body.GetProperty("img_front").GetString()); Assert.AreEqual("hash-2", body.GetProperty("img_back").GetString());
                 Assert.AreEqual(0, body.GetProperty("step_id").GetInt32()); Assert.IsFalse(body.GetProperty("validate_postcode").GetBoolean()); Assert.AreEqual("0,0",body.GetProperty("crop_param").GetString());
-                return Json("{\"object\":{\"id\":\"SYNTHETIC-TEST-ONLY\"}}");
+                return Json(JsonSerializer.Serialize(new { @object = new { id = $" {TestDocumentNumber} " } }));
             }
             if (path == "/ai/v1/face/compare") {
                 Assert.AreEqual(4,body.EnumerateObject().Count()); Assert.AreEqual("hash-1",body.GetProperty("img_front").GetString()); Assert.AreEqual("hash-3",body.GetProperty("img_face").GetString());
@@ -45,20 +49,57 @@ public sealed class EkycAdapterTests
         using var client = new HttpClient(handler); using var images = Images();
         var result = await Provider(client).VerifyAsync(id,images,default);
         Assert.AreEqual(3,upload); Assert.AreEqual(8,paths.Count); Assert.IsTrue(EkycVerdicts.AllPassed(result.Steps));
-        Assert.IsFalse(JsonSerializer.Serialize(result).Contains("SYNTHETIC-TEST-ONLY")); // Raw OCR was discarded.
+        var expected = HMACSHA256.HashData(TestDocumentKey, Encoding.UTF8.GetBytes($"sos:ekyc:vn:cccd:v1:{TestDocumentNumber}"));
+        CollectionAssert.AreEqual(expected, result.DocumentFingerprint);
+        var serialized = JsonSerializer.Serialize(result);
+        Assert.IsFalse(serialized.Contains(TestDocumentNumber));
+        Assert.IsFalse(serialized.Contains("DocumentFingerprint"));
     }
     [TestMethod]
     public async Task RecognizedIdgEnvelopeDoesNotDiscardValidUploadOrStepPayloads()
     {
         using var handler = new Handler(request => Task.FromResult(Json(request.RequestUri!.AbsolutePath switch {
             "/file-service/addFile" => "{\"message\":\"IDG-00000000\",\"object\":{\"hash\":\"synthetic-upload\"}}",
-            "/ai/v1/ocr/id" => "{\"message\":\"IDG-00000000\",\"object\":{\"id\":\"SYNTHETIC\"}}",
+            "/ai/v1/ocr/id" => JsonSerializer.Serialize(new { message = "IDG-00000000", @object = new { id = TestDocumentNumber } }),
             "/ai/v1/face/compare" => "{\"message\":\"IDG-00000000\",\"object\":{\"msg\":\"MATCH\"}}",
             _ => "{\"message\":\"IDG-00000000\",\"object\":{\"liveness\":\"success\"}}"
         })));
         using var client = new HttpClient(handler); using var images = Images();
         var result = await Provider(client).VerifyAsync(Guid.NewGuid(),images,default);
         Assert.IsNull(result.ErrorCode); Assert.IsTrue(EkycVerdicts.AllPassed(result.Steps));
+        Assert.IsNotNull(result.DocumentFingerprint);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("000000001")]
+    [DataRow("00000000000X")]
+    public async Task OcrWithoutUsableIdentificationNumberCannotVerify(string? number)
+    {
+        using var handler = new Handler(request => Task.FromResult(Json(request.RequestUri!.AbsolutePath switch
+        {
+            "/file-service/addFile" => "{\"object\":{\"hash\":\"synthetic-upload\"}}",
+            "/ai/v1/ocr/id" => JsonSerializer.Serialize(new { @object = new { id = number, name = "Synthetic" } }),
+            "/ai/v1/face/compare" => "{\"object\":{\"msg\":\"MATCH\"}}",
+            _ => "{\"object\":{\"liveness\":\"success\"}}"
+        })));
+        using var client = new HttpClient(handler);
+        using var images = Images();
+        var result = await Provider(client).VerifyAsync(Guid.NewGuid(), images, default);
+        Assert.AreEqual("DOCUMENT_NUMBER_UNAVAILABLE", result.ErrorCode);
+        Assert.IsFalse(EkycVerdicts.AllPassed(result.Steps));
+        Assert.IsNull(result.DocumentFingerprint);
+    }
+
+    [TestMethod]
+    public async Task MissingDocumentKeyDoesNotSendImagesToVnpt()
+    {
+        using var handler = new Handler(_ => throw new AssertFailedException("No VNPT calls expected."));
+        using var client = new HttpClient(handler);
+        using var images = Images();
+        var result = await Provider(client, "").VerifyAsync(Guid.NewGuid(), images, default);
+        Assert.AreEqual("DOCUMENT_FINGERPRINT_NOT_CONFIGURED", result.ErrorCode);
+        Assert.IsNull(result.DocumentFingerprint);
     }
     [TestMethod]
     [DataRow("{\"message\":\"IDG-00000000\",\"object\":{\"ok\":false,\"error_code\":408}}", "PROVIDER_BUSINESS_ERROR")]
