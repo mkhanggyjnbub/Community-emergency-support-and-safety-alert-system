@@ -35,6 +35,34 @@ the Web OAuth client's Authorized JavaScript origins in Google Cloud. Google sig
 also requires access to `https://accounts.google.com/gsi/client`. For example,
 `http://localhost:3000` and `http://127.0.0.1:3000` are different origins.
 
+## Deploy on Render
+
+Web uses native ES modules, so setting a host environment variable alone does not
+make it available in the browser. `npm run build` copies the static application
+to `dist/` and embeds `VITE_API_BASE_URL` in the shared API configuration. It does
+not publish `config/runtimeConfig.local.js`. REST and SignalR use the same origin.
+Without this variable, the local default remains `http://localhost:5080`.
+
+Configure the Render Frontend Static Site:
+
+| Setting | Value |
+| --- | --- |
+| Root Directory | `SOS.Web` |
+| Build Command | `npm ci && npm run build` |
+| Publish Directory | `dist` |
+| Environment Variable | `VITE_API_BASE_URL=https://sos-api.onrender.com` |
+
+On the Render Backend service, set `Cors__AllowedOrigins__0` to the **Frontend**
+origin, for example `https://YOUR_FRONTEND.onrender.com` (no trailing slash or
+path). Add more origins with `Cors__AllowedOrigins__1`, `Cors__AllowedOrigins__2`,
+etc. The `AllowFrontend` policy reads `Cors:AllowedOrigins` in every environment
+and runs before authentication and authorization. Production allows no
+cross-origin requests until origins are configured; Development keeps the
+localhost origins in `appsettings.Development.json`.
+
+Rebuild/redeploy the Frontend after changing its environment variable and
+restart/redeploy the Backend after changing its CORS configuration.
+
 ## Shared layout
 
 Header, footer and the profile sidebar live in `components/layout/`, with their behavior in `js/components/`. Edit these shared templates once to update all pages.

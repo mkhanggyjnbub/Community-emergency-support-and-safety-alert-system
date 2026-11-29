@@ -9,7 +9,19 @@ builder.Services.AddHttpsRedirection(options =>
     builder.Configuration.GetSection("HttpsRedirection").Bind(options));
 // Local catalog file, copied alongside published API files. No Excel dependency.
 builder.Services.AddSingleton(SOS.API.Configurations.ProfileAddressConfiguration.Load(builder.Environment.ContentRootPath));
-const string developmentWebCorsPolicy = "DevelopmentWeb";
+const string frontendCorsPolicy = "AllowFrontend";
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>() ?? Array.Empty<string>();
+
+builder.Services.AddCors(options => options.AddPolicy(
+    frontendCorsPolicy,
+    policy => policy
+        .WithOrigins(allowedOrigins)
+        .AllowAnyHeader()
+        .WithExposedHeaders("Retry-After")
+        .AllowAnyMethod()
+        .AllowCredentials()));
 
 if (builder.Environment.IsDevelopment())
 {
@@ -18,16 +30,6 @@ if (builder.Environment.IsDevelopment())
     builder.Logging.ClearProviders();
     builder.Logging.AddConsole();
     builder.Logging.AddDebug();
-
-    var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
-    builder.Services.AddCors(options => options.AddPolicy(
-        developmentWebCorsPolicy,
-        policy => policy
-            .WithOrigins(allowedOrigins)
-            .AllowAnyHeader()
-            .WithExposedHeaders("Retry-After")
-            .AllowAnyMethod()
-            .AllowCredentials()));
 }
 
 builder.Services.AddPresentation(builder.Configuration);
@@ -66,11 +68,10 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseRouting();
+app.UseCors(frontendCorsPolicy);
 
 if (app.Environment.IsDevelopment())
 {
-    app.UseCors(developmentWebCorsPolicy);
-
     var webClientPath = Path.GetFullPath(
         Path.Combine(app.Environment.ContentRootPath, "..", "..", "SOS.Web"));
     if (Directory.Exists(webClientPath))

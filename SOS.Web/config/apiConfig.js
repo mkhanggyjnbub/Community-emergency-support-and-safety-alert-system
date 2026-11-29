@@ -10,7 +10,11 @@ if (typeof document !== "undefined") {
   }
 }
 
-const apiBaseUrl = (globalThis.APP_CONFIG?.apiBaseUrl || "http://localhost:5080")
+const apiBaseUrl = (
+  globalThis.APP_CONFIG?.apiBaseUrl
+  || import.meta.env?.VITE_API_BASE_URL
+  || "http://localhost:5080"
+)
   .replace(/\/+$/, "");
 export const API_URL = `${apiBaseUrl}/api`;
 export const SIGNALR_HUB_URL = `${apiBaseUrl}/hubs/safety-alerts`;
