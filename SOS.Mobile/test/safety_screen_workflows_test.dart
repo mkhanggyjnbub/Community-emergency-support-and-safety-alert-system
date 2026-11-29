@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:community_emergency_sos/app/routes.dart';
 import 'package:community_emergency_sos/data/repositories/credibility_repository.dart';
 import 'package:community_emergency_sos/data/repositories/evidence_repository.dart';
 import 'package:community_emergency_sos/data/repositories/notification_repository.dart';
@@ -20,6 +23,7 @@ import 'package:community_emergency_sos/providers/rescue_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/providers/support_assignment_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -30,6 +34,55 @@ const _owner = UserModel(
 );
 
 void main() {
+  testWidgets('Supporter can reopen details of an accepted rescue', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1050);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const supporter = UserModel(
+      id: 'supporter',
+      fullName: 'Fixture Supporter',
+      email: 'supporter@example.test',
+      userType: 'Supporter',
+      isAvailableForSupport: true,
+    );
+    final repository = _RescueFixture();
+    final detail = await repository.getDetail('rescue');
+    await tester.pumpWidget(
+      DefaultAssetBundle(
+        bundle: _HeaderAssetBundle(),
+        child: _rescueApp(
+          supporter,
+          repository,
+          requests: [
+            RescueModel(
+              sosRequestId: detail.sosRequestId,
+              dangerLevel: detail.dangerLevel,
+              sosStatus: detail.sosStatus,
+              triggeredAt: detail.triggeredAt,
+              distanceBand: 'Nearby',
+              rescueRequestId: detail.rescueRequestId,
+              supportStatus: detail.supportStatus,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(const ValueKey('open-rescue-sos'));
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('SOS request detail'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets(
     'offline Evidence shows owner metadata but does not request the PIN',
     (tester) async {
@@ -146,7 +199,11 @@ Widget _evidenceApp(_EvidenceFixture repository, {required bool online}) {
   );
 }
 
-Widget _rescueApp(UserModel owner, _RescueFixture repository) {
+Widget _rescueApp(
+  UserModel owner,
+  _RescueFixture repository, {
+  List<RescueModel> requests = const [],
+}) {
   return MultiProvider(
     providers: [
       ChangeNotifierProvider(create: (_) => _session(owner)),
@@ -160,7 +217,9 @@ Widget _rescueApp(UserModel owner, _RescueFixture repository) {
       ChangeNotifierProvider(
         create: (_) => CredibilityProvider(_CredibilityFixture()),
       ),
-      ChangeNotifierProvider(create: (_) => RescueProvider(repository)),
+      ChangeNotifierProvider(
+        create: (_) => RescueProvider(repository)..requests = requests,
+      ),
       ChangeNotifierProvider(
         create: (context) => SupportAssignmentProvider(
           _AssignmentFixture(),
@@ -171,7 +230,7 @@ Widget _rescueApp(UserModel owner, _RescueFixture repository) {
         create: (_) => NotificationProvider(_NotificationFixture()),
       ),
     ],
-    child: const MaterialApp(home: RescueScreen()),
+    child: MaterialApp(home: const RescueScreen(), routes: AppRoutes.routes),
   );
 }
 
@@ -219,6 +278,26 @@ class _RescueFixture extends Fake implements RescueRepository {
   final pages = <int>[];
 
   @override
+  Future<RescueDetail> getDetail(String rescueRequestId) async {
+    final time = DateTime.utc(2026, 11, 26, 2);
+    return RescueDetail(
+      rescueRequestId: rescueRequestId,
+      sosRequestId: 'sos',
+      requesterUserId: 'owner',
+      requesterName: 'Rescue owner',
+      message: 'Bridge blocked',
+      latitude: 10.77,
+      longitude: 106.69,
+      locationCapturedAt: time,
+      dangerLevel: 'high',
+      sosStatus: 'active',
+      supportStatus: 'accepted',
+      triggeredAt: time,
+      assignedAt: time,
+    );
+  }
+
+  @override
   Future<RescueHistoryPage> getHistory({
     required int page,
     required int pageSize,
@@ -260,3 +339,19 @@ class _ProfileFixture extends Fake implements ProfileRepository {}
 class _CredibilityFixture extends Fake implements CredibilityRepository {}
 
 class _AssignmentFixture extends Fake implements SupportAssignmentRepository {}
+
+class _HeaderAssetBundle extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) {
+    if (key == 'assets/images/app_header_background.png') {
+      return Future.value(
+        ByteData.sublistView(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aok0AAAAASUVORK5CYII=',
+          ),
+        ),
+      );
+    }
+    return rootBundle.load(key);
+  }
+}

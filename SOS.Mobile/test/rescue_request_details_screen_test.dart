@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:community_emergency_sos/app/routes.dart';
 import 'package:community_emergency_sos/models/rescue_model.dart';
 import 'package:community_emergency_sos/models/location_model.dart';
@@ -45,6 +47,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: _withHeaderAsset,
           routes: {
             AppRoutes.map: (context) {
               final destination =
@@ -80,15 +83,64 @@ void main() {
       find.byKey(const ValueKey('open-rescue-detail-map')),
       findsOneWidget,
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('create-additional-rescue-request')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(
       find.byKey(const ValueKey('create-additional-rescue-request')),
       findsOneWidget,
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('open-rescue-detail-map')),
+      -250,
+      scrollable: find.byType(Scrollable).first,
     );
 
     await tester.tap(find.byKey(const ValueKey('open-rescue-detail-map')));
     await tester.pumpAndSettle();
     expect(find.text('SOS location: 10.7769, 106.7009'), findsOneWidget);
   });
+
+  for (final sosStatus in ['active', 'resolved']) {
+    testWidgets(
+      'hides map directions for cancelled support on $sosStatus SOS',
+      (tester) async {
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider(
+                create: (_) => RescueProvider(_FakeRescueRepository()),
+              ),
+              ChangeNotifierProvider(
+                create: (_) => SessionProvider(_FakeSessionRepository()),
+              ),
+            ],
+            child: MaterialApp(
+              builder: _withHeaderAsset,
+              home: RescueRequestDetailsScreen(
+                detail: _detail(
+                  supportStatus: 'cancelled',
+                  sosStatus: sosStatus,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('SOS request detail'), findsOneWidget);
+        expect(find.text('Nguyen An'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('open-rescue-detail-map')),
+          findsNothing,
+        );
+        expect(find.text('Get directions to SOS location'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   test('builds protected detail from a rescue history item', () {
     final detail = RescueDetail.fromHistory(
@@ -129,7 +181,10 @@ void main() {
             create: (_) => SessionProvider(_FakeSessionRepository()),
           ),
         ],
-        child: MaterialApp(home: RescueRequestDetailsScreen(detail: detail)),
+        child: MaterialApp(
+          builder: _withHeaderAsset,
+          home: RescueRequestDetailsScreen(detail: detail),
+        ),
       ),
     );
 
@@ -179,7 +234,10 @@ void main() {
             create: (_) => SessionProvider(_FakeSessionRepository()),
           ),
         ],
-        child: MaterialApp(home: RescueRequestDetailsScreen(detail: _detail())),
+        child: MaterialApp(
+          builder: _withHeaderAsset,
+          home: RescueRequestDetailsScreen(detail: _detail()),
+        ),
       ),
     );
 
@@ -220,6 +278,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: _withHeaderAsset,
           home: RescueRequestDetailsScreen(
             detail: _detail(),
             completionPhotoService: _ThrowingCompletionPhotoService(),
@@ -244,7 +303,13 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(home: RescueRequestDetailsScreen(detail: null)),
+      ChangeNotifierProvider(
+        create: (_) => RescueProvider(_FakeRescueRepository()),
+        child: const MaterialApp(
+          builder: _withHeaderAsset,
+          home: RescueRequestDetailsScreen(detail: null),
+        ),
+      ),
     );
 
     expect(find.textContaining('protected rescue details'), findsOneWidget);
@@ -265,6 +330,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: _withHeaderAsset,
           home: RescueRequestDetailsScreen(
             detail: _detail(sosStatus: 'resolved'),
           ),
@@ -382,4 +448,23 @@ class _ThrowingCompletionPhotoService extends RescueCompletionPhotoService {
   @override
   Future<String?> capture() =>
       throw PlatformException(code: 'camera_access_denied');
+}
+
+Widget _withHeaderAsset(BuildContext context, Widget? child) =>
+    DefaultAssetBundle(bundle: _HeaderAssetBundle(), child: child!);
+
+class _HeaderAssetBundle extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) {
+    if (key == 'assets/images/app_header_background.png') {
+      return Future.value(
+        ByteData.sublistView(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aok0AAAAASUVORK5CYII=',
+          ),
+        ),
+      );
+    }
+    return rootBundle.load(key);
+  }
 }

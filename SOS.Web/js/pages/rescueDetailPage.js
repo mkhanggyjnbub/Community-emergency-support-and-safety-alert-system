@@ -271,7 +271,7 @@ function renderDetail(root, detail, {
   }
 
   const actions = element("div", "rescue-detail__actions");
-  if (hasCoordinates(detail)) {
+  if (String(detail.supportStatus || "").toLowerCase() !== "cancelled" && hasCoordinates(detail)) {
     const directions = element(
       "a",
       "rescue-detail__action rescue-detail__action--primary",
@@ -502,23 +502,49 @@ export async function mountRescueDetailPage(root, { rescues = rescueService } = 
     }
   });
 
-  const load = async () => {
-    root.setAttribute("aria-busy", "true");
-    renderState(root, "Loading rescue details", "Please wait a moment.");
+  const load = async ({ silent = false } = {}) => {
+    if (!silent) {
+      root.setAttribute("aria-busy", "true");
+      renderState(root, "Loading rescue details", "Please wait a moment.");
+    }
     try {
       detail = await rescues.getDetail(rescueRequestId);
       rerender();
     } catch (error) {
-      renderState(
-        root,
-        "Could not load rescue details",
-        error?.message || "Please try again.",
-        () => void load(),
-      );
+      if (!silent) {
+        renderState(
+          root,
+          "Could not load rescue details",
+          error?.message || "Please try again.",
+          () => void load(),
+        );
+      }
     } finally {
-      root.setAttribute("aria-busy", "false");
+      if (!silent) root.setAttribute("aria-busy", "false");
     }
   };
 
+  const realtimeDetailRefresh = (event) => {
+    const change = event?.detail || {};
+    const changedRescueId = String(change.rescueRequestId || "");
+    const changedSosId = String(change.sosRequestId || "");
+    if (changedRescueId && changedRescueId !== rescueRequestId) return;
+    if (changedSosId && detail?.sosRequestId && changedSosId !== detail.sosRequestId) return;
+    void load({ silent: true });
+  };
+  document.addEventListener("sos:sos-updated", realtimeDetailRefresh);
+  document.addEventListener("sos:rescue-status-changed", realtimeDetailRefresh);
+
+  const dispose = () => {
+    document.removeEventListener("sos:sos-updated", realtimeDetailRefresh);
+    document.removeEventListener("sos:rescue-status-changed", realtimeDetailRefresh);
+    additionalDialog.dialog.remove();
+    completionDialog.dialog.remove();
+    cancellationDialog.dialog.remove();
+    resetPreview();
+  };
+  window.addEventListener("pagehide", dispose, { once: true });
+  document.addEventListener("sos:logout", dispose, { once: true });
   await load();
+  return dispose;
 }

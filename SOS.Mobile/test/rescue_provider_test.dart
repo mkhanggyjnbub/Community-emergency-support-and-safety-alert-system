@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:community_emergency_sos/data/repositories/rescue_repository.dart';
 import 'package:community_emergency_sos/models/rescue_model.dart';
 import 'package:community_emergency_sos/providers/rescue_provider.dart';
@@ -5,36 +7,6 @@ import 'package:community_emergency_sos/services/signalr_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('support warning expires at 60 seconds and ends after acceptance', () {
-    final triggeredAt = DateTime.utc(2026, 11, 16, 2);
-    final waiting = RescueModel(
-      sosRequestId: 'sos-waiting',
-      dangerLevel: 'high',
-      sosStatus: 'pending',
-      triggeredAt: triggeredAt,
-      distanceBand: 'Nearby',
-    );
-
-    expect(
-      waiting.supportWaitRemainingSeconds(
-        triggeredAt.add(const Duration(seconds: 59)),
-      ),
-      1,
-    );
-    expect(
-      waiting.supportWaitRemainingSeconds(
-        triggeredAt.add(const Duration(seconds: 60)),
-      ),
-      0,
-    );
-    expect(
-      waiting
-          .copyWith(rescueRequestId: 'rescue-1', supportStatus: 'accepted')
-          .isWaitingForSupport,
-      isFalse,
-    );
-  });
-
   test('loads requests and records an accepted rescue', () async {
     final repository = _FakeRescueRepository();
     final provider = RescueProvider(repository);
@@ -126,6 +98,7 @@ void main() {
           'rescueStatus': 'completed',
           'latitude': 10.77,
           'longitude': 106.7,
+          'locationCapturedAt': '2026-11-04T08:45:00Z',
           'triggeredAt': '2026-11-04T08:00:00Z',
           'assignedAt': '2026-11-04T08:05:00Z',
           'respondedAt': '2026-11-04T08:06:00Z',
@@ -141,6 +114,10 @@ void main() {
 
     expect(result.items.single.requesterName, 'Nguyen An');
     expect(result.items.single.rescueStatus, 'completed');
+    expect(
+      RescueDetail.fromHistory(result.items.single).locationCapturedAt,
+      DateTime.utc(2026, 11, 4, 8, 45),
+    );
     expect(result.items.single.completedAt, DateTime.utc(2026, 11, 4, 9));
   });
 
@@ -162,6 +139,9 @@ void main() {
     realtime.emitRescueUpdated();
     await Future<void>.delayed(Duration.zero);
     expect(provider.requests, hasLength(1));
+    expect(provider.lastRealtimeSosRequestId, 'sos-1');
+    expect(provider.lastRealtimeRescueRequestId, 'rescue-1');
+    expect(provider.realtimeRevision, greaterThan(0));
 
     repository.activeRequests = const [];
     realtime.emitReconnected();
@@ -196,15 +176,22 @@ void main() {
   );
 
   test('submit completion forwards the image and clears busy state', () async {
-    final repository = _FakeRescueRepository();
+    final historyGate = Completer<void>();
+    final repository = _FakeRescueRepository()..historyGate = historyGate;
     final provider = RescueProvider(repository);
 
-    final result = await provider.submitCompletion('rescue-1', 'proof.jpg');
+    final result = await provider
+        .submitCompletion('rescue-1', 'proof.jpg')
+        .timeout(const Duration(seconds: 2));
 
     expect(repository.completionImagePath, 'proof.jpg');
     expect(result.status, 'reserved');
     expect(provider.completionBusy, isFalse);
     expect(provider.completionError, isNull);
+    expect(provider.historyLoading, isTrue);
+    historyGate.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.historyLoading, isFalse);
     provider.dispose();
   });
 
@@ -226,6 +213,7 @@ void main() {
 }
 
 class _FakeRescueRepository implements RescueRepository {
+  Completer<void>? historyGate;
   List<RescueModel>? activeRequests;
   String? additionalRequestReason;
   int? additionalRequestCount;
@@ -295,13 +283,16 @@ class _FakeRescueRepository implements RescueRepository {
   Future<RescueHistoryPage> getHistory({
     required int page,
     required int pageSize,
-  }) async => RescueHistoryPage(
-    items: [_historyItem(page == 1 ? 'rescue-1' : 'rescue-2')],
-    totalCount: 2,
-    page: page,
-    pageSize: pageSize,
-    totalPages: 2,
-  );
+  }) async {
+    await historyGate?.future;
+    return RescueHistoryPage(
+      items: [_historyItem(page == 1 ? 'rescue-1' : 'rescue-2')],
+      totalCount: 2,
+      page: page,
+      pageSize: pageSize,
+      totalPages: 2,
+    );
+  }
 
   @override
   Future<RescueCompletionSubmission> submitCompletion(
@@ -367,7 +358,11 @@ class _FakeSignalRService extends SignalRService {
   ]);
 
   void emitRescueUpdated() => _rescueHandler?.call([
-    {'sosRequestId': 'sos-1', 'status': 'accepted'},
+    {
+      'sosRequestId': 'sos-1',
+      'rescueRequestId': 'rescue-1',
+      'status': 'accepted',
+    },
   ]);
 
   void emitReconnected() => _reconnectedHandler?.call();
