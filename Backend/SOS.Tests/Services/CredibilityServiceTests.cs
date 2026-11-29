@@ -14,6 +14,7 @@ public sealed class CredibilityServiceTests
     [TestMethod]
     [DataRow("Administrator")]
     [DataRow("Dispatcher")]
+    [TestCategory("UT030-01")]
     public async Task GetCurrentCredibilityAsync_ForAuthorizedStaff_CanViewAnotherUser(string role)
     {
         var staffId = Guid.NewGuid();
@@ -31,6 +32,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT030-07")]
     public async Task GetCurrentCredibilityAsync_ForMapModerator_CannotViewAnotherUser()
     {
         var user = Requester();
@@ -108,6 +110,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT030-02")]
     public async Task GetCurrentCredibilityAsync_ForCustomer_CannotViewAnotherUser()
     {
         var user = Requester();
@@ -121,6 +124,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT030-03")]
     public async Task GetCurrentCredibilityAsync_WhenTargetDoesNotExist_ThrowsKeyNotFound()
     {
         var userId = Guid.NewGuid();
@@ -133,6 +137,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT030-04")]
     public async Task GetCurrentCredibilityAsync_WithScoreAtExcellentBoundary_ReturnsExcellent()
     {
         var user = Requester();
@@ -147,6 +152,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT030-05")]
     public async Task GetCurrentCredibilityAsync_WithScoreImmediatelyBelowExcellent_ReturnsGood()
     {
         var user = Requester();
@@ -161,6 +167,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT030-06")]
     public async Task GetCurrentCredibilityAsync_WithZeroScore_ReturnsCritical()
     {
         var user = Requester();
@@ -177,6 +184,7 @@ public sealed class CredibilityServiceTests
     [TestMethod]
     [DataRow("Customer")]
     [DataRow("Supporter")]
+    [TestCategory("UT031-01")]
     public async Task CreateRestoreRequestAsync_ForEligibleOwner_CreatesPendingRequest(string role)
     {
         var userId = Guid.NewGuid();
@@ -198,6 +206,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-02")]
     public async Task CreateRestoreRequestAsync_WhenHistoryBelongsToAnotherUser_IsForbidden()
     {
         var history = Deduction(Guid.NewGuid());
@@ -211,6 +220,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-03")]
     public async Task CreateRestoreRequestAsync_WhenHistoryIsNotDeduction_IsRejected()
     {
         var userId = Guid.NewGuid();
@@ -226,6 +236,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-04")]
     public async Task CreateRestoreRequestAsync_WhenPendingRequestExists_ReturnsConflict()
     {
         var userId = Guid.NewGuid();
@@ -240,6 +251,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-09")]
     public async Task CreateRestoreRequestAsync_WhenDeductionWasApproved_ReturnsConflict()
     {
         var userId = Guid.NewGuid();
@@ -296,6 +308,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-05")]
     public async Task CreateRestoreRequestAsync_WhenRoleIsNotEligible_IsForbidden()
     {
         var userId = Guid.NewGuid();
@@ -310,6 +323,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-06")]
     public async Task CreateRestoreRequestAsync_WhenContentIsTooShort_IsRejected()
     {
         var userId = Guid.NewGuid();
@@ -324,6 +338,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-07")]
     public async Task CreateRestoreRequestAsync_WithMinimumContentLength_CreatesRequest()
     {
         var userId = Guid.NewGuid();
@@ -341,6 +356,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-08")]
     public async Task CreateRestoreRequestAsync_WithMaximumContentLength_CreatesRequest()
     {
         var userId = Guid.NewGuid();
@@ -358,6 +374,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT031-10")]
     public async Task CreateRestoreRequestAsync_WhenHistoryDoesNotExist_ThrowsWithoutCreatingRequest()
     {
         var userId = Guid.NewGuid();
@@ -375,6 +392,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT032-01")]
     public async Task GetRestoreRequestsAsync_ForAdministrator_ReturnsMappedRequests()
     {
         var requester = new AppUser
@@ -438,6 +456,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT032-02")]
     public async Task GetRestoreRequestsAsync_ForCustomer_IsForbidden()
     {
         var service = new CredibilityService(new CredibilityRepositoryStub(null));
@@ -449,6 +468,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT032-03")]
     public async Task GetRestoreRequestsAsync_WithInvalidStatus_IsRejected()
     {
         var service = new CredibilityService(new CredibilityRepositoryStub(null));
@@ -460,6 +480,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT032-04")]
     public async Task GetRestoreRequestsAsync_WithMaximumPageSize_PassesThroughAndCalculatesPages()
     {
         var repository = new CredibilityRepositoryStub(null)
@@ -479,6 +500,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT032-05")]
     public async Task GetRestoreRequestsAsync_WithOutOfRangePaging_ResetsToDefaults()
     {
         var repository = new CredibilityRepositoryStub(null);
@@ -511,6 +533,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT033-01")]
     public async Task ReviewRestoreRequestAsync_WhenApproved_DefaultsToFullDeduction()
     {
         var requester = Requester();
@@ -535,6 +558,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT033-08")]
     public async Task ReviewRestoreRequestAsync_WhenApproved_PassesPreviousAndNewScoresToLevelChangeService()
     {
         var requester = Requester();
@@ -562,6 +586,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT033-02")]
     public async Task ReviewRestoreRequestAsync_WhenRejected_DoesNotRestorePoints()
     {
         var requester = Requester();
@@ -583,6 +608,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT033-03")]
     public async Task ReviewRestoreRequestAsync_WhenPointsExceedDeduction_IsRejected()
     {
         var requester = Requester();
@@ -600,6 +626,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT033-04")]
     public async Task ReviewRestoreRequestAsync_WhenAlreadyReviewed_ReturnsConflict()
     {
         var requester = Requester();
@@ -618,6 +645,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT033-05")]
     public async Task ReviewRestoreRequestAsync_ForNonAdministrator_RejectsBeforeLookup()
     {
         var repository = new CredibilityRepositoryStub(null);
@@ -634,6 +662,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT033-06")]
     public async Task ReviewRestoreRequestAsync_WithMinimumRestoredPoints_PersistsOnePoint()
     {
         var requester = Requester();
@@ -652,6 +681,7 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT033-07")]
     public async Task ReviewRestoreRequestAsync_WhenHistoryIsMissing_RejectsBeforeReviewWrite()
     {
         var requester = Requester();

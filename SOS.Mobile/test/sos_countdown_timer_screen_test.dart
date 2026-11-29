@@ -145,6 +145,46 @@ void main() {
     expect(find.text('24:00:00'), findsOneWidget);
   });
 
+  testWidgets('UT150-C08 reports a failed SOS trigger and restores the timer', (
+    tester,
+  ) async {
+    var attempts = 0;
+    await tester.pumpWidget(
+      _testApp(
+        SosCountdownTimerScreen(
+          initialSeconds: 1,
+          showBottomNavigation: false,
+          onTimerElapsed: () async {
+            attempts++;
+            if (attempts == 1) throw StateError('SOS unavailable');
+          },
+        ),
+      ),
+    );
+    final start = find.byKey(const Key('start-countdown-timer'));
+
+    await tester.tap(start);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(attempts, 1);
+    expect(
+      find.text('Unable to activate SOS. Please try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('00:00:01'), findsOneWidget);
+
+    await tester.tap(start);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(attempts, 2);
+    expect(
+      find.text('Unable to activate SOS. Please try again.'),
+      findsNothing,
+    );
+  });
+
   testWidgets('fits the empty timer area on a narrow phone', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

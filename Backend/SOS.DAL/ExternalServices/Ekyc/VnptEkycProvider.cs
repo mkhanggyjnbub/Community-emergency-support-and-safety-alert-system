@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
@@ -8,14 +10,21 @@ using Microsoft.Extensions.Logging;
 namespace SOS.DAL.ExternalServices.Ekyc;
 
 // Adapted from vnpt-ekyc-fullstack. Observed v1 mapping is provisional, not a tenant specification.
-public sealed class VnptEkycProvider(HttpClient http, IOptions<VnptEkycOptions> options, ILogger<VnptEkycProvider>? logger = null) : IEkycProvider
+public sealed class VnptEkycProvider(HttpClient http, IOptions<VnptEkycOptions> options,
+    IOptions<EkycOptions> ekycOptions, ILogger<VnptEkycProvider>? logger = null) : IEkycProvider
 {
     public string Mode => "VNPT";
     private readonly VnptEkycOptions config = options.Value;
     public async Task<EkycProviderResult> VerifyAsync(Guid sessionId, EkycImages images, CancellationToken ct)
     {
         var steps = new List<EkycStepResult>();
+        var documentKey = new byte[SHA256.HashSizeInBytes];
         try {
+            if (!Convert.TryFromBase64String(ekycOptions.Value.DocumentHmacKey ?? "", documentKey, out var keyLength)
+                || keyLength != documentKey.Length)
+                throw new VnptFailure("DOCUMENT_FINGERPRINT_NOT_CONFIGURED");
+
+            byte[]? documentFingerprint = null;
             var session = $"sos-{sessionId:N}";
             string? blocked = null;
             var front = await UploadAsync(images.Front, ct);
@@ -30,17 +39,45 @@ public sealed class VnptEkycProvider(HttpClient http, IOptions<VnptEkycOptions> 
                 if (blocked != null) { steps.Add(new(name,"Inconclusive",blocked)); return; }
                 // The JSON token is an opaque session nonce. Never put the Bearer token in JSON.
                 payload["client_session"] = session; payload["token"] = session;
-                try { steps.Add(new(name, EkycVerdicts.Map(name, await PostAsync(path, JsonContent.Create(payload), ct)))); }
+                try {
+                    var response = await PostAsync(path, JsonContent.Create(payload), ct);
+                    if (name == "ocr")
+                    {
+                        var number = EkycVerdicts.Text(EkycVerdicts.Object(response), "id")?.Trim();
+                        if (number is not { Length: 12 } || !number.All(char.IsAsciiDigit))
+                        {
+                            steps.Add(new(name, "Inconclusive", "DOCUMENT_NUMBER_UNAVAILABLE"));
+                            return;
+                        }
+
+                        documentFingerprint = HashDocumentNumber(number, documentKey);
+                    }
+                    steps.Add(new(name, EkycVerdicts.Map(name, response)));
+                }
                 catch (VnptFailure e) {
                     steps.Add(new(name, "Inconclusive", e.Code));
                     if (e.Code is "PROVIDER_AUTH_REQUIRED" or "PROVIDER_PERMISSION" or "PROVIDER_QUOTA" or "PROVIDER_TIMEOUT" or "PROVIDER_UNAVAILABLE") blocked = e.Code;
                 }
             }
-            return new(false, steps, steps.FirstOrDefault(s => s.ErrorCode != null)?.ErrorCode);
+            return new(false, steps, steps.FirstOrDefault(s => s.ErrorCode != null)?.ErrorCode)
+            {
+                DocumentFingerprint = EkycVerdicts.AllPassed(steps) ? documentFingerprint : null
+            };
         }
         catch (VnptFailure e) {
             return new(false, EkycVerdicts.StepNames.Select(n => new EkycStepResult(n, "Inconclusive", e.Code)).ToArray(), e.Code);
         }
+        finally { CryptographicOperations.ZeroMemory(documentKey); }
+    }
+
+    private static byte[] HashDocumentNumber(string number, byte[] key)
+    {
+        var prefix = "sos:ekyc:vn:cccd:v1:"u8;
+        Span<byte> input = stackalloc byte[prefix.Length + number.Length];
+        prefix.CopyTo(input);
+        Encoding.ASCII.GetBytes(number.AsSpan(), input[prefix.Length..]);
+        try { return HMACSHA256.HashData(key, input); }
+        finally { CryptographicOperations.ZeroMemory(input); }
     }
     internal async Task<string> UploadAsync(EkycImage image, CancellationToken ct)
     {

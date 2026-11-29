@@ -64,6 +64,7 @@ public sealed class ProfileServiceTests
         }
     }
     [TestMethod]
+    [TestCategory("UT047-01")]
     public async Task ExplicitClearFlags_CannotEraseRequiredProfileFields()
     {
         _user.PasswordHash = "private-hash"; _user.Status = "active";
@@ -217,6 +218,7 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(0, _lastUserRepository!.Saves);
     }
     [TestMethod]
+    [TestCategory("UT047-02")]
     public async Task ConflictingClearAndReplacement_IsRejected()
     {
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, PhoneNumber = "0912345678" }));
@@ -246,6 +248,7 @@ public sealed class ProfileServiceTests
     [DataRow(false, true)]
     [DataRow(true, true)]
     [DataRow(true, false)]
+    [TestCategory("UT046-01")]
     public async Task OwnProfileIncludesPasswordAndGoogleFlagsWithoutCredentials(bool hasPassword, bool googleLinked)
     {
         _user.PasswordHash = hasPassword ? "private-password-hash" : null;
@@ -258,6 +261,7 @@ public sealed class ProfileServiceTests
         Assert.IsFalse(json.Contains("private-google-subject"));
     }
     [TestMethod]
+    [TestCategory("UT046-02")]
     public async Task GetProfileAsync_ForStaff_ReturnsStaffProfile()
     {
         var employee = new Staff
@@ -272,6 +276,7 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("Dispatcher", result.FullName);
     }
     [TestMethod]
+    [TestCategory("UT046-03")]
     public async Task GetProfileAsync_WithUnsupportedLoginType_ThrowsValidationException()
     {
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
@@ -280,6 +285,7 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("Unsupported login type.", exception.Message);
     }
     [TestMethod]
+    [TestCategory("UT046-04")]
     public async Task GetProfileAsync_WhenProfileDoesNotExist_ThrowsKeyNotFound()
     {
         var exception = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
@@ -288,6 +294,7 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("Profile not found.", exception.Message);
     }
     [TestMethod]
+    [TestCategory("UT046-05")]
     public async Task GetProfileAsync_WhenPagedLookupIsEmpty_UsesFallbackLookup()
     {
         _user.PasswordHash = "password-hash";
@@ -301,6 +308,7 @@ public sealed class ProfileServiceTests
         Assert.IsTrue(result.IsGoogleLinked);
     }
     [TestMethod]
+    [TestCategory("UT047-03")]
     public async Task InvalidProfile_IsRejectedBeforeUpload()
     {
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { PhoneNumber = "invalid" }));
@@ -310,6 +318,7 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(0, _storage.Uploaded.Count);
     }
     [TestMethod]
+    [TestCategory("UT047-04")]
     public async Task DuplicatePhone_IsConflictBeforeUpload()
     {
         await Assert.ThrowsExactlyAsync<ConflictException>(() => Service(duplicatePhone: true).UpdateProfileAsync(_user.AppUserId, "USER", new() { PhoneNumber = "098 765 4321" }));
@@ -317,6 +326,7 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("0912345678", _user.PhoneNumber);
     }
     [TestMethod]
+    [TestCategory("UT047-05")]
     public async Task EmptyFields_DoNotEraseExistingValues()
     {
         await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = " ", PhoneNumber = "", Address = "", Gender = "" });
@@ -340,6 +350,7 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("image/jpeg", UpdateProfileRequestValidator.ValidateImage(new byte[] {255,216,255,217}, "PHOTO.JPEG", "image/jpeg"));
     }
     [TestMethod]
+    [TestCategory("UT047-07")]
     public async Task SuccessfulAvatar_UsesNewPublicIdAndVerifiedMime()
     {
         await Service().UpdateProfileAsync(_user.AppUserId, "USER", Photo());
@@ -348,13 +359,31 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("https://example.test/new.png", _user.AvatarUrl);
         StringAssert.StartsWith(_storage.Uploaded[0], $"avatars/user/{_user.AppUserId:N}/");
     }
+
+    // UT047-06: the exact avatar size limit is accepted by the service upload path.
     [TestMethod]
+    [TestCategory("UT047-06")]
+    public async Task AvatarAtFiveMegabyteLimit_IsAcceptedAndUploadedAsPng()
+    {
+        var content = new byte[UpdateProfileRequestValidator.MaxAvatarBytes];
+        Png.CopyTo(content, 0);
+
+        await Service().UpdateProfileAsync(_user.AppUserId, "USER", Photo(content));
+
+        Assert.HasCount(1, _storage.Uploaded);
+        Assert.AreEqual("image/png", _storage.Mime);
+        Assert.AreEqual("https://example.test/new.png", _user.AvatarUrl);
+        Assert.AreEqual(1, _lastUserRepository!.Saves);
+    }
+    [TestMethod]
+    [TestCategory("UT047-08")]
     public async Task FailedDatabaseSave_CleansNewUpload()
     {
         await Assert.ThrowsExactlyAsync<ConflictException>(() => Service(new PersistenceConflictException(new Exception())).UpdateProfileAsync(_user.AppUserId, "USER", Photo()));
         CollectionAssert.AreEqual(_storage.Uploaded, _storage.Deleted);
     }
     [TestMethod]
+    [TestCategory("UT047-09")]
     public async Task MissingProfile_DoesNotUpload_AndStorageFailureHasSafeMessage()
     {
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service(exists: false).UpdateProfileAsync(_user.AppUserId, "USER", Photo()));
@@ -365,6 +394,7 @@ public sealed class ProfileServiceTests
         CollectionAssert.AreEqual(_storage.Uploaded, _storage.Deleted);
     }
     [TestMethod]
+    [TestCategory("UT047-10")]
     public async Task UpdateProfileAsync_ForStaff_UpdatesFieldsAndSavesStaffRepository()
     {
         var employee = new Staff
@@ -392,6 +422,7 @@ public sealed class ProfileServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT047-11")]
     public async Task UpdateProfileAsync_WhenSaveAndCleanupFail_PropagatesSaveFailureAndLogsCleanupWarning()
     {
         var saveFailure = new InvalidOperationException("Database save failed.");

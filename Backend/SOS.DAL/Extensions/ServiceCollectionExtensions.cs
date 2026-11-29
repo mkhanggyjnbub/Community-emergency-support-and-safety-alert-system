@@ -187,7 +187,9 @@ public static class ServiceCollectionExtensions
                 "Redis connection configuration changed.");
             return connection;
         });
-        services.AddSingleton<ICommentRateLimitStore, RedisCommentRateLimitStore>();
+        services.AddSingleton<RedisCommentRateLimitStore>();
+        services.AddSingleton<InMemoryCommentRateLimitStore>();
+        services.AddSingleton<ICommentRateLimitStore, FallbackCommentRateLimitStore>();
 
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
