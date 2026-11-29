@@ -26,6 +26,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT038-02")]
     public async Task SearchPlacesAsync_BlankQuery_DoesNotCallProvider()
     {
         var placesClient = new MapPlacesClientStub();
@@ -38,6 +39,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT038-01")]
     public async Task SearchPlacesAsync_TrimsQueryAndUsesPlaceProvider()
     {
         var placesClient = new MapPlacesClientStub
@@ -53,6 +55,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT038-03")]
     public async Task SearchPlacesAsync_WithTwoCharacterQuery_CallsProviderAtMinimumLength()
     {
         var placesClient = new MapPlacesClientStub();
@@ -63,6 +66,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT038-04")]
     public async Task SearchPlacesAsync_WithOneCharacterQuery_ReturnsEmptyBeforeProviderCall()
     {
         var placesClient = new MapPlacesClientStub();
@@ -74,6 +78,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT039-02")]
     public async Task GetPlaceDetailAsync_BlankReference_ThrowsArgumentException()
     {
         var service = CreateService();
@@ -83,6 +88,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT039-01")]
     public async Task GetPlaceDetailAsync_UsesPlaceProvider()
     {
         var placesClient = new MapPlacesClientStub
@@ -109,6 +115,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT039-03")]
     public async Task GetPlaceDetailAsync_WhenProviderHasNoMatch_ReturnsNull()
     {
         var placesClient = new MapPlacesClientStub();
@@ -120,6 +127,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT039-04")]
     public async Task GetPlaceDetailAsync_WhenProviderFails_PropagatesFailure()
     {
         var failure = new InvalidOperationException("Place provider unavailable.");
@@ -243,6 +251,7 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-03")]
     public async Task CreateCheckpointAsync_MoreThanTwoHundredMetresAway_IsRejected()
     {
         var service = CreateService();
