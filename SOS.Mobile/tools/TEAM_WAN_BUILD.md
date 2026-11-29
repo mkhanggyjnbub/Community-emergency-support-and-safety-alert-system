@@ -64,6 +64,26 @@ thông tin chẩn đoán; không cần giống nhau giữa các máy. Java 21 c�
 Script dùng Java do Flutter chọn để kiểm tra chữ ký, không tự ưu tiên JBR 25 của
 Android Studio khi Flutter đang dùng JDK 21 khác. Không đổi global JAVA_HOME/PATH.
 
+## Backend Render dùng chung
+
+Profile `config/render.json` chứa sẵn URL REST và SignalR của Backend Render.
+Để chạy debug từ `SOS.Mobile/`:
+
+```powershell
+flutter run --dart-define-from-file=config/render.json
+```
+
+Build release có kiểm tra chứng chỉ và metadata bằng script WAN hiện có:
+
+```powershell
+.\tools\build_wan_release_apk.ps1 -ApiBaseUrl 'https://sos-api.onrender.com/api' -SignalRHubUrl 'https://sos-api.onrender.com/hubs/safety-alerts' -BuildNumber 7
+```
+
+Chọn BuildNumber cao hơn bản đang cài; có thể thêm `-DryRun` để kiểm tra cấu hình.
+Giữ nguyên toolchain và khóa ký đã thống nhất ở trên. URL Render nằm trong APK
+nên đổi URL thì cần build lại. Máy chạy Backend local và ADB reverse không cần
+thiết cho kết nối này; điện thoại phải có Internet và Backend Render đang hoạt động.
+
 ## Cài lên nhiều điện thoại
 
 ```powershell
