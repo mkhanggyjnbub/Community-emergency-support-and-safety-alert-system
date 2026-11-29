@@ -5,6 +5,7 @@ import '../../models/notification_model.dart';
 bool shouldShowManagedNotificationPopup(NotificationModel notification) =>
     const {
       'emergency',
+      'sos_alert',
       'rescue_accepted',
       'rescue_cancelled',
       'additional_rescue_accepted',

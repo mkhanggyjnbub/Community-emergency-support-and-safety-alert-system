@@ -1,7 +1,11 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 namespace SOS.DAL.Entities;
 public partial class EkycVerification
 {
+    [JsonIgnore]
+    public byte[]? DocumentFingerprint { get; set; }
+
     [NotMapped]
     public string ProviderMode { get; set; } = "Legacy";
     [NotMapped]

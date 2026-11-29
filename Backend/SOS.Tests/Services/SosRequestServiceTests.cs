@@ -16,6 +16,7 @@ namespace SOS.Tests.Services;
 public sealed class SosRequestServiceTests
 {
     [TestMethod]
+    [TestCategory("UT024-01")]
     public async Task CloseAsync_ClosesOwnedRequestIdempotently()
     {
         var ownerUserId = Guid.NewGuid();
@@ -57,6 +58,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT024-06")]
     public async Task CloseAsync_OtherReasonCancelsActiveRescueAssignments()
     {
         var ownerUserId = Guid.NewGuid();
@@ -111,6 +113,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT024-02")]
     public async Task CloseAsync_RejectsAnotherOwner()
     {
         var repository = new SosRequestRepositoryStub
@@ -135,6 +138,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT024-03")]
     public async Task CloseAsync_WhenRequestDoesNotExist_ThrowsWithoutSaving()
     {
         var repository = new SosRequestRepositoryStub
@@ -150,6 +154,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT024-04")]
     public async Task CloseAsync_WithEmptyRequestId_RejectsBeforeRepositoryLookup()
     {
         var repository = new SosRequestRepositoryStub
@@ -166,6 +171,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT024-05")]
     public async Task CloseAsync_WithNullRequest_RejectsBeforeRepositoryLookup()
     {
         var repository = new SosRequestRepositoryStub
@@ -182,6 +188,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT025-01")]
     public async Task GetActiveForMapAsync_FiltersBySupporterAndSafetyCircleAudience()
     {
         var viewerId = Guid.NewGuid();
@@ -262,6 +269,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT025-06")]
     public async Task GetActiveForMapAsync_UnavailableSupporterDoesNotSeeCommunityAudience()
     {
         var viewerId = Guid.NewGuid();
@@ -293,6 +301,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT025-02")]
     public async Task GetActiveForMapAsync_UserAlwaysSeesOwnActiveRequest()
     {
         var actorId = Guid.NewGuid();
@@ -392,6 +401,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT025-07")]
     public async Task GetActiveForMapAsync_ReportsAssistingWhenSupporterHasArrived()
     {
         var actorId = Guid.NewGuid();
@@ -416,6 +426,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT025-03")]
     public async Task GetActiveForMapAsync_WithEmptyActorId_RejectsBeforeRepositoryLookup()
     {
         var entity = CreateActiveRequest();
@@ -429,6 +440,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT025-04")]
     public async Task GetActiveForMapAsync_WithLatestLocation_UsesLatestCoordinatesAndTimestamp()
     {
         var actorId = Guid.NewGuid();
@@ -452,6 +464,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT025-05")]
     public async Task GetActiveForMapAsync_ForMapModeratorWithoutAudience_ReturnsEmptyWithoutParticipantLookup()
     {
         var request = CreateActiveRequest();
@@ -624,6 +637,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT023-02")]
     public async Task CreateAsync_ForwardsConfiguredNotificationAudiences()
     {
         var requesterId = Guid.NewGuid();
@@ -672,6 +686,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT023-03")]
     public async Task CreateAsync_WhenRequesterDoesNotExist_ThrowsBeforeSosLookup()
     {
         var entity = CreateActiveRequest();
@@ -685,6 +700,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT023-04")]
     public async Task CreateAsync_WhenClientRequestBelongsToAnotherUser_RejectsWithoutAdding()
     {
         var actorId = Guid.NewGuid();
@@ -703,6 +719,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT023-01")]
     public async Task CreateAsync_WithNewClientRequest_PersistsPendingSosWithoutNotification()
     {
         var actorId = Guid.NewGuid();
@@ -736,6 +753,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT023-05")]
     public async Task CreateAsync_WithEmptyClientRequestId_RejectsBeforeRepositoryLookup()
     {
         var repository = new SosRequestRepositoryStub { Entity = CreateActiveRequest() };
@@ -752,6 +770,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT023-06")]
     public async Task CreateAsync_WithWhitespaceMessage_RejectsBeforeRepositoryLookup()
     {
         var repository = new SosRequestRepositoryStub { Entity = CreateActiveRequest() };
@@ -775,6 +794,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT023-07")]
     public async Task CreateAsync_WithMalformedExistingSettings_UsesRequesterAudienceFallback()
     {
         var requesterId = Guid.NewGuid();
@@ -804,6 +824,7 @@ public sealed class SosRequestServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT023-08")]
     public async Task CreateAsync_WhenNotificationFails_PropagatesAfterCreation()
     {
         var requesterId = Guid.NewGuid();

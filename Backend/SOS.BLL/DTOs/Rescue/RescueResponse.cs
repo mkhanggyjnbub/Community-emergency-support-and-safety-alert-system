@@ -77,6 +77,7 @@ public sealed record RescueHistoryItemResponse(
     string RescueStatus,
     double Latitude,
     double Longitude,
+    DateTimeOffset LocationCapturedAt,
     DateTimeOffset TriggeredAt,
     DateTimeOffset AssignedAt,
     DateTimeOffset? RespondedAt,

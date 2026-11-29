@@ -11,6 +11,7 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class ContactServiceTests
 {
+    [TestCategory("UT017-01")]
     [TestMethod]
     public async Task GetContactsAsync_PassesOwnerAndMapsContactFields()
     {
@@ -46,6 +47,7 @@ public sealed class ContactServiceTests
         Assert.AreNotEqual(otherOwnerId, repository.RequestedOwnerId);
     }
 
+    [TestCategory("UT017-02")]
     [TestMethod]
     public async Task GetContactsAsync_WhenOwnerHasNoContacts_ReturnsEmptyList()
     {
@@ -56,6 +58,7 @@ public sealed class ContactServiceTests
         Assert.HasCount(0, result);
     }
 
+    [TestCategory("UT017-04")]
     [TestMethod]
     public async Task GetContactsAsync_WhenRepositoryFails_PropagatesFailure()
     {
@@ -65,6 +68,7 @@ public sealed class ContactServiceTests
             () => service.GetContactsAsync(Guid.NewGuid()));
     }
 
+    [TestCategory("UT017-03")]
     [TestMethod]
     public async Task GetContactsAsync_WithEmptyUserId_RejectsBeforeRepositoryLookup()
     {
@@ -78,6 +82,7 @@ public sealed class ContactServiceTests
         Assert.IsNull(repository.RequestedOwnerId);
     }
 
+    [TestCategory("UT018-01")]
     [TestMethod]
     public async Task CreateContactAsync_WithValidContact_AppendsAndReturnsCreatedContact()
     {
@@ -101,6 +106,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SavedContacts![0].PriorityOrder);
     }
 
+    [TestCategory("UT018-02")]
     [TestMethod]
     public async Task CreateContactAsync_WhenUserDoesNotExist_ThrowsWithoutSaving()
     {
@@ -118,6 +124,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT018-03")]
     [TestMethod]
     public async Task CreateContactAsync_WithContactNameAtMaximumLength_SavesSuccessfully()
     {
@@ -135,6 +142,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    [TestCategory("UT018-04")]
     [TestMethod]
     public async Task CreateContactAsync_WithDuplicatePhoneNumber_RejectsBeforeSaving()
     {
@@ -155,6 +163,7 @@ public sealed class ContactServiceTests
         Assert.HasCount(1, repository.SettingsContacts);
     }
 
+    [TestCategory("UT018-05")]
     [TestMethod]
     public async Task CreateContactAsync_WithInvalidPhoneNumber_RejectsBeforeSaving()
     {
@@ -173,6 +182,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT019-01")]
     [TestMethod]
     public async Task UpdateContactAsync_WithValidContact_PreservesDeliverySettings()
     {
@@ -196,6 +206,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    [TestCategory("UT019-02")]
     [TestMethod]
     public async Task UpdateContactAsync_WhenContactDoesNotExist_ThrowsWithoutSaving()
     {
@@ -211,6 +222,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT019-03")]
     [TestMethod]
     public async Task UpdateContactAsync_WithContactNameAboveMaximumLength_RejectsWithoutSaving()
     {
@@ -226,6 +238,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT019-04")]
     [TestMethod]
     public async Task UpdateContactAsync_WithForeignContactId_ThrowsWithoutSaving()
     {
@@ -244,6 +257,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(foreignOwnerId, foreignContact.OwnerUserId);
     }
 
+    [TestCategory("UT020-01")]
     [TestMethod]
     public async Task DeleteContactAsync_WithExistingContact_RemovesOnlyTargetAndReordersRemainingContacts()
     {
@@ -260,6 +274,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SavedContacts[0].PriorityOrder);
     }
 
+    [TestCategory("UT020-02")]
     [TestMethod]
     public async Task DeleteContactAsync_WhenContactDoesNotExist_ThrowsWithoutSaving()
     {
@@ -274,6 +289,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT020-03")]
     [TestMethod]
     public async Task DeleteContactAsync_WhenDeletingOnlyContact_SavesEmptySettings()
     {
@@ -289,6 +305,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    [TestCategory("UT020-04")]
     [TestMethod]
     public async Task DeleteContactAsync_WhenUserDoesNotExist_ThrowsWithoutSaving()
     {
@@ -302,6 +319,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT021-01")]
     [TestMethod]
     public async Task GetSettingsAsync_WithExistingUser_MapsSettingsAndContacts()
     {
@@ -317,6 +335,7 @@ public sealed class ContactServiceTests
         Assert.HasCount(1, result.Contacts);
     }
 
+    [TestCategory("UT021-02")]
     [TestMethod]
     public async Task GetSettingsAsync_WhenUserDoesNotExist_ThrowsKeyNotFound()
     {
@@ -329,6 +348,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual("User not found.", exception.Message);
     }
 
+    [TestCategory("UT021-03")]
     [TestMethod]
     public async Task GetSettingsAsync_WithNoContacts_ReturnsEmptyCollection()
     {
@@ -342,6 +362,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, result.CallSelectedCount);
     }
 
+    [TestCategory("UT021-04")]
     [TestMethod]
     public async Task GetSettingsAsync_WhenRepositoryFails_PropagatesFailure()
     {
@@ -358,6 +379,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT022-01")]
     [TestMethod]
     public async Task SaveSettingsAsync_WithValidSettings_NormalizesAndPersistsValues()
     {
@@ -373,6 +395,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual("Message", result.SmsContent);
     }
 
+    [TestCategory("UT022-02")]
     [TestMethod]
     public async Task SaveSettingsAsync_WithDuplicatePhoneNumbers_RejectsBeforeRepositorySave()
     {
@@ -392,6 +415,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT022-03")]
     [TestMethod]
     public async Task SaveSettingsAsync_WithSmsContentAtMaximumLength_SavesSuccessfully()
     {
@@ -414,6 +438,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    [TestCategory("UT022-04")]
     [TestMethod]
     public async Task SaveSettingsAsync_WhenRevisionIsStale_PropagatesConcurrencyFailure()
     {
@@ -429,6 +454,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    [TestCategory("UT022-05")]
     [TestMethod]
     public async Task SaveSettingsAsync_WithSmsContentAboveMaximum_RejectsBeforeSaving()
     {
@@ -452,6 +478,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT022-06")]
     [TestMethod]
     public async Task SaveSettingsAsync_WithNonConsecutiveCallPriorities_RejectsBeforeSaving()
     {
@@ -484,6 +511,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT022-07")]
     [TestMethod]
     public async Task SaveSettingsAsync_WithDefaultRevision_RejectsBeforeSaving()
     {
@@ -507,6 +535,7 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    [TestCategory("UT022-08")]
     [TestMethod]
     public async Task SaveSettingsAsync_WithEmptyContactId_RejectsBeforeSaving()
     {

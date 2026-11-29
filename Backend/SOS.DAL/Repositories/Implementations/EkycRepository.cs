@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Data;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
@@ -82,7 +85,8 @@ public sealed class EkycRepository(SosDbContext db) : IEkycRepository
     }
     public async Task<bool> CompleteAsync(Guid userId, Guid id, EkycProviderResult result, DateTime now, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct); await Lock(userId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await Lock(userId, ct);
         var latest = await Latest(userId).FirstOrDefaultAsync(ct);
         if (latest != null) EkycStoredSummary.Load(latest);
         if (!EkycSessionRules.CanComplete(latest, id, now) || latest == null) return false;
@@ -97,9 +101,33 @@ public sealed class EkycRepository(SosDbContext db) : IEkycRepository
         latest.CheckOutcome = demo ? "DemoOnly" : safeSteps.Any(s => s.Status == "Failed") ? "Failed" : EkycVerdicts.AllPassed(safeSteps) && EkycVerdicts.AllPassed(result.Steps) ? "Passed" : "Inconclusive";
         latest.SafeErrorCode = SafeCode(result.ErrorCode); latest.ProcessingState = result.ErrorCode == null ? "completed" : "error";
         var verified = !demo && EkycSessionRules.CanVerify(latest);
-        latest.Status = verified ? "approved" : !demo && latest.CheckOutcome == "Failed" && result.ErrorCode == null ? "rejected" : "pending";
+        var duplicateDocument = false;
+        if (verified)
+        {
+            if (result.DocumentFingerprint is not { Length: SHA256.HashSizeInBytes } fingerprint)
+            {
+                latest.SafeErrorCode = "DOCUMENT_NUMBER_UNAVAILABLE";
+                latest.CheckOutcome = "Inconclusive";
+                verified = false;
+            }
+            else
+            {
+                // The per-user lock allows different accounts to finish concurrently. Serialize claims for the same document as well.
+                var documentLock = BinaryPrimitives.ReadInt64BigEndian(fingerprint);
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({documentLock})", ct);
+                duplicateDocument = await db.EkycVerifications.AnyAsync(v => v.DocumentFingerprint == fingerprint, ct);
+                verified = !duplicateDocument;
+                if (verified)
+                    latest.DocumentFingerprint = fingerprint;
+                else
+                    latest.SafeErrorCode = "DOCUMENT_ALREADY_VERIFIED";
+            }
+        }
+        var rejected = duplicateDocument || (!demo && latest.CheckOutcome == "Failed" && result.ErrorCode == null);
+        latest.Status = verified ? "approved" : rejected ? "rejected" : "pending";
         latest.DecisionState = demo ? "demo_only" : latest.Status == "pending" ? "inconclusive" : latest.Status;
-        latest.RejectionReason = latest.Status == "rejected" ? "Identity checks did not pass." : null;
+        latest.RejectionReason = duplicateDocument ? "This document has already been used for identity verification."
+            : rejected ? "Identity checks did not pass." : null;
         latest.CompletedAt = now; latest.LeaseExpiresAt = null;
         // No staff review and no image, OCR text or biometric templates are retained.
         latest.ReviewedAt = null; latest.ReviewedByStaffId = null;

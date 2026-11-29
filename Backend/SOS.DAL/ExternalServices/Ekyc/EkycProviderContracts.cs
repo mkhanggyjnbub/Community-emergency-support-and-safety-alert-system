@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 namespace SOS.DAL.ExternalServices.Ekyc;
 public sealed record EkycImage(byte[] Content, string FileName, string ContentType);
 public sealed class EkycImages(EkycImage front, EkycImage back, EkycImage selfie) : IDisposable
@@ -9,7 +10,11 @@ public sealed class EkycImages(EkycImage front, EkycImage back, EkycImage selfie
     public void Dispose() { CryptographicOperations.ZeroMemory(Front.Content); CryptographicOperations.ZeroMemory(Back.Content); CryptographicOperations.ZeroMemory(Selfie.Content); }
 }
 public sealed record EkycStepResult(string Name, string Status, string? ErrorCode = null);
-public sealed record EkycProviderResult(bool IsMock, IReadOnlyList<EkycStepResult> Steps, string? ErrorCode = null);
+public sealed record EkycProviderResult(bool IsMock, IReadOnlyList<EkycStepResult> Steps, string? ErrorCode = null)
+{
+    [JsonIgnore]
+    public byte[]? DocumentFingerprint { get; init; }
+}
 public sealed class EkycStateException(string message) : Exception(message);
 public interface IEkycProvider
 {
@@ -21,6 +26,7 @@ public sealed class EkycOptions
     public string Provider { get; set; } = "Mock";
     public int AttemptsPerDay { get; set; } = 3;
     public int CooldownSeconds { get; set; } = 60;
+    public string DocumentHmacKey { get; set; } = "";
 }
 public sealed class VnptEkycOptions
 {

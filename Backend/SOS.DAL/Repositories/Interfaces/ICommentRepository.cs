@@ -40,7 +40,12 @@ public interface ICommentRepository
         Guid? parentCommentId,
         string content,
         DateTime createdAt,
-        CommentModerationAnalysis moderation,
+        CommentModerationAnalysis? moderation,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<PendingCommentModeration>> GetPendingModerationAsync(int count, CancellationToken cancellationToken);
+
+    Task<bool> CompletePendingModerationAsync(Guid analysisId, CommentModerationAnalysis moderation,
         CancellationToken cancellationToken);
 
     Task<CommentDeleteData?> GetDeleteDataAsync(Guid commentId, CancellationToken cancellationToken);
