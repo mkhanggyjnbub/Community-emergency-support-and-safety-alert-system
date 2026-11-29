@@ -211,7 +211,7 @@ public sealed class CommentRateLimitServiceTests
     [DataRow("timeout")]
     [DataRow("http")]
     [DataRow("json")]
-    public async Task CreateAsync_ModerationFailure_ReleasesReservationAndRetryCreatesOnce(string failure)
+    public async Task CreateAsync_ModerationFailure_PublishesPendingComment(string failure)
     {
         var reservation = Reservation();
         _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
@@ -222,26 +222,31 @@ public sealed class CommentRateLimitServiceTests
             "http" => new HttpRequestException(),
             _ => new System.Text.Json.JsonException()
         };
-        _moderation.SetupSequence(item => item.AnalyzeAsync(It.IsAny<CommentModerationRequest>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(error)
-            .ReturnsAsync(new CommentModerationAnalysis(new([], "ALLOW", 0.9m, "Phù hợp"), "test", DateTime.UtcNow));
+        _moderation.Setup(item => item.AnalyzeAsync(It.IsAny<CommentModerationRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(error);
         _repository.Setup(item => item.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(),
-            It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CommentModerationAnalysis>(), It.IsAny<CancellationToken>()))
+            It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CommentData("Comment"));
         var request = new CreateCommentRequest("checkpoint", _targetId, "Comment");
         var service = Service();
 
-        await Assert.ThrowsExactlyAsync<CommentModerationUnavailableException>(() => service.CreateAsync(_userId, request, default));
-        _repository.Verify(item => item.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(),
-            It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CommentModerationAnalysis>(), It.IsAny<CancellationToken>()), Times.Never);
-        _rateLimitStore.Verify(item => item.ReleaseAsync(reservation, CancellationToken.None), Times.Once);
-
-        _rateLimitStore.Verify(item => item.CompleteAsync(It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()), Times.Never);
-
         await service.CreateAsync(_userId, request, default);
-        _rateLimitStore.Verify(item => item.CompleteAsync(reservation, CancellationToken.None), Times.Once);
         _repository.Verify(item => item.CreateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(),
-            It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CommentModerationAnalysis>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()), Times.Once);
+        _rateLimitStore.Verify(item => item.ReleaseAsync(reservation, CancellationToken.None), Times.Never);
+        _rateLimitStore.Verify(item => item.CompleteAsync(reservation, CancellationToken.None), Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow("Truy cập https://example.com ngay")]
+    [DataRow("xem example.vn nhé")]
+    [DataRow("địt mẹ")]
+    public async Task CreateAsync_LocalFilterRejectsLinksAndProfanityBeforeReservation(string content)
+    {
+        await Assert.ThrowsExactlyAsync<InvalidCommentInputException>(() => Service().CreateAsync(
+            _userId, new("checkpoint", _targetId, content), default));
+        _rateLimitStore.Verify(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]
