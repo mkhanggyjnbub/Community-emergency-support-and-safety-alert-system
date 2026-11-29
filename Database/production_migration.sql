@@ -160,6 +160,7 @@ CREATE TABLE ekyc_verification (
     provider_reference varchar(255),
     status varchar(30) NOT NULL CHECK (status IN ('pending', 'processing', 'approved', 'rejected')),
     document_reference text,
+    document_fingerprint bytea,
     submitted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     reviewed_at timestamptz,
     reviewed_by_staff_id uuid,
@@ -938,6 +939,8 @@ CREATE INDEX ix_login_device_staff ON login_device (staff_id) WHERE revoked_at I
 CREATE INDEX ix_supporter_presence_online ON supporter_presence (supporter_user_id, last_heartbeat_at DESC) WHERE disconnected_at IS NULL;
 CREATE UNIQUE INDEX ux_supporter_presence_connection ON supporter_presence (connection_id);
 CREATE INDEX ix_ekyc_user_status ON ekyc_verification (app_user_id, status);
+CREATE UNIQUE INDEX ux_ekyc_document_fingerprint ON ekyc_verification (document_fingerprint)
+    WHERE document_fingerprint IS NOT NULL;
 CREATE INDEX ix_circle_owner ON safety_circle (owner_user_id);
 CREATE INDEX ix_circle_member_user_status ON safety_circle_member (member_user_id, status);
 CREATE INDEX ix_contact_owner_priority ON contact (owner_user_id, priority_order);
