@@ -32,15 +32,13 @@ class _SosCloseReasonDialogState extends State<_SosCloseReasonDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Bạn có chắc muốn hủy SOS?'),
+      title: const Text('Are you sure you want to cancel this SOS?'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Người đang hỗ trợ sẽ nhận được thông báo khi SOS kết thúc.',
-            ),
+            const Text('Supporters will be notified when the SOS ends.'),
             const SizedBox(height: 12),
             RadioGroup<String>(
               groupValue: _selectedCode,
@@ -53,17 +51,17 @@ class _SosCloseReasonDialogState extends State<_SosCloseReasonDialog> {
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
                     value: 'safe',
-                    title: Text('Tôi đã an toàn, không cần hỗ trợ nữa'),
+                    title: Text('I am safe and no longer need help'),
                   ),
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
                     value: 'accidental',
-                    title: Text('Tôi vô tình kích hoạt SOS'),
+                    title: Text('I activated SOS by accident'),
                   ),
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
                     value: 'other',
-                    title: Text('Lý do khác'),
+                    title: Text('Other reason'),
                   ),
                 ],
               ),
@@ -78,7 +76,7 @@ class _SosCloseReasonDialogState extends State<_SosCloseReasonDialog> {
                 minLines: 2,
                 maxLines: 4,
                 decoration: InputDecoration(
-                  labelText: 'Vui lòng nhập lý do',
+                  labelText: 'Enter a reason',
                   errorText: _error,
                 ),
                 onChanged: (_) {
@@ -92,14 +90,14 @@ class _SosCloseReasonDialogState extends State<_SosCloseReasonDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Không hủy'),
+          child: const Text('Keep SOS active'),
         ),
         FilledButton(
           key: const ValueKey('confirm-close-sos'),
           onPressed: () {
             final detail = _detailController.text.trim();
             if (_selectedCode == 'other' && detail.isEmpty) {
-              setState(() => _error = 'Vui lòng nhập lý do.');
+              setState(() => _error = 'Please enter a reason.');
               return;
             }
             Navigator.pop(
@@ -110,7 +108,7 @@ class _SosCloseReasonDialogState extends State<_SosCloseReasonDialog> {
               ),
             );
           },
-          child: const Text('Xác nhận hủy'),
+          child: const Text('Cancel SOS'),
         ),
       ],
     );

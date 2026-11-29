@@ -34,8 +34,8 @@ export const rescueApi = {
   getReviewDetail: (rescueRequestId) => apiClient.get(
     `/rescue-reviews/${encodeURIComponent(rescueRequestId)}`,
   ),
-  reviewCompletion: (rescueRequestId, approved, note, overridePairLimit, overrideReason) => apiClient.post(
+  reviewCompletion: (rescueRequestId, approved, note, overridePairLimit) => apiClient.post(
     `/rescue-reviews/${encodeURIComponent(rescueRequestId)}/decision`,
-    { approved, note, overridePairLimit, overrideReason },
+    { approved, note, overridePairLimit },
   ),
 };

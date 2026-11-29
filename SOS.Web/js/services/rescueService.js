@@ -114,16 +114,13 @@ export const rescueService = {
     if (!rescueRequestId) throw new Error("A rescue request is required.");
     const normalizedNote = String(note || "").trim();
     const overridePairLimit = Boolean(options.overridePairLimit);
-    const overrideReason = String(options.overrideReason || "").trim();
     if (!approved && !normalizedNote) throw new Error("A rejection reason is required.");
     if (overridePairLimit && !approved) throw new Error("A pair-limit exception can only be approved.");
-    if (overridePairLimit && !overrideReason) throw new Error("A pair-limit exception reason is required.");
     return rescueApi.reviewCompletion(
       rescueRequestId,
       approved,
       normalizedNote || null,
       overridePairLimit,
-      overrideReason || null,
     );
   },
 };

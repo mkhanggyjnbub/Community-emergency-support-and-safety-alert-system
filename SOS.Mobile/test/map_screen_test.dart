@@ -155,8 +155,8 @@ void main() {
 
       await tester.tap(find.text('STOP'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tôi vô tình kích hoạt SOS'));
-      await tester.tap(find.text('Xác nhận hủy'));
+      await tester.tap(find.text('I activated SOS by accident'));
+      await tester.tap(find.text('Cancel SOS'));
       await tester.pumpAndSettle();
       expect(provider.isSosActive, isFalse);
 
@@ -185,8 +185,8 @@ void main() {
 
       await tester.tap(find.text('STOP'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tôi vô tình kích hoạt SOS'));
-      await tester.tap(find.text('Xác nhận hủy'));
+      await tester.tap(find.text('I activated SOS by accident'));
+      await tester.tap(find.text('Cancel SOS'));
       await tester.pumpAndSettle();
       expect(provider.isSosActive, isFalse);
 

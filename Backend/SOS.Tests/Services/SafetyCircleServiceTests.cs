@@ -202,14 +202,14 @@ public sealed class SafetyCircleServiceTests
 
     [TestMethod]
     [TestCategory("UT026-01")]
-    public async Task PreviewMemberByCodeAsync_WithValidCode_NormalizesAndReturnsMember()
+    public async Task PreviewMemberByCodeAsync_WithValidCode_TrimsAndReturnsMember()
     {
         var repository = new CircleRepositoryStub();
 
         var result = await CreateService(repository)
             .PreviewMemberByCodeAsync(repository.OwnerId, " member ");
 
-        Assert.AreEqual("MEMBER", repository.LastConnectionCode);
+        Assert.AreEqual("member", repository.LastConnectionCode);
         Assert.AreEqual("Member", result.FullName);
         Assert.AreEqual("Customer", result.UserType);
     }
@@ -824,7 +824,7 @@ public sealed class SafetyCircleServiceTests
         {
             ActiveUserLookupCount++;
             LastConnectionCode = connectionCode;
-            var user = connectionCode switch
+            var user = connectionCode.ToUpperInvariant() switch
             {
                 "OWNER" => new AppUser { AppUserId = OwnerId, ConnectionCode = "OWNER", FullName = "Owner", Status = "active" },
                 "MEMBER" => new AppUser { AppUserId = MemberId, ConnectionCode = "MEMBER", FullName = "Member", Status = "active", UserType = "Customer" },

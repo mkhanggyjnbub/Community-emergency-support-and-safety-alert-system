@@ -83,8 +83,18 @@ void main() {
   testWidgets('a Customer cannot enable Rescue Mode', (tester) async {
     await tester.pumpWidget(_rescueApp(_owner, _RescueFixture()));
     await tester.pumpAndSettle();
-    expect(find.text('Supporter account required'), findsOneWidget);
-    expect(find.byType(Switch), findsNothing);
+    expect(find.text('Ready to help'), findsOneWidget);
+    expect(
+      find.text(
+        'An approved Supporter account is required to receive SOS requests.',
+      ),
+      findsOneWidget,
+    );
+    final toggle = tester.widget<Switch>(
+      find.byKey(const ValueKey('ready-to-help-toggle')),
+    );
+    expect(toggle.value, isFalse);
+    expect(toggle.onChanged, isNull);
   });
 
   testWidgets(

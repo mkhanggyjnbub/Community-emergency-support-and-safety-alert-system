@@ -101,20 +101,12 @@ public sealed class EvidenceService : IEvidenceService
     public async Task<EvidencePinVerificationResponse> SetAccessAsync(SetEvidenceAccessRequest request, CancellationToken cancellationToken = default)
     {
         ValidateUserId(request.UserId);
+        if (!request.IsEnabled)
+            throw new InvalidOperationException("Evidence cannot be turned off after it has been initialized.");
+
         var password = await _repository.GetPasswordAsync(request.UserId, cancellationToken);
         if (password is null)
-        {
-            if (request.IsEnabled) throw new InvalidOperationException("Create an evidence PIN first.");
-            return new EvidencePinVerificationResponse(true, null);
-        }
-
-        if (!request.IsEnabled)
-        {
-            password.IsEnabled = false;
-            password.UpdatedAt = DateTime.UtcNow;
-            await _repository.SaveChangesAsync(cancellationToken);
-            return new EvidencePinVerificationResponse(true, password.LockedUntil);
-        }
+            throw new InvalidOperationException("Create an evidence PIN first.");
 
         var verification = await VerifyPasswordAsync(password, request.Pin, false, cancellationToken);
         if (verification.IsValid)
