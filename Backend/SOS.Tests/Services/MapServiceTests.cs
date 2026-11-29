@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using SOS.BLL.DTOs.Map;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
@@ -288,6 +289,26 @@ public sealed class MapServiceTests
         await service.GetDangerZonesAsync();
 
         Assert.IsFalse(repository.LastIncludeUnapproved);
+    }
+
+    // UT155-C01: the community detail read uses the approved-only repository query.
+    [TestMethod]
+    public async Task GetDangerZoneAsync_CommunityDetail_RequestsApprovedDataOnly()
+    {
+        var zoneId = Guid.NewGuid();
+        using var cancellation = new CancellationTokenSource();
+        var repository = new Mock<IDangerZoneRepository>(MockBehavior.Strict);
+        repository.Setup(value => value.GetDetailAsync(zoneId, false, cancellation.Token))
+            .ReturnsAsync((DangerZoneData?)null);
+        var service = new MapService(
+            new MapProviderConfigurationStub(),
+            new MapPlacesClientStub(),
+            dangerZoneRepository: repository.Object);
+
+        var detail = await service.GetDangerZoneAsync(zoneId, cancellationToken: cancellation.Token);
+
+        Assert.IsNull(detail);
+        repository.Verify(value => value.GetDetailAsync(zoneId, false, cancellation.Token), Times.Once);
     }
 
     [TestMethod]
