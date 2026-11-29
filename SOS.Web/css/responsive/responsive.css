@@ -86,6 +86,11 @@
   .navbar__primary .navbar__mobile-auth:not([hidden]) { display:inline-flex; }
 }
 
+@media (max-width:36rem) {
+  [data-component="navbar"]:not([data-authenticated]) .navbar__menu-toggle { margin-left:auto; }
+  [data-component="navbar"]:not([data-authenticated]) .navbar__actions { order:3; flex:1 0 100%; justify-content:flex-end; }
+}
+
 @media (max-width: 75rem) {
   .navbar__content .navbar__auth { padding-inline: 14px; }
   .navbar__brand img { width: 36px; height: 36px; }
