@@ -228,11 +228,11 @@ public sealed class SafetyCircleService : ISafetyCircleService
         CancellationToken cancellationToken)
     {
         if (ownerUserId == Guid.Empty) throw new ArgumentException(null, nameof(ownerUserId));
-        var normalized = code?.Trim().ToUpperInvariant();
-        if (string.IsNullOrWhiteSpace(normalized) || normalized.Length > 100)
+        var trimmedCode = code?.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedCode) || trimmedCode.Length > 100)
             throw new ArgumentException(null, nameof(code));
         var target = await _safetyCircleRepository.GetActiveUserByConnectionCodeAsync(
-            normalized, cancellationToken) ?? throw new KeyNotFoundException();
+            trimmedCode, cancellationToken) ?? throw new KeyNotFoundException();
         if (target.AppUserId == ownerUserId)
             throw new InvalidOperationException("You cannot add yourself to your Safety Circle.");
         return target;
@@ -242,7 +242,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
         Guid userId, string? code,
         CancellationToken cancellationToken = default)
     {
-        var trimmedCode = code?.Trim().ToUpperInvariant();
+        var trimmedCode = code?.Trim();
         if (string.IsNullOrWhiteSpace(trimmedCode) || trimmedCode.Length > 100)
             throw new ArgumentException(null, nameof(code));
 
@@ -261,7 +261,7 @@ public sealed class SafetyCircleService : ISafetyCircleService
     {
         await EnsureManagementAllowedAsync(userId, cancellationToken);
         if (userId == Guid.Empty) throw new ArgumentException(null, nameof(userId));
-        var trimmedCode = code?.Trim().ToUpperInvariant();
+        var trimmedCode = code?.Trim();
         if (string.IsNullOrWhiteSpace(trimmedCode) || trimmedCode.Length > 100)
             throw new ArgumentException(null, nameof(code));
 

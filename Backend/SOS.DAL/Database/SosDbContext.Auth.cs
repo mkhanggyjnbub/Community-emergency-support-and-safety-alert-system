@@ -9,6 +9,12 @@ public partial class SosDbContext
     {
         ConfigureSupporterRegistration(modelBuilder);
         ConfigureEvidenceAccess(modelBuilder);
+        modelBuilder.Entity<EkycVerification>(entity =>
+        {
+            entity.Property(verification => verification.DocumentFingerprint).HasColumnName("document_fingerprint");
+            entity.HasIndex(verification => verification.DocumentFingerprint, "ux_ekyc_document_fingerprint")
+                .IsUnique().HasFilter("document_fingerprint IS NOT NULL");
+        });
         modelBuilder.Entity<AppUser>(entity =>
         {
             entity.Property(user => user.SupporterSuspendedUntil).HasColumnName("supporter_suspended_until");

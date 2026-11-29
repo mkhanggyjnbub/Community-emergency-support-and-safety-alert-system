@@ -136,10 +136,21 @@ public sealed class SafetyCircleRepository : GenericRepository<SafetyCircleMembe
                 cancellationToken);
     }
 
-    public Task<AppUser?> GetActiveUserByConnectionCodeAsync(
-        string connectionCode, CancellationToken cancellationToken = default) =>
-        DbContext.AppUsers.AsNoTracking().FirstOrDefaultAsync(user =>
-            user.ConnectionCode == connectionCode && user.Status == "active", cancellationToken);
+    public async Task<AppUser?> GetActiveUserByConnectionCodeAsync(
+        string connectionCode, CancellationToken cancellationToken = default)
+    {
+        var activeUsers = DbContext.AppUsers.AsNoTracking()
+            .Where(user => user.Status == "active");
+        var exactMatch = await activeUsers.FirstOrDefaultAsync(
+            user => user.ConnectionCode == connectionCode, cancellationToken);
+        if (exactMatch is not null) return exactMatch;
+
+        // Profile codes can be entered with any letter case; prefer the exact code when it exists.
+        // Escape LIKE metacharacters so a code containing '_' remains an exact code lookup.
+        var pattern = connectionCode.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+        return await activeUsers.FirstOrDefaultAsync(
+            user => EF.Functions.ILike(user.ConnectionCode, pattern, "\\"), cancellationToken);
+    }
 
     public Task<SafetyCircleMember?> GetMemberByCircleAndUserAsync(
         Guid circleId,

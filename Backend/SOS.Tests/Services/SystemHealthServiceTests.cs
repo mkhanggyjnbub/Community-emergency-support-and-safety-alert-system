@@ -8,6 +8,7 @@ namespace SOS.Tests.Services;
 public sealed class SystemHealthServiceTests
 {
     [TestMethod]
+    [TestCategory("UT053-01")]
     public async Task CanConnectToDatabaseAsync_DelegatesToRepository()
     {
         var repository = new DatabaseHealthRepositoryStub(true);
@@ -20,6 +21,7 @@ public sealed class SystemHealthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT053-02")]
     public async Task CanConnectToDatabaseAsync_WhenDatabaseIsUnavailable_ReturnsFalse()
     {
         var repository = new DatabaseHealthRepositoryStub(false);
@@ -31,6 +33,7 @@ public sealed class SystemHealthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT053-03")]
     public async Task CanConnectToDatabaseAsync_WhenRepositoryFails_PropagatesException()
     {
         var repository = new DatabaseHealthRepositoryStub(false,

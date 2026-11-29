@@ -125,6 +125,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT083-01")]
     public async Task StartAsync_WithValidDuration_StoresAndPublishesLocation()
     {
         var context = Context();
@@ -156,6 +157,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT083-02")]
     public async Task StartAsync_WithInvalidDuration_RejectsWithoutStoringLocation()
     {
         var context = Context();
@@ -170,6 +172,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT083-03")]
     public async Task StartAsync_WithSampleExactlyTwoMinutesOld_AcceptsBoundarySample()
     {
         var context = Context();
@@ -183,6 +186,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT083-04")]
     public async Task StartAsync_WithSampleAtMaximumFutureSkew_AcceptsBoundarySample()
     {
         var context = Context();
@@ -196,6 +200,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT083-05")]
     public async Task StartAsync_WithSampleOlderThanTwoMinutes_RejectsBeforeStoreOrPublish()
     {
         var context = Context();
@@ -211,6 +216,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT084-01")]
     public async Task UpdateAsync_WithActiveSharing_UpdatesAndPublishesSample()
     {
         var context = Context();
@@ -226,6 +232,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT084-02")]
     public async Task UpdateAsync_WhenSharingIsInactive_ThrowsWithoutPublishing()
     {
         var context = Context();
@@ -239,6 +246,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT084-03")]
     public async Task UpdateAsync_WithSampleExactlyTwoMinutesOld_AcceptsBoundarySample()
     {
         var context = Context();
@@ -253,6 +261,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT084-04")]
     public async Task UpdateAsync_WithOlderSample_RetainsLatestStateWithoutPublishingUpdate()
     {
         var context = Context();
@@ -272,6 +281,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT084-05")]
     public async Task UpdateAsync_WhenEligibleCirclesDoNotContainOwnCircle_UpdatesThenThrows()
     {
         var context = Context(includeOwnCircleInEligible: false);
@@ -287,6 +297,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT085-01")]
     public async Task GetStatusAsync_WithActiveSharing_ReturnsStoredTimestamps()
     {
         var context = Context();
@@ -302,6 +313,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT085-02")]
     public async Task GetStatusAsync_WithoutSharing_ReturnsInactiveStatus()
     {
         var context = Context();
@@ -315,6 +327,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT085-03")]
     public async Task GetStatusAsync_AtExactExpiryBoundary_ReturnsInactiveStatus()
     {
         var clock = new TestTimeProvider(Now);
@@ -330,6 +343,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT085-04")]
     public async Task GetStatusAsync_WithEmptyUserId_RejectsBeforeStoreLookup()
     {
         var context = Context();
@@ -342,6 +356,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT086-01")]
     public async Task UpdateConsentAsync_ForAcceptedMember_SavesAndPublishesActiveLocation()
     {
         var context = Context(memberConsent: false);
@@ -359,6 +374,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT086-02")]
     public async Task UpdateConsentAsync_WhenMembershipIsNotAccepted_ThrowsWithoutSaving()
     {
         var context = Context(memberStatus: "invited");
@@ -371,6 +387,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT086-03")]
     public async Task UpdateConsentAsync_WhenConsentIsUnchanged_ReturnsWithoutSaving()
     {
         var context = Context(memberConsent: true);
@@ -384,6 +401,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT086-04")]
     public async Task UpdateConsentAsync_DisablingActiveSharing_SavesAndPublishesStoppedWithoutRemovingState()
     {
         var context = Context(memberConsent: true);
@@ -405,6 +423,7 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT086-05")]
     public async Task UpdateConsentAsync_AtExactSharingExpiry_SavesWithoutPublishingStartedLocation()
     {
         var start = Now.AddMinutes(-15);

@@ -401,6 +401,30 @@ public sealed class AccountServiceTests
         Assert.AreEqual($"auth:owner:{user.AppUserId:N}", _work.LastKey);
     }
 
+    // UT153-C01: soft deletion changes list visibility and revokes only the selected user's session.
+    [TestMethod]
+    public async Task UpdateAccountStatus_DeleteUserRetainsRecordAndRevokesOnlyTheirSession()
+    {
+        var now = new DateTimeOffset(2026, 10, 28, 6, 0, 0, TimeSpan.Zero);
+        var target = AddUser(code: "U001");
+        var other = AddUser("Other User", "other@example.com", code: "U002");
+        var service = Service(new FixedTimeProvider(now));
+
+        var changed = await service.UpdateAccountStatusAsync(
+            "U001", "user", new UpdateAccountStatusRequest { Status = "deleted" });
+
+        Assert.IsTrue(changed);
+        Assert.AreEqual("deleted", target.Status);
+        Assert.AreEqual(now.UtcDateTime, _devices.Single(device => device.AppUserId == target.AppUserId).RevokedAt);
+        Assert.IsNull(_devices.Single(device => device.AppUserId == other.AppUserId).RevokedAt);
+        Assert.AreEqual(1, _work.Commits);
+
+        var visible = await service.GetAccountsAsync(new AccountListRequest());
+        var deleted = await service.GetAccountsAsync(new AccountListRequest { Status = "deleted" });
+        Assert.AreEqual(other.AppUserId, visible.Items.Single().Id);
+        Assert.AreEqual(target.AppUserId, deleted.Items.Single().Id);
+    }
+
     // UT015-02 (Normal): reactivating a verified USER does not revive credentials revoked by suspension.
     [TestMethod]
     public async Task SuspendAndRestore_DoNotReviveOldSessionsOrResetTokens()

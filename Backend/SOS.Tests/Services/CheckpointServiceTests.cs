@@ -21,6 +21,7 @@ public sealed class CheckpointServiceTests
     private static readonly Guid ModeratorId = Guid.Parse("0199a002-0000-7000-8000-000000000001");
 
     [TestMethod]
+    [TestCategory("UT040-01")]
     public async Task CreateCheckpointAsync_WithoutExpiration_CreatesIndefinitePendingCheckpoint()
     {
         var repository = new CheckpointRepositoryStub();
@@ -55,6 +56,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-09")]
     public async Task CreateCheckpointAsync_PrivateSubmission_PreservesVisibility()
     {
         var repository = new CheckpointRepositoryStub();
@@ -114,6 +116,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-10")]
     public async Task CreateCheckpointAsync_PastExpiry_IsRejectedBeforeUpload()
     {
         var repository = new CheckpointRepositoryStub();
@@ -132,6 +135,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-11")]
     public async Task CreateCheckpointAsync_InvalidVisibility_IsRejectedBeforeUpload()
     {
         var storage = new FileStorageStub();
@@ -145,6 +149,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-02")]
     public async Task CreateCheckpointAsync_RepeatedClientRequest_ReturnsExistingWithoutUploadingAgain()
     {
         var requestId = Guid.NewGuid();
@@ -180,6 +185,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-12")]
     public async Task CreateCheckpointAsync_ThreePendingPublicWarnings_ReturnsRateLimit()
     {
         var pending = Enumerable.Range(0, 3)
@@ -208,6 +214,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-13")]
     public async Task CreateCheckpointAsync_PrivateSubmissionWithinCooldown_ReturnsRetryAfter()
     {
         var recent = CreateEntity("approved") with
@@ -234,6 +241,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-14")]
     public async Task CreateCheckpointAsync_TenPublicAndPrivateWarningsInWindow_ReturnsDailyLimit()
     {
         var submissions = Enumerable.Range(1, 10)
@@ -262,6 +270,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-04")]
     public async Task CreateCheckpointAsync_WithImageAtMaximumSize_CreatesCheckpoint()
     {
         var repository = new CheckpointRepositoryStub();
@@ -277,6 +286,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-05")]
     public async Task CreateCheckpointAsync_ClientRequestOwnedByAnotherUser_RejectsBeforeUpload()
     {
         var requestId = Guid.NewGuid();
@@ -298,6 +308,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-06")]
     public async Task CreateCheckpointAsync_WhenRepositoryCreateFails_DeletesUploadedImageAndDoesNotPublish()
     {
         var failure = new InvalidOperationException("Checkpoint persistence failed.");
@@ -319,6 +330,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-07")]
     public async Task CreateCheckpointAsync_WhenUploadIsNotImage_DeletesUploadAndRejectsBeforeCreate()
     {
         var repository = new CheckpointRepositoryStub();
@@ -336,6 +348,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT040-08")]
     public async Task CreateCheckpointAsync_WithImageAboveMaximumSize_RejectsBeforeLookupOrUpload()
     {
         var repository = new CheckpointRepositoryStub();
@@ -432,6 +445,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT041-01")]
     public async Task UpdateCheckpointAsync_ValidRequest_UpdatesAllManagedFields()
     {
         var checkpoint = CreateEntity(status: "pending");
@@ -476,6 +490,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT041-02")]
     public async Task UpdateCheckpointAsync_ApprovedCheckpoint_PublishesPreviousVisibility()
     {
         var checkpoint = CreateEntity(status: "approved");
@@ -505,6 +520,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT041-03")]
     public async Task UpdateCheckpointAsync_MissingCheckpoint_ThrowsKeyNotFoundException()
     {
         var service = CreateService(
@@ -529,6 +545,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT041-04")]
     public async Task UpdateCheckpointAsync_WithoutNewImage_KeepsExistingImage()
     {
         var checkpoint = CreateEntity(status: "approved");
@@ -564,6 +581,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT041-05")]
     public async Task UpdateCheckpointAsync_WithNameAtMaximumLength_UpdatesCheckpoint()
     {
         var checkpoint = CreateEntity(status: "pending");
@@ -580,6 +598,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT041-06")]
     public async Task UpdateCheckpointAsync_MissingCheckpoint_RejectsBeforeUploadAndDoesNotPublish()
     {
         var repository = new CheckpointRepositoryStub();
@@ -600,6 +619,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT041-07")]
     public async Task UpdateCheckpointAsync_WithInvalidStatus_RejectsBeforeUploadOrUpdate()
     {
         var checkpoint = CreateEntity("pending");
@@ -620,6 +640,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT042-01")]
     public async Task DeleteCheckpointAsync_ExistingCheckpoint_DeletesRecordAndImage()
     {
         var checkpoint = CreateEntity(status: "approved");
@@ -642,6 +663,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT042-02")]
     public async Task DeleteCheckpointAsync_MissingCheckpoint_ReturnsFalse()
     {
         var repository = new CheckpointRepositoryStub();
@@ -656,6 +678,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT042-03")]
     public async Task DeleteCheckpointAsync_CheckpointWithoutImage_DeletesWithoutStorageCall()
     {
         var checkpoint = CreateEntity(status: "pending") with
@@ -678,6 +701,7 @@ public sealed class CheckpointServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT042-04")]
     public async Task DeleteCheckpointAsync_WhenStorageDeleteFails_PropagatesAfterRepositoryDeleteWithoutPublishing()
     {
         var checkpoint = CreateEntity("approved") with

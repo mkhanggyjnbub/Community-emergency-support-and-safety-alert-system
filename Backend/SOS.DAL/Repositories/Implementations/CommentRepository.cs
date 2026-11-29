@@ -97,7 +97,7 @@ public sealed class CommentRepository : ICommentRepository
         Guid? parentCommentId,
         string content,
         DateTime createdAt,
-        CommentModerationAnalysis moderation,
+        CommentModerationAnalysis? moderation,
         CancellationToken cancellationToken)
     {
         var comment = new Comment
@@ -109,7 +109,7 @@ public sealed class CommentRepository : ICommentRepository
             ZoneId = targetType == "danger_zone" ? targetId : null,
             ParentCommentId = parentCommentId,
             Content = content,
-            Status = moderation.Decision.Action == "ALLOW" ? "published" : "hidden",
+            Status = moderation?.Decision.Action == "HIDE" ? "hidden" : "published",
             CreatedAt = createdAt,
             UpdatedAt = createdAt
         };
@@ -119,17 +119,55 @@ public sealed class CommentRepository : ICommentRepository
             AnalysisId = Guid.CreateVersion7(),
             Comment = comment,
             AnalysisType = "content_moderation",
-            ResultPayload = JsonSerializer.Serialize(moderation.Decision),
-            ConfidenceScore = moderation.Decision.Confidence,
-            ModelVersion = moderation.ModelVersion,
+            ResultPayload = moderation is null ? "{\"status\":\"pending\"}" : JsonSerializer.Serialize(moderation.Decision),
+            ConfidenceScore = moderation?.Decision.Confidence,
+            ModelVersion = moderation?.ModelVersion ?? "pending",
             ReviewStatus = "unreviewed",
-            CreatedAt = moderation.ModeratedAt
+            CreatedAt = moderation?.ModeratedAt ?? createdAt
         });
         // EF commits both rows in the same SaveChanges transaction.
         await _dbContext.SaveChangesAsync(cancellationToken);
         return await Project(_dbContext.Comments.AsNoTracking()
                 .Where(item => item.CommentId == comment.CommentId))
             .SingleAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<PendingCommentModeration>> GetPendingModerationAsync(
+        int count, CancellationToken cancellationToken) =>
+        await _dbContext.AiAnalysisResults.AsNoTracking()
+            .Where(item => item.AnalysisType == "content_moderation" && item.ModelVersion == "pending"
+                && item.Comment != null && item.Comment.Status == "published")
+            .OrderBy(item => item.CreatedAt)
+            .Select(item => new PendingCommentModeration(item.AnalysisId, item.CommentId!.Value, item.Comment!.Content,
+                item.Comment.CheckpointId != null ? "checkpoint" :
+                    item.Comment.RouteId != null ? "dangerous_route" : "danger_zone",
+                item.Comment.CheckpointId ?? item.Comment.RouteId ?? item.Comment.ZoneId!.Value))
+            .Take(count)
+            .ToListAsync(cancellationToken);
+
+    public async Task<bool> CompletePendingModerationAsync(Guid analysisId,
+        CommentModerationAnalysis moderation, CancellationToken cancellationToken)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var analysis = await _dbContext.AiAnalysisResults.AsNoTracking()
+            .Where(item => item.AnalysisId == analysisId && item.ModelVersion == "pending")
+            .Select(item => new { item.CommentId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (analysis?.CommentId is not Guid commentId) return false;
+        var updated = await _dbContext.AiAnalysisResults
+            .Where(item => item.AnalysisId == analysisId && item.ModelVersion == "pending")
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.ResultPayload, JsonSerializer.Serialize(moderation.Decision))
+                .SetProperty(item => item.ConfidenceScore, moderation.Decision.Confidence)
+                .SetProperty(item => item.ModelVersion, moderation.ModelVersion)
+                .SetProperty(item => item.CreatedAt, moderation.ModeratedAt), cancellationToken);
+        if (updated == 0) return false;
+        if (moderation.Decision.Action == "HIDE")
+            await _dbContext.Comments.Where(item => item.CommentId == commentId && item.Status == "published")
+                .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Status, "hidden")
+                    .SetProperty(item => item.UpdatedAt, moderation.ModeratedAt), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     public Task<CommentDeleteData?> GetDeleteDataAsync(Guid commentId, CancellationToken cancellationToken) =>

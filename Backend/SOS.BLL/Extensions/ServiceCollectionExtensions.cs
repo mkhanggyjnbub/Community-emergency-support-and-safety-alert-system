@@ -103,6 +103,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICommentRateLimitCompletionQueue>(provider =>
             provider.GetRequiredService<CommentRateLimitCompletionQueue>());
         services.AddHostedService<CommentRateLimitCompletionWorker>();
+        services.AddHostedService<CommentModerationRecoveryWorker>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
         services.AddScoped<IEvidenceAccessService, EvidenceAccessService>();
