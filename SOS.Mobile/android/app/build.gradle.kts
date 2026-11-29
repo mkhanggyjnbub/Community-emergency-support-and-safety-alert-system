@@ -51,16 +51,17 @@ val releaseKeys = Properties().apply {
     if (releaseKeyFile.isFile) releaseKeyFile.inputStream().use { load(it) }
 }
 
+val hasReleaseKeySettings = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all {
+    val value = releaseKeys.getProperty(it)
+    !value.isNullOrBlank() && !value.startsWith("REPLACE_WITH_")
+}
+val releaseStoreFile = if (hasReleaseKeySettings) rootProject.file(releaseKeys.getProperty("storeFile")) else null
+val hasReleaseKeystore = releaseStoreFile?.isFile == true
+
 val checkReleaseKey by tasks.registering {
     doLast {
-        val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
-        check(releaseKeyFile.isFile && required.all {
-            val value = releaseKeys.getProperty(it)
-            !value.isNullOrBlank() && !value.startsWith("REPLACE_WITH_")
-        }) { "Configure android/key.properties with your local release signing settings." }
-        check(rootProject.file(releaseKeys.getProperty("storeFile")).isFile) {
-            "Release keystore does not exist at the configured storeFile path."
-        }
+        check(hasReleaseKeySettings) { "Configure android/key.properties with your local release signing settings." }
+        check(hasReleaseKeystore) { "Release keystore does not exist at the configured storeFile path." }
     }
 }
 
@@ -86,28 +87,41 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            keyAlias = releaseKeys.getProperty("keyAlias")
-            keyPassword = releaseKeys.getProperty("keyPassword")
-            storePassword = releaseKeys.getProperty("storePassword")
-            storeFile = releaseKeys.getProperty("storeFile")?.let { rootProject.file(it) }
+        getByName("debug") {
+            val requestedKeystore = dartDefines["ANDROID_DEBUG_KEYSTORE"]
+            val sharedDebugKeystore = rootProject.file(requestedKeystore ?: "debug.keystore")
+            check(requestedKeystore == null || sharedDebugKeystore.isFile) {
+                "Android debug keystore does not exist at the configured ANDROID_DEBUG_KEYSTORE path."
+            }
+            if (sharedDebugKeystore.isFile) {
+                storeFile = sharedDebugKeystore
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                storePassword = "android"
+            }
+        }
+
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = releaseKeys.getProperty("keyAlias")
+                keyPassword = releaseKeys.getProperty("keyPassword")
+                storePassword = releaseKeys.getProperty("storePassword")
+                storeFile = releaseStoreFile
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
             manifestPlaceholders["releaseNetworkSecurityConfig"] =
                 if (wanRelease) "@xml/wan_network_security_config" else "@xml/release_network_security_config"
         }
     }
 }
 
-tasks.matching { it.name == "validateSigningRelease" }.configureEach {
-    dependsOn(checkReleaseKey)
-}
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    dependsOn(checkReleaseConnection)
+    dependsOn(checkReleaseKey, checkReleaseConnection)
 }
 
 kotlin {

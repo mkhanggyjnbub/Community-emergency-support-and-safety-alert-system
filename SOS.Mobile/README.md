@@ -186,9 +186,37 @@ The registered Android OAuth client ID is
 It identifies the package/signing certificate in Google Cloud and is not passed
 as `serverClientId` in the application.
 Use the Web client ID as `GOOGLE_SERVER_CLIENT_ID`, not the Android client ID.
-Other computers using a different debug certificate must register its SHA-1.
+To build with the same registered debug certificate on another computer, copy
+the shared key to `android/debug.keystore` over a private channel. Gradle uses
+this file when present and otherwise uses the machine's default debug keystore.
+When using a different debug certificate, register that certificate's SHA-1 in
+the same Google Cloud project.
+
+From `android/`, run `.\gradlew.bat :app:signingReport` and check `Variant: debug`
+for the selected key and its SHA-1. Use JDK 21. On a fresh clone, run
+`flutter build apk --debug` from `SOS.Mobile/` first so Flutter creates the
+local SDK paths and wrapper files.
+
 Release APKs signed with the same release certificate share one Android OAuth
 registration across devices and build computers.
+
+To test Android against a separate Google Cloud project, put the Web client ID
+and the matching debug keystore file name (relative to `android/`) in the
+ignored `config/google_auth.android.local.json` file. For example:
+
+```json
+{
+  "GOOGLE_SERVER_CLIENT_ID": "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com",
+  "ANDROID_DEBUG_KEYSTORE": "sos-oauth-debug.keystore"
+}
+```
+
+Add the same Web client ID to the backend's `GoogleAuth:ClientIds` allowlist
+and start SOS.API with the updated settings. Run this from `SOS.Mobile/`:
+
+```powershell
+flutter run --dart-define-from-file=config/google_auth.android.local.json
+```
 
 ### Android release signing
 
