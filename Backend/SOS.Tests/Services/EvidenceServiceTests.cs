@@ -100,9 +100,6 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
-<<<<<<< HEAD
-    [TestCategory("UT035-01")]
-=======
     public async Task SetAccessAsync_CannotTurnOffInitializedEvidence()
     {
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -125,7 +122,7 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
->>>>>>> 30ab073870bc7c53304f3b18f46f629180e2dfd5
+    [TestCategory("UT035-01")]
     public async Task ChangePinAsync_WithValidCurrentPin_ReplacesTheHash()
     {
         var userId = Guid.NewGuid();
