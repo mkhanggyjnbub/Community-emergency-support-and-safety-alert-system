@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/TestResults/
+.vs/
+.git/
+.codex-test-output/
+SOS.Tests/
+**/appsettings.Local.json
+**/.env
+*.log
