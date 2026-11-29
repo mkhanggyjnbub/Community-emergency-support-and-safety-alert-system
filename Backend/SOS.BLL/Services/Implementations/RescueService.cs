@@ -146,6 +146,8 @@ public sealed class RescueService(
         {
             var sos = rescue.SosRequest;
             var requester = sos.RequesterUser;
+            var location = sos.LastLocation ?? sos.Location;
+            var locationCapturedAt = sos.LastLocationCapturedAt ?? sos.LocationCapturedAt;
             return new RescueHistoryItemResponse(
                 rescue.RescueRequestId,
                 rescue.SosRequestId,
@@ -156,8 +158,9 @@ public sealed class RescueService(
                 sos.DangerLevel,
                 sos.Status,
                 rescue.Status,
-                sos.Location.Y,
-                sos.Location.X,
+                location.Y,
+                location.X,
+                ToDateTimeOffset(locationCapturedAt),
                 ToDateTimeOffset(sos.TriggeredAt),
                 ToDateTimeOffset(rescue.AssignedAt),
                 ToNullableDateTimeOffset(rescue.RespondedAt),

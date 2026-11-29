@@ -64,7 +64,18 @@ public sealed class FirebaseNotificationPushSender : INotificationPushSender
                         ["senderRole"] = senderRole,
                         ["createdAt"] = createdAt.ToUniversalTime().ToString("O")
                     },
-                    android = new { priority = "high" }
+                    android = new
+                    {
+                        priority = "high",
+                        notification = new { sound = "default" }
+                    },
+                    apns = new
+                    {
+                        payload = new
+                        {
+                            aps = new { sound = "default" }
+                        }
+                    }
                 }
             });
             try

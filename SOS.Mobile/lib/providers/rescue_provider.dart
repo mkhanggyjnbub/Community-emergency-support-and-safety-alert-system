@@ -25,6 +25,9 @@ class RescueProvider extends ChangeNotifier {
   int _historyPage = 0;
   int _historyTotalPages = 0;
   int _revision = 0;
+  int realtimeRevision = 0;
+  String? lastRealtimeSosRequestId;
+  String? lastRealtimeRescueRequestId;
   bool _realtimeHandlersAdded = false;
   bool _realtimeEnabled = false;
   bool _reloadPending = false;
@@ -47,11 +50,29 @@ class RescueProvider extends ChangeNotifier {
     if (realtime == null || _realtimeHandlersAdded) return;
     realtime.onSosStatus(_receiveRealtimeChange);
     realtime.onRescueUpdate(_receiveRealtimeChange);
-    realtime.onReconnected(_refreshFromRealtime);
+    realtime.onReconnected(_receiveRealtimeReconnect);
     _realtimeHandlersAdded = true;
   }
 
-  void _receiveRealtimeChange(List<Object?>? _) => _refreshFromRealtime();
+  void _receiveRealtimeChange(List<Object?>? arguments) {
+    final value = arguments == null || arguments.isEmpty
+        ? null
+        : arguments.first;
+    final change = value is Map ? Map<String, dynamic>.from(value) : null;
+    lastRealtimeSosRequestId = change?['sosRequestId']?.toString();
+    lastRealtimeRescueRequestId = change?['rescueRequestId']?.toString();
+    realtimeRevision++;
+    notifyListeners();
+    _refreshFromRealtime();
+  }
+
+  void _receiveRealtimeReconnect() {
+    lastRealtimeSosRequestId = null;
+    lastRealtimeRescueRequestId = null;
+    realtimeRevision++;
+    notifyListeners();
+    _refreshFromRealtime();
+  }
 
   void _refreshFromRealtime() {
     if (!_realtimeEnabled) return;
@@ -262,7 +283,7 @@ class RescueProvider extends ChangeNotifier {
         imagePath,
       );
       if (revision == _revision) {
-        await loadHistory();
+        unawaited(loadHistory());
       }
       return result;
     } catch (failure) {
@@ -347,6 +368,8 @@ class RescueProvider extends ChangeNotifier {
   void clearSession() {
     _revision++;
     _realtimeEnabled = false;
+    lastRealtimeSosRequestId = null;
+    lastRealtimeRescueRequestId = null;
     _reloadPending = false;
     additionalRequestBusy = false;
     additionalRequestError = null;

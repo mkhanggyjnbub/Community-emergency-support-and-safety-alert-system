@@ -307,6 +307,9 @@ public sealed class RescueServiceTests
                         DangerLevel = "high",
                         Status = "resolved",
                         Location = new Point(106.7, 10.77) { SRID = 4326 },
+                        LocationCapturedAt = assignedAt.AddMinutes(-2),
+                        LastLocation = new Point(106.72, 10.79) { SRID = 4326 },
+                        LastLocationCapturedAt = assignedAt.AddMinutes(18),
                         TriggeredAt = assignedAt.AddMinutes(-2),
                         RequesterUser = new AppUser
                         {
@@ -335,8 +338,11 @@ public sealed class RescueServiceTests
         Assert.AreEqual(requesterId, item.RequesterUserId);
         Assert.AreEqual("Requester", item.RequesterName);
         Assert.AreEqual("completed", item.RescueStatus);
-        Assert.AreEqual(10.77, item.Latitude, 0.0001);
-        Assert.AreEqual(106.7, item.Longitude, 0.0001);
+        Assert.AreEqual(10.79, item.Latitude, 0.0001);
+        Assert.AreEqual(106.72, item.Longitude, 0.0001);
+        Assert.AreEqual(
+            assignedAt.AddMinutes(18),
+            item.LocationCapturedAt.UtcDateTime);
     }
 
     [TestMethod]
