@@ -7,6 +7,7 @@ using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.Notifications;
 using SOS.BLL.Mappings;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
 
@@ -126,7 +127,6 @@ public sealed class SosDispatchServiceTests
             staff.Object,
             Mock.Of<ISafetyCircleRepository>(),
             rescues.Object,
-            OnlinePresence(),
             realtime.Object,
             TimeProvider.System,
             Mock.Of<ILogger<SosDispatchService>>(),
@@ -202,6 +202,7 @@ public sealed class SosDispatchServiceTests
         var notifications = new Mock<INotificationRepository>();
         var users = new Mock<IUserRepository>();
         var rescues = new Mock<IRescueRepository>();
+        var push = new Mock<INotificationPushSender>();
         Notification? saved = null;
         notifications.Setup(repository => repository.ExistsAsync(
                 It.IsAny<System.Linq.Expressions.Expression<Func<Notification, bool>>>(),
@@ -214,6 +215,20 @@ public sealed class SosDispatchServiceTests
         notifications.Setup(repository => repository.SaveChangesAsync(
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
+        notifications.Setup(repository => repository.GetActivePushTokensAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["device-token"]);
+        push.Setup(sender => sender.SendEmergencyAsync(
+                It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<Guid>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PushSendResult(1, 0, null));
         users.Setup(repository => repository.GetUsersAsync(
                 "Supporter", "active", null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
@@ -230,7 +245,71 @@ public sealed class SosDispatchServiceTests
             Mock.Of<IStaffRepository>(),
             Mock.Of<ISafetyCircleRepository>(),
             rescues.Object,
-            OnlinePresence(),
+            Mock.Of<INotificationRealtimePublisher>(),
+            TimeProvider.System,
+            Mock.Of<ILogger<SosDispatchService>>(),
+            pushSender: push.Object);
+        var request = new SosRequest
+        {
+            SosRequestId = sosId,
+            RequesterUserId = requesterId,
+            DangerLevel = "high",
+            Status = "pending",
+            Location = new Point(106.7, 10.77) { SRID = 4326 },
+            TriggeredAt = now
+        };
+
+        await service.DispatchAsync(request, true, false);
+
+        Assert.IsNotNull(saved);
+        Assert.IsFalse(saved.NotificationRecipients.Any(item => item.AppUserId == busySupporterId));
+        Assert.IsTrue(saved.NotificationRecipients.Any(item => item.AppUserId == availableSupporterId));
+        push.Verify(sender => sender.SendEmergencyAsync(
+            It.Is<IReadOnlyCollection<string>>(tokens => tokens.Contains("device-token")),
+            sosId,
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            "Community SOS",
+            "System",
+            It.IsAny<DateTime>(),
+            NotificationConstants.SosAlertType,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task DispatchAsync_NotifiesReadySupporterWithoutRealtimePresence()
+    {
+        var requesterId = Guid.CreateVersion7();
+        var supporterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var now = DateTime.UtcNow;
+        var notifications = new Mock<INotificationRepository>();
+        var users = new Mock<IUserRepository>();
+        var rescues = new Mock<IRescueRepository>();
+        Notification? saved = null;
+        notifications.Setup(item => item.ExistsAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<Notification, bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        notifications.Setup(item => item.AddAsync(
+                It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
+            .Callback<Notification, CancellationToken>((notification, _) => saved = notification)
+            .Returns(Task.CompletedTask);
+        notifications.Setup(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        users.Setup(item => item.GetUsersAsync(
+                "Supporter", "active", null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([NewSupporter(supporterId, now)]);
+        rescues.Setup(item => item.GetBusySupporterIdsAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        var service = new SosDispatchService(
+            notifications.Object,
+            Mock.Of<IGenericRepository<NotificationRecipient>>(),
+            users.Object,
+            Mock.Of<IStaffRepository>(),
+            Mock.Of<ISafetyCircleRepository>(),
+            rescues.Object,
             Mock.Of<INotificationRealtimePublisher>(),
             TimeProvider.System,
             Mock.Of<ILogger<SosDispatchService>>());
@@ -247,76 +326,11 @@ public sealed class SosDispatchServiceTests
         await service.DispatchAsync(request, true, false);
 
         Assert.IsNotNull(saved);
-        Assert.IsFalse(saved.NotificationRecipients.Any(item => item.AppUserId == busySupporterId));
-        Assert.IsTrue(saved.NotificationRecipients.Any(item => item.AppUserId == availableSupporterId));
-    }
-
-    [TestMethod]
-    public async Task DispatchAsync_DoesNotNotifyOfflineSupporterOrMutateRescueAssignments()
-    {
-        var requesterId = Guid.CreateVersion7();
-        var supporterId = Guid.CreateVersion7();
-        var sosId = Guid.CreateVersion7();
-        var now = DateTime.UtcNow;
-        var notifications = new Mock<INotificationRepository>();
-        var users = new Mock<IUserRepository>();
-        var rescues = new Mock<IRescueRepository>();
-        var presence = new Mock<ISupporterPresenceService>();
-        notifications.Setup(item => item.ExistsAsync(
-                It.IsAny<System.Linq.Expressions.Expression<Func<Notification, bool>>>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-        users.Setup(item => item.GetUsersAsync(
-                "Supporter", "active", null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([NewSupporter(supporterId, now)]);
-        rescues.Setup(item => item.GetBusySupporterIdsAsync(
-                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
-        presence.Setup(item => item.GetStatusesAsync(
-                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Guid, SupporterPresenceStatus>
-            {
-                [supporterId] = new(supporterId, false, null)
-            });
-        var service = new SosDispatchService(
-            notifications.Object,
-            Mock.Of<IGenericRepository<NotificationRecipient>>(),
-            users.Object,
-            Mock.Of<IStaffRepository>(),
-            Mock.Of<ISafetyCircleRepository>(),
-            rescues.Object,
-            presence.Object,
-            Mock.Of<INotificationRealtimePublisher>(),
-            TimeProvider.System,
-            Mock.Of<ILogger<SosDispatchService>>());
-        var request = new SosRequest
-        {
-            SosRequestId = sosId,
-            RequesterUserId = requesterId,
-            DangerLevel = "high",
-            Status = "pending",
-            Location = new Point(106.7, 10.77) { SRID = 4326 },
-            TriggeredAt = now
-        };
-
-        await service.DispatchAsync(request, true, false);
-
+        Assert.IsTrue(saved.NotificationRecipients.Any(item => item.AppUserId == supporterId));
         notifications.Verify(item => item.AddAsync(
-            It.IsAny<Notification>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Notification>(), It.IsAny<CancellationToken>()), Times.Once);
         rescues.Verify(item => item.Update(It.IsAny<RescueRequest>()), Times.Never);
         rescues.Verify(item => item.Delete(It.IsAny<RescueRequest>()), Times.Never);
-    }
-
-    private static ISupporterPresenceService OnlinePresence()
-    {
-        var service = new Mock<ISupporterPresenceService>();
-        service.Setup(item => item.GetStatusesAsync(
-                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
-                ids.ToDictionary(
-                    id => id,
-                    id => new SupporterPresenceStatus(id, true, DateTimeOffset.UtcNow)));
-        return service.Object;
     }
 
     private static AppUser NewSupporter(Guid id, DateTime capturedAt) => new()

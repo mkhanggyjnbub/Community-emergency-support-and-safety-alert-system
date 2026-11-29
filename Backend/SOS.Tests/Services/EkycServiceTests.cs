@@ -95,17 +95,41 @@ public sealed class EkycServiceTests
         row.LeaseExpiresAt=DateTime.UtcNow.AddMinutes(-1); Assert.IsFalse(EkycSessionRules.CanComplete(row,row.VerificationId,DateTime.UtcNow));
     }
     [TestMethod]
-    public void ModelPersistsOnlySanitizedSessionMetadata()
+    public void ModelPersistsFingerprintAndSanitizedSessionMetadata()
     {
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>().UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused",o=>o.UseNetTopologySuite()).Options);
         var entity = db.Model.FindEntityType(typeof(EkycVerification))!;
         Assert.IsNull(entity.FindProperty("StepResults"));
         Assert.IsNull(entity.FindProperty("ProviderMode"));
         Assert.IsNotNull(entity.FindProperty("DocumentReference"));
+        var fingerprintIndex = entity.GetIndexes().Single(index =>
+            index.Properties.Count == 1 && index.Properties[0].Name == nameof(EkycVerification.DocumentFingerprint));
+        Assert.IsTrue(fingerprintIndex.IsUnique);
         Assert.IsFalse(entity.GetProperties().Any(p=>p.Name is "FrontImage" or "SelfieImage" or "OcrData"));
         var sql = db.EkycVerifications.Take(1).ToQueryString();
         Assert.IsFalse(sql.Contains("provider_mode")); Assert.IsFalse(sql.Contains("step_results"));
 
+    }
+
+    [TestMethod]
+    public async Task VnptDraftWithOldConsentCannotSubmitPhotos()
+    {
+        var owner = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        repository.Setup(r => r.IsReadyAsync(default)).ReturnsAsync(true);
+        repository.Setup(r => r.GetAsync(owner, id, It.IsAny<DateTime>(), default)).ReturnsAsync(new EkycVerification
+        {
+            ProviderMode = "VNPT", ProcessingState = "draft", ConsentVersion = "old-notice"
+        });
+        var provider = new Mock<IEkycProvider>();
+        provider.SetupGet(p => p.Mode).Returns("VNPT");
+        var service = new EkycService(repository.Object, provider.Object, new EkycJobQueue(),
+            Options.Create(new EkycOptions()), TimeProvider.System);
+        using var images = new EkycImages(new([1], "front.jpg", "image/jpeg"),
+            new([2], "back.jpg", "image/jpeg"), new([3], "selfie.jpg", "image/jpeg"));
+
+        await Assert.ThrowsExactlyAsync<EkycStateException>(() => service.SubmitAsync(owner, id, images, default));
+        repository.Verify(r => r.ClaimAsync(owner, id, It.IsAny<DateTime>(), default), Times.Never);
     }
     [TestMethod]
     public void SafeSummaryRoundTripsWithoutChangingSchemaOrLegacyReferences()

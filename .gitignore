@@ -1,3 +1,6 @@
+# Generated exports
+/outputs/
+
 # Visual Studio / .NET
 .vs/
 **/bin/
@@ -129,14 +132,22 @@ SOS.Mobile/README.md
 /[Ss][Oo][Ss].[Mm][Oo][Bb][Ii][Ll][Ee].[Rr][Aa][Rr]
 
 # Local architecture tools
-.agents/skills/
-.archify/
+
+/.agents/skills/archify/examples/
+/.archify/
 skills-lock.json
+
 
 # Local backend verification output
 /Backend/.codex-test-output/
+**/.codex-test-output/
 /.codex-build/
 /.codex-tmp/
+**/.codex-tmp/
+
+# Generated audit files and vendored IoT SDK copies
+/outputs/unit-test-audit/
+/outputs/*/libraries/
 
 # Local RAR archives (including numbered project snapshots)
 *.[rR][aA][rR]

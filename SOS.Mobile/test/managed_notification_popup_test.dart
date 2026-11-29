@@ -22,6 +22,10 @@ void main() {
       isTrue,
     );
     expect(
+      shouldShowManagedNotificationPopup(notification('sos_alert')),
+      isTrue,
+    );
+    expect(
       shouldShowManagedNotificationPopup(notification('safety_circle_request')),
       isFalse,
     );

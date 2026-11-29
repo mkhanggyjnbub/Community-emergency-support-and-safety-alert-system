@@ -336,6 +336,9 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   const mapPage = await readFile(new URL("../js/pages/mapPage.js", import.meta.url), "utf8");
   assert.match(detailHtml, /data-feature="rescue-detail"/);
   assert.match(detailPage, /rescues\.getDetail\(rescueRequestId\)/);
+  assert.match(detailPage, /sos:sos-updated/);
+  assert.match(detailPage, /sos:rescue-status-changed/);
+  assert.match(detailPage, /load\(\{ silent: true \}\)/);
   assert.match(detailPage, /Get directions to SOS location/);
   assert.match(detailPage, /requesterAvatarUrl/);
   assert.match(detailPage, /requesterPhoneNumber/);

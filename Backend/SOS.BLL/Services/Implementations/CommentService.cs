@@ -97,6 +97,8 @@ public sealed class CommentService : ICommentService
         var targetType = NormalizeTargetType(request.TargetType);
         ValidateTargetId(request.TargetId);
         var content = NormalizeContent(request.Content);
+        if (CommentLocalFilter.IsBlocked(content))
+            throw new InvalidCommentInputException("Comment cannot contain links or prohibited language.");
         var target = await RequirePublicTargetAsync(targetType, request.TargetId, cancellationToken);
         if (request.ParentCommentId is Guid parentId &&
             !await _repository.ParentBelongsToTargetAsync(parentId, targetType, request.TargetId, cancellationToken))
@@ -158,7 +160,7 @@ public sealed class CommentService : ICommentService
         CommentData created;
         try
         {
-            CommentModerationAnalysis moderation;
+            CommentModerationAnalysis? moderation;
             try
             {
                 moderation = await _moderationClient.AnalyzeAsync(
@@ -167,12 +169,12 @@ public sealed class CommentService : ICommentService
             catch (OperationCanceledException) when (!operation.IsCancellationRequested)
             {
                 _logger?.LogWarning("Comment moderation timed out.");
-                throw new CommentModerationUnavailableException();
+                moderation = null;
             }
             catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException or IOException)
             {
                 _logger?.LogError(exception, "Comment moderation failed.");
-                throw new CommentModerationUnavailableException();
+                moderation = null;
             }
             operation.Token.ThrowIfCancellationRequested();
             var renewalResult = await RenewWithRetryAsync(reservation, operation.Token);

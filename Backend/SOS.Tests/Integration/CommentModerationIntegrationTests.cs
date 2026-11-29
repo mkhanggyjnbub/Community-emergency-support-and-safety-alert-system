@@ -138,7 +138,7 @@ public sealed class CommentModerationIntegrationTests
     }
 
     [TestMethod]
-    public async Task InvalidGeminiOutput_Returns503WithoutRows_ThenRetryCreatesOnce()
+    public async Task InvalidGeminiOutput_PublishesPendingComment_ThenModeratesIt()
     {
         var handler = new GeminiHandler("INVALID");
         await using var app = Host(handler);
@@ -146,15 +146,16 @@ public sealed class CommentModerationIntegrationTests
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         var request = new CreateCommentRequest("checkpoint", _target, "Đường ngập");
         using var failed = await http.PostAsJsonAsync("/api/comments", request);
-        Assert.AreEqual(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
-        Assert.AreEqual("COMMENT_MODERATION_UNAVAILABLE", (await failed.Content.ReadFromJsonAsync<CommentCreateErrorResponse>())!.Code);
-        Assert.AreEqual(TimeSpan.FromSeconds(5), failed.Headers.RetryAfter!.Delta);
+        Assert.AreEqual(HttpStatusCode.Created, failed.StatusCode);
         await using var db = Context();
-        Assert.AreEqual(0, await db.Comments.CountAsync());
-        Assert.AreEqual(0, await db.AiAnalysisResults.CountAsync());
-        handler.Action = "ALLOW";
-        using var retry = await http.PostAsJsonAsync("/api/comments", request);
-        Assert.AreEqual(HttpStatusCode.Created, retry.StatusCode);
+        Assert.AreEqual("published", (await db.Comments.SingleAsync()).Status);
+        Assert.AreEqual("pending", (await db.AiAnalysisResults.SingleAsync()).ModelVersion);
+        var repository = new CommentRepository(db);
+        var pending = await repository.GetPendingModerationAsync(20, default);
+        Assert.HasCount(1, pending);
+        Assert.IsTrue(await repository.CompletePendingModerationAsync(pending[0].AnalysisId,
+            new CommentModerationAnalysis(new(["SPAM"], "HIDE", 0.95m, "Spam"), "gemini-test", DateTime.UtcNow), default));
+        Assert.AreEqual("hidden", (await db.Comments.AsNoTracking().SingleAsync()).Status);
         Assert.AreEqual(1, await db.Comments.CountAsync());
         Assert.AreEqual(1, await db.AiAnalysisResults.CountAsync());
         using var duplicate = await http.PostAsJsonAsync("/api/comments", request);
@@ -162,7 +163,7 @@ public sealed class CommentModerationIntegrationTests
         using var empty = await http.PostAsJsonAsync("/api/comments", request with { Content = "  " });
         Assert.AreEqual(HttpStatusCode.BadRequest, empty.StatusCode);
         Assert.AreEqual("INVALID_INPUT", (await empty.Content.ReadFromJsonAsync<CommentCreateErrorResponse>())!.Code);
-        Assert.AreEqual(2, handler.Calls);
+        Assert.AreEqual(1, handler.Calls);
         await app.StopAsync();
     }
 
