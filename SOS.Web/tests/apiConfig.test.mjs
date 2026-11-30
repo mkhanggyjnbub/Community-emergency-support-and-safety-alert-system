@@ -8,14 +8,14 @@ afterEach(() => {
 });
 
 test("API and SignalR use the build environment backend origin", async () => {
-  vi.stubEnv("VITE_API_BASE_URL", "https://sos-api.onrender.com/");
+  vi.stubEnv("VITE_API_BASE_URL", "https://sos-api-4v5z.onrender.com/");
   const { API_URL, SIGNALR_HUB_URL } = await import("../config/apiConfig.js?build-environment");
-  assert.equal(API_URL, "https://sos-api.onrender.com/api");
-  assert.equal(SIGNALR_HUB_URL, "https://sos-api.onrender.com/hubs/safety-alerts");
+  assert.equal(API_URL, "https://sos-api-4v5z.onrender.com/api");
+  assert.equal(SIGNALR_HUB_URL, "https://sos-api-4v5z.onrender.com/hubs/safety-alerts");
 });
 
 test("local runtime configuration can override the build environment", async () => {
-  vi.stubEnv("VITE_API_BASE_URL", "https://sos-api.onrender.com");
+  vi.stubEnv("VITE_API_BASE_URL", "https://sos-api-4v5z.onrender.com");
   globalThis.APP_CONFIG = { apiBaseUrl: "https://api.example.test/" };
   const { API_URL, SIGNALR_HUB_URL } = await import("../config/apiConfig.js?runtime-over-build");
   assert.equal(API_URL, "https://api.example.test/api");

@@ -10,7 +10,7 @@ Firmware ESP32-S3 được chuyển từ sketch Arduino `sketch_aug23a`. Bản c
 | Network | `firmware/src/network/Connection.*` xử lý BLE và đọc lệnh SOS. |
 | Configuration | `firmware/src/config.h` tập trung GPIO, UUID và tham số thời gian. |
 
-Thiết bị rung 3 nhịp trước khi gửi `ACTIVE`. Nhấn nút lần nữa hoặc gửi `RESET` hủy rung đang chờ và gửi `RESET`. Nhịp rung chạy trên timer ESP32 để giữ thời gian khi mô hình đang suy luận. Sau khi ngắt kết nối, thiết bị quảng bá lại dưới tên `ESP32-SUPER-MINI`.
+Thiết bị rung 10 nhịp khi phát hiện té ngã bằng cảm biến, hoặc 3 nhịp khi nhấn nút hay nhận lệnh `TRIGGER`, trước khi gửi `ACTIVE`. Mỗi nhịp rung kéo dài 100 ms, nghỉ 1 giây giữa các nhịp; tổng thời gian rung và nghỉ là 10 giây cho té ngã và 2,3 giây cho nút/lệnh. Nhấn nút lần nữa hoặc gửi `RESET` hủy rung đang chờ và gửi `RESET`. Nhịp rung chạy trên timer ESP32 để giữ thời gian khi mô hình đang suy luận. Sau khi ngắt kết nối, thiết bị quảng bá lại dưới tên `ESP32-SUPER-MINI`.
 
 ## Build
 

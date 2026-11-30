@@ -11,6 +11,39 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  for (final status in [307, 404, 405]) {
+    test(
+      'email login exposes HTTP $status without leaking response data',
+      () async {
+        const sensitiveResponse = 'private server response with credentials';
+        final client = ApiClient(
+          client: MockClient(
+            (_) async => http.Response(sensitiveResponse, status),
+          ),
+        );
+        addTearDown(client.close);
+        final repository = RemoteAuthRepository(AuthApi(client));
+
+        await expectLater(
+          repository.login('synthetic@example.invalid', 'test-only'),
+          throwsA(
+            isA<AppFailure>()
+                .having((error) => error.statusCode, 'status', status)
+                .having(
+                  (error) => error.message,
+                  'message',
+                  contains('HTTP $status'),
+                )
+                .having(
+                  (error) => error.message,
+                  'safe message',
+                  isNot(contains(sensitiveResponse)),
+                ),
+          ),
+        );
+      },
+    );
+  }
   for (final status in [401, 403, 500]) {
     test('Google login classifies backend HTTP $status', () async {
       final client = ApiClient(

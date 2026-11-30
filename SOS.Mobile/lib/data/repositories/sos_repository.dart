@@ -35,3 +35,13 @@ abstract interface class SosTrackingRepository {
 abstract interface class SosMapDetailRepository {
   Future<SosMapDetails> getMapDetails(String sosRequestId);
 }
+
+abstract interface class SosLocationRepository {
+  Future<void> updateLocation(
+    String sosRequestId, {
+    required double latitude,
+    required double longitude,
+    required double accuracyM,
+    required DateTime capturedAt,
+  });
+}

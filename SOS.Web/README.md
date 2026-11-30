@@ -50,7 +50,7 @@ Configure the Render Frontend Static Site:
 | Root Directory | `SOS.Web` |
 | Build Command | `npm ci && npm run build` |
 | Publish Directory | `dist` |
-| Environment Variable | `VITE_API_BASE_URL=https://sos-api.onrender.com` |
+| Environment Variable | `VITE_API_BASE_URL=https://sos-api-4v5z.onrender.com` |
 
 On the Render Backend service, set `Cors__AllowedOrigins__0` to the **Frontend**
 origin, for example `https://YOUR_FRONTEND.onrender.com` (no trailing slash or

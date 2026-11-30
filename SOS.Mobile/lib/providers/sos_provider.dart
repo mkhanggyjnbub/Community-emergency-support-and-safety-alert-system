@@ -38,11 +38,13 @@ class SosProvider extends ChangeNotifier {
     SosShortcutRepository? shortcutRepository,
     this.onCriticalChanged,
     SosCountdownTimerRepository? countdownTimerRepository,
+    DateTime Function()? locationNow,
   ]) : _syncService = syncService ?? SyncService(),
        _evidenceRecorder = evidenceRecorder,
        _emergencyContactDispatcher = emergencyContactDispatcher,
        _shortcutRepository = shortcutRepository,
-       _countdownTimerRepository = countdownTimerRepository {
+       _countdownTimerRepository = countdownTimerRepository,
+       _locationNow = locationNow ?? DateTime.now {
     _syncService.start(
       operation: _synchronizePendingRequests,
       shouldSynchronize: () => !_disposed && _initializedOwnerUserId != null,
@@ -107,6 +109,19 @@ class SosProvider extends ChangeNotifier {
   bool _disposed = false;
   String? _initializedOwnerUserId;
 
+  final DateTime Function() _locationNow;
+
+  static const sosLocationInterval = Duration(seconds: 5);
+  StreamSubscription<Position>? _sosLocationSubscription;
+  Timer? _sosLocationTimer;
+  Position? _pendingSosLocation;
+  DateTime? _lastSosLocationAttemptAt;
+  DateTime? activeLocationCapturedAt;
+  String? locationUpdateError;
+  int _sosLocationGeneration = 0;
+  bool _sosLocationBusy = false;
+  bool _sosLocationRejected = false;
+
   bool get canCancel => triggerState == SosTriggerState.countingDown;
   String? get initializedOwnerUserId => _initializedOwnerUserId;
 
@@ -162,6 +177,7 @@ class SosProvider extends ChangeNotifier {
   }
 
   void _resetSessionState(String? ownerUserId) {
+    _stopSosLocationTracking();
     _initializedOwnerUserId = ownerUserId;
     readyForPrefetch = false;
     _attemptSerial++;
@@ -535,6 +551,7 @@ class SosProvider extends ChangeNotifier {
     final sosId = lastSosId;
     final ownerUserId = _activeOwnerUserId;
     isStoppingSos = true;
+    _stopSosLocationTracking();
     _notify();
     try {
       if (isRecordingEvidence && sosId != null && ownerUserId != null) {
@@ -893,8 +910,147 @@ class SosProvider extends ChangeNotifier {
     return fresh ?? lastKnown;
   }
 
+  void _syncSosLocationTracking() {
+    if (_disposed || !isSosActive || isStoppingSos) {
+      _stopSosLocationTracking();
+      return;
+    }
+    if (_repository is! SosLocationRepository || _sosLocationRejected) return;
+    if (_sosLocationTimer != null) {
+      unawaited(_sendPendingSosLocation());
+      return;
+    }
+    activeLocationCapturedAt = activeSos?.locationCapturedAt;
+    final generation = _sosLocationGeneration;
+    _sosLocationTimer = Timer.periodic(sosLocationInterval, (_) {
+      if (_sosLocationSubscription == null) _listenToSosLocation(generation);
+      unawaited(_sendPendingSosLocation());
+    });
+    _listenToSosLocation(generation);
+  }
+
+  void _listenToSosLocation(int generation) {
+    try {
+      _sosLocationSubscription = _locationService.watchSosPosition().listen(
+        (position) {
+          if (_disposed ||
+              generation != _sosLocationGeneration ||
+              !isSosActive) {
+            return;
+          }
+          final now = _locationNow();
+          if (!position.latitude.isFinite ||
+              !position.longitude.isFinite ||
+              position.latitude < -90 ||
+              position.latitude > 90 ||
+              position.longitude < -180 ||
+              position.longitude > 180 ||
+              !position.accuracy.isFinite ||
+              position.accuracy < 0 ||
+              now.difference(position.timestamp) > const Duration(minutes: 5) ||
+              position.timestamp.difference(now) > const Duration(minutes: 1) ||
+              (activeLocationCapturedAt != null &&
+                  !position.timestamp.isAfter(activeLocationCapturedAt!))) {
+            return;
+          }
+          _pendingSosLocation = position;
+          activeLatitude = position.latitude;
+          activeLongitude = position.longitude;
+          activeLocationCapturedAt = position.timestamp;
+          _notify();
+        },
+        onError: (Object error) {
+          if (_disposed || generation != _sosLocationGeneration) return;
+          locationUpdateError =
+              'Unable to read your SOS location. Check GPS and location permission.';
+          unawaited(_sosLocationSubscription?.cancel());
+          _sosLocationSubscription = null;
+          _notify();
+        },
+        onDone: () {
+          if (generation == _sosLocationGeneration) {
+            _sosLocationSubscription = null;
+          }
+        },
+      );
+    } catch (_) {
+      locationUpdateError =
+          'Unable to read your SOS location. Check GPS and location permission.';
+    }
+  }
+
+  Future<void> _sendPendingSosLocation() async {
+    final position = _pendingSosLocation;
+    final sos = activeSos;
+    final repository = _repository;
+    if (_disposed ||
+        !isSosActive ||
+        isStoppingSos ||
+        _sosLocationBusy ||
+        _sosLocationRejected ||
+        position == null ||
+        sos?.serverSosId == null ||
+        repository is! SosLocationRepository) {
+      return;
+    }
+    final now = _locationNow();
+    if (now.difference(position.timestamp) > const Duration(minutes: 5)) return;
+    if (_lastSosLocationAttemptAt != null &&
+        now.difference(_lastSosLocationAttemptAt!) < sosLocationInterval) {
+      return;
+    }
+    final generation = _sosLocationGeneration;
+    _lastSosLocationAttemptAt = now;
+    _sosLocationBusy = true;
+    try {
+      await (repository as SosLocationRepository).updateLocation(
+        sos!.id,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        accuracyM: position.accuracy,
+        capturedAt: position.timestamp,
+      );
+      if (_disposed || generation != _sosLocationGeneration) return;
+      if (identical(position, _pendingSosLocation)) _pendingSosLocation = null;
+      locationUpdateError = null;
+    } catch (error) {
+      if (_disposed || generation != _sosLocationGeneration) return;
+      // Keep the newest sample for the next attempt after a transport failure.
+      locationUpdateError =
+          'Your SOS location could not be sent. Check your connection; the app will retry.';
+      if (error is ApiException &&
+          const [400, 403, 404, 409].contains(error.statusCode)) {
+        _stopSosLocationTracking();
+        _sosLocationRejected = true;
+        locationUpdateError =
+            'Live SOS location updates were rejected. Refresh the SOS status.';
+        _notify();
+      }
+    } finally {
+      if (!_disposed && generation == _sosLocationGeneration) {
+        _sosLocationBusy = false;
+        _notify();
+      }
+    }
+  }
+
+  void _stopSosLocationTracking() {
+    _sosLocationGeneration++;
+    unawaited(_sosLocationSubscription?.cancel());
+    _sosLocationSubscription = null;
+    _sosLocationTimer?.cancel();
+    _sosLocationTimer = null;
+    _pendingSosLocation = null;
+    _lastSosLocationAttemptAt = null;
+    activeLocationCapturedAt = null;
+    locationUpdateError = null;
+    _sosLocationBusy = false;
+    _sosLocationRejected = false;
+  }
+
   void _notify() {
     if (!_disposed) {
+      _syncSosLocationTracking();
       onCriticalChanged?.call(isCritical);
       notifyListeners();
     }
@@ -902,6 +1058,7 @@ class SosProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopSosLocationTracking();
     _disposed = true;
     _attemptSerial++;
     _syncService.dispose();
