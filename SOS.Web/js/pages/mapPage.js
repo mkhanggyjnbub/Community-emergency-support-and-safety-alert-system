@@ -521,7 +521,11 @@ function renderActiveSosMarkers(state, requests) {
       element.textContent = "SOS";
       element.title = `SOS - ${request.requesterName || "User"}`;
       element.setAttribute("aria-label", element.title);
-      const popup = new window.mapboxgl.Popup({ offset: 28 })
+      const popup = new window.mapboxgl.Popup({
+        offset: 28,
+        className: "sos-map-popup",
+        maxWidth: "320px",
+      })
         .setDOMContent(createSosDetailStatus("Loading SOS details..."));
       let detailRequest;
       element.addEventListener("click", async () => {

@@ -122,6 +122,29 @@ public sealed class SosRequestRepository : GenericRepository<SosRequest>, ISosRe
             request => request.SosRequestId == sosRequestId,
             cancellationToken);
 
+    public async Task<bool> TryUpdateLocationAsync(
+        Guid sosRequestId,
+        Guid requesterUserId,
+        NetTopologySuite.Geometries.Point location,
+        decimal? accuracyM,
+        DateTime capturedAt,
+        CancellationToken cancellationToken = default)
+    {
+        // Keep the status/timestamp check in the update so concurrent close or GPS
+        // requests cannot revive an SOS or overwrite a newer sample.
+        var updated = await Entities
+            .Where(request => request.SosRequestId == sosRequestId &&
+                request.RequesterUserId == requesterUserId &&
+                (request.Status == "pending" || request.Status == "active" ||
+                    request.Status == "pending_confirmation") &&
+                (request.LastLocationCapturedAt ?? request.LocationCapturedAt) < capturedAt)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(request => request.LastLocation, location)
+                .SetProperty(request => request.LastLocationCapturedAt, capturedAt)
+                .SetProperty(request => request.LocationAccuracyM, accuracyM), cancellationToken);
+        return updated > 0;
+    }
+
     public async Task<(SosRequest Entity, bool Created)> AddIdempotentAsync(
         SosRequest entity,
         CancellationToken cancellationToken = default)

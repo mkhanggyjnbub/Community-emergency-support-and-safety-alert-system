@@ -87,8 +87,8 @@ with `--dart-define=API_BASE_URL=...` and
 | Setting | Value |
 | --- | --- |
 | `API_CONNECTION` | `wan` |
-| `API_BASE_URL` | `https://sos-api.onrender.com/api` |
-| `SIGNALR_HUB_URL` | `https://sos-api.onrender.com/hubs/safety-alerts` |
+| `API_BASE_URL` | `https://sos-api-4v5z.onrender.com/api` |
+| `SIGNALR_HUB_URL` | `https://sos-api-4v5z.onrender.com/hubs/safety-alerts` |
 
 Run these commands from `SOS.Mobile/`:
 
@@ -109,7 +109,7 @@ described in [TEAM_WAN_BUILD.md](tools/TEAM_WAN_BUILD.md). For a verified distri
 build with the existing certificate check and metadata, use the existing workflow:
 
 ```powershell
-.\tools\build_wan_release_apk.ps1 -ApiBaseUrl 'https://sos-api.onrender.com/api' -SignalRHubUrl 'https://sos-api.onrender.com/hubs/safety-alerts' -BuildNumber 7
+.\tools\build_wan_release_apk.ps1 -ApiBaseUrl 'https://sos-api-4v5z.onrender.com/api' -SignalRHubUrl 'https://sos-api-4v5z.onrender.com/hubs/safety-alerts' -BuildNumber 7
 ```
 
 Choose a build number higher than the version being replaced. Native Android

@@ -652,7 +652,7 @@ class _MapScreenState extends State<MapScreen> {
       return null;
     }
     return LocationDetail(
-      display: 'Location when SOS was activated',
+      display: 'Latest SOS location',
       name: 'SOS location',
       address: '',
       street: '',
@@ -676,7 +676,10 @@ class _MapScreenState extends State<MapScreen> {
         requesterName: 'You',
         latitude: local.latitude,
         longitude: local.longitude,
-        locationCapturedAt: DateTime.now().toUtc(),
+        locationCapturedAt:
+            _sosProvider?.activeLocationCapturedAt ??
+            _sosProvider?.activeSos?.locationCapturedAt ??
+            DateTime.now().toUtc(),
         dangerLevel: 'high',
         status: 'active',
         triggeredAt: DateTime.now().toUtc(),
