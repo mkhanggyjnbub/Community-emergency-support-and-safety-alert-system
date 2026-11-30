@@ -229,6 +229,31 @@ public sealed class SosRequestController : ControllerBase
             cancellationToken);
     }
 
+    [HttpPut("{sosRequestId:guid}/location")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateLocation(
+        Guid sosRequestId,
+        [FromBody] UpdateSosLocationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var requesterUserId = ResolveRequesterUserId();
+        if (requesterUserId is null) return Unauthorized();
+        try
+        {
+            await _sosRequestService.UpdateLocationAsync(
+                requesterUserId.Value, sosRequestId, request, cancellationToken);
+            return NoContent();
+        }
+        catch (KeyNotFoundException) { return NotFound(); }
+        catch (ArgumentException) { return BadRequest(); }
+        catch (InvalidOperationException) { return Conflict(); }
+    }
+
     [HttpPut("{sosRequestId:guid}/close")]
     [ProducesResponseType<CloseSosResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

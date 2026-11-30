@@ -13,7 +13,11 @@ import 'remote_failure.dart';
 import 'sos_repository.dart';
 
 class LocalFirstSosRepository
-    implements SosRepository, SosTrackingRepository, SosMapDetailRepository {
+    implements
+        SosRepository,
+        SosTrackingRepository,
+        SosMapDetailRepository,
+        SosLocationRepository {
   const LocalFirstSosRepository(this._dao, this._api, this._storageService);
 
   final SosDao _dao;
@@ -55,6 +59,32 @@ class LocalFirstSosRepository
   @override
   Future<SosMapDetails> getMapDetails(String sosRequestId) =>
       _api.getMapDetails(sosRequestId);
+
+  @override
+  Future<void> updateLocation(
+    String sosRequestId, {
+    required double latitude,
+    required double longitude,
+    required double accuracyM,
+    required DateTime capturedAt,
+  }) async {
+    final currentUser = await _storageService.readCurrentUser();
+    final request = await _dao.getById(sosRequestId);
+    if (currentUser == null ||
+        request?.ownerUserId != currentUser.id ||
+        request?.status != SosStatus.open ||
+        request?.serverSosId == null) {
+      throw StateError('This SOS is not available for live location updates.');
+    }
+    // Live samples never mutate the original create payload or its outbox ID.
+    await _api.updateLocation(
+      request!.serverSosId!,
+      latitude: latitude,
+      longitude: longitude,
+      accuracyM: accuracyM,
+      capturedAt: capturedAt,
+    );
+  }
 
   @override
   Future<void> markCompletedByServer(String sosId) =>

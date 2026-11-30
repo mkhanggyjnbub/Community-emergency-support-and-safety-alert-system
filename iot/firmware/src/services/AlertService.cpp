@@ -9,11 +9,11 @@ namespace AlertService {
 using namespace config;
 
 struct ActivationPulsePattern {
-  static constexpr bool complete(uint64_t elapsedUs) {
-    return elapsedUs >= (VIBRATION_PULSES - 1) * (VIBRATION_ON_US + VIBRATION_GAP_US) + VIBRATION_ON_US;
+  static constexpr bool complete(uint64_t elapsedUs, uint8_t pulseCount = VIBRATION_PULSES) {
+    return elapsedUs >= (pulseCount - 1) * (VIBRATION_ON_US + VIBRATION_GAP_US) + VIBRATION_ON_US;
   }
-  static constexpr bool motorOn(uint64_t elapsedUs) {
-    return !complete(elapsedUs) && elapsedUs % (VIBRATION_ON_US + VIBRATION_GAP_US) < VIBRATION_ON_US;
+  static constexpr bool motorOn(uint64_t elapsedUs, uint8_t pulseCount = VIBRATION_PULSES) {
+    return !complete(elapsedUs, pulseCount) && elapsedUs % (VIBRATION_ON_US + VIBRATION_GAP_US) < VIBRATION_ON_US;
   }
 };
 // Three 100 ms pulses with two complete 1 s gaps: total 2.3 seconds.
@@ -26,6 +26,16 @@ static_assert(ActivationPulsePattern::motorOn(0) && ActivationPulsePattern::moto
 static_assert(!ActivationPulsePattern::complete(2299999) && ActivationPulsePattern::complete(2300000),
               "ACTIVE must wait until all three motor pulses finish");
 
+// Fall feedback must continue past the third pulse and finish after the tenth.
+static_assert(ActivationPulsePattern::motorOn(3300000, FALL_VIBRATION_PULSES) &&
+              ActivationPulsePattern::motorOn(9900000, FALL_VIBRATION_PULSES) &&
+              ActivationPulsePattern::motorOn(9999999, FALL_VIBRATION_PULSES) &&
+              !ActivationPulsePattern::motorOn(10000000, FALL_VIBRATION_PULSES),
+              "Expected ten 100 ms pulses with 1 s gaps for falls");
+static_assert(!ActivationPulsePattern::complete(9999999, FALL_VIBRATION_PULSES) &&
+              ActivationPulsePattern::complete(10000000, FALL_VIBRATION_PULSES),
+              "Fall ACTIVE must wait until all ten motor pulses finish");
+
 namespace {
 Motor motor;
 esp_timer_handle_t activationTimer = nullptr;
@@ -33,6 +43,7 @@ portMUX_TYPE activationMux = portMUX_INITIALIZER_UNLOCKED;
 bool activationPending = false;
 bool activationFeedbackDone = false;
 int64_t activationStartedUs = 0;
+uint8_t activationPulseCount = VIBRATION_PULSES;
 
 }
 
@@ -50,8 +61,8 @@ void onActivationTimer(void*) {
   portENTER_CRITICAL(&activationMux);
   if (activationPending && !activationFeedbackDone) {
     const uint64_t elapsed = esp_timer_get_time() - activationStartedUs;
-    gpio_set_level(static_cast<gpio_num_t>(MOTOR_PIN), ActivationPulsePattern::motorOn(elapsed));
-    activationFeedbackDone = ActivationPulsePattern::complete(elapsed);
+    gpio_set_level(static_cast<gpio_num_t>(MOTOR_PIN), ActivationPulsePattern::motorOn(elapsed, activationPulseCount));
+    activationFeedbackDone = ActivationPulsePattern::complete(elapsed, activationPulseCount);
   }
   portEXIT_CRITICAL(&activationMux);
 }
@@ -75,7 +86,7 @@ void cancel() {
   portEXIT_CRITICAL(&activationMux);
 }
 
-bool start() {
+bool start(uint8_t pulseCount) {
   if (activationTimer == nullptr) {
     Serial.println("Khong the kich hoat: timer rung chua san sang.");
     return false;
@@ -84,6 +95,7 @@ bool start() {
   portENTER_CRITICAL(&activationMux);
   activationPending = true;
   activationFeedbackDone = false;
+  activationPulseCount = pulseCount;
   activationStartedUs = esp_timer_get_time();
   gpio_set_level(static_cast<gpio_num_t>(MOTOR_PIN), HIGH);
   portEXIT_CRITICAL(&activationMux);
@@ -93,7 +105,8 @@ bool start() {
     Serial.printf("Khong bat duoc timer rung: %d\n", static_cast<int>(result));
     return false;
   }
-  Serial.println("Rung 3 nhip 100 ms, nghi 1 giay giua cac nhip, sau do gui ACTIVE.");
+  Serial.printf("Rung %u nhip 100 ms, nghi 1 giay giua cac nhip, sau do gui ACTIVE.\n",
+                static_cast<unsigned int>(pulseCount));
   return true;
 }
 

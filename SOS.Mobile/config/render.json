@@ -1,5 +1,5 @@
 {
   "API_CONNECTION": "wan",
-  "API_BASE_URL": "https://sos-api.onrender.com/api",
-  "SIGNALR_HUB_URL": "https://sos-api.onrender.com/hubs/safety-alerts"
+  "API_BASE_URL": "https://sos-api-4v5z.onrender.com/api",
+  "SIGNALR_HUB_URL": "https://sos-api-4v5z.onrender.com/hubs/safety-alerts"
 }
