@@ -65,7 +65,6 @@ export async function mountNavbar(element, session = null) {
     } finally { openingQr = false; }
   }, { signal });
   signal.addEventListener('abort', () => qrDialog?.close(), { once: true });
-  document.addEventListener('sos:logout', () => qrDialog?.close(), { signal });
   const staffSidebar = isStaff && shell?.dataset.layout === "staff";
   const compactNavigation = window.matchMedia?.("(max-width: 48rem)") ?? null;
   const sidebarPreferenceKey = "sos:staff-sidebar-collapsed";

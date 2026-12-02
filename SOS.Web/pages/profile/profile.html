@@ -111,7 +111,7 @@
             </ul>
 
             <div style="margin-top: 1.5rem; text-align: center; display: none;" id="qrCodeContainer">
-              <button type="button" class="btn-outline" id="btnViewQR" onclick="document.getElementById('qrCodeModal').style.display='flex';" style="width: 100%; justify-content: center; font-size: 0.875rem; padding: 0.5rem;">
+              <button type="button" class="btn-outline" id="btnViewQR" style="width: 100%; justify-content: center; font-size: 0.875rem; padding: 0.5rem;">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 16px; height: 16px; margin-right: 0.25rem;">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 3.75 9.375v-4.5ZM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 0 1-1.125-1.125v-4.5ZM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 13.5 9.375v-4.5Z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75ZM6.75 16.5h.75v.75h-.75v-.75ZM16.5 6.75h.75v.75h-.75v-.75ZM13.5 13.5h.75v.75h-.75v-.75ZM13.5 19.5h.75v.75h-.75v-.75ZM19.5 13.5h.75v.75h-.75v-.75ZM19.5 19.5h.75v.75h-.75v-.75ZM16.5 16.5h.75v.75h-.75v-.75Z" />
@@ -253,7 +253,6 @@
             </svg>
             Update Profile
           </h2>
-          <p class="profile-modal__description">Modify your profile information. Email and system credentials cannot be edited here.</p>
         </div>
         <button id="btnCloseModal" class="profile-modal__close" aria-label="Close profile editor">
           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 20px; height: 20px;">
@@ -355,48 +354,14 @@
     </div>
   </div>
 
-  <!-- View QR Code Modal (User Only) -->
-  <div id="qrCodeModal" class="profile-modal" style="display: none;">
-    <div class="profile-modal__panel profile-modal__panel--small">
-
-      <!-- Modal Header -->
-      <div class="profile-modal__header profile-modal__header--static">
-        <div>
-          <h2 style="font-size: 1.125rem; font-weight: 600; color: #0f172a; margin: 0 0 0.25rem 0;">Personal QR Code</h2>
-          <p style="font-size: 0.875rem; color: #64748b; margin: 0;">Show this to connect instantly.</p>
-        </div>
-        <button type="button" id="btnCloseQRModal" class="profile-modal__close" aria-label="Close QR code" onclick="document.getElementById('qrCodeModal').style.display='none';">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 20px; height: 20px;">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <!-- Modal Body -->
-      <div style="padding: 2rem; text-align: center;">
-        <div class="profile-qr-frame">
-           <img id="qrCodeImage" src="" alt="QR Code" style="width: 200px; height: 200px; display: block;">
-        </div>
-
-        <div>
-          <p style="font-size: 0.75rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 1px; margin: 0 0 0.5rem 0;">Manual Connection Code</p>
-          <div class="profile-connection-code" id="manualConnectionCode">
-            ...
-          </div>
-        </div>
-      </div>
-
-    </div>
-  </div>
-
   <script type="module" src="../../js/app.js?v=20261116.1"></script>
   <script type="module">
     import { profileService } from '../../js/services/profileService.js';
     import { mountProfileAddressPicker } from '../../js/components/profileAddressPicker.js';
     import { fitProfileEditor, validateProfileEditor } from '../../js/components/profileEditor.js';
+    import { openPersonalQr } from '../../js/components/personalQr.js';
     import { mountProfilePasswordStatus } from '../../js/pages/profilePasswordStatus.js';
     import { avatarDataUrl } from '../../js/utils/avatar.js';
-    import { qrcode } from '../../js/vendor/qrcode.mjs';
     import { validateProfileAvatar as validateAvatar } from '../../js/utils/profileValidation.js';
     import { showNotice } from '../../js/components/systemDialog.js';
 
@@ -471,15 +436,8 @@
              }
 
              document.getElementById('qrCodeContainer').style.display = 'block';
-
-             // QR Code Logic for User
-             if(profile.connectionCode) {
-               document.getElementById('manualConnectionCode').textContent = profile.connectionCode;
-               const personalQr = qrcode(0, 'M');
-               personalQr.addData(profile.connectionCode);
-               personalQr.make();
-               document.getElementById('qrCodeImage').src = personalQr.createDataURL(6, 24);
-             }
+             const qrButton = document.getElementById('btnViewQR');
+             qrButton.addEventListener('click', () => openPersonalQr(qrButton, profile));
           }
 
           // --- RIGHT COLUMN ---
