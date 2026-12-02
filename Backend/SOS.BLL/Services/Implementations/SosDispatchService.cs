@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using SOS.BLL.Mappings;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
@@ -20,7 +21,8 @@ public sealed class SosDispatchService(
     INotificationRealtimePublisher realtime,
     TimeProvider timeProvider,
     ILogger<SosDispatchService> logger,
-    IGenericRepository<AdditionalRescueRequest>? additionalRequests = null) : ISosDispatchService
+    IGenericRepository<AdditionalRescueRequest>? additionalRequests = null,
+    INotificationPushSender? pushSender = null) : ISosDispatchService
 {
     private static readonly double[] RadiusStepsKm = [1, 3, 5, 10];
     private static readonly string[] ActiveAcceptedStatuses = ["accepted", "en_route", "arrived"];
@@ -111,6 +113,7 @@ public sealed class SosDispatchService(
                 logger.LogWarning(exception, "SOS notification {NotificationId} could not be delivered to staff {RecipientId}.", request.SosRequestId, id);
             }
         }
+        await PushToUsersAsync(notification, newUserIds, cancellationToken);
     }
 
     public async Task<AdditionalSupportDispatchResult> RequestAdditionalSupportAsync(
@@ -183,6 +186,7 @@ public sealed class SosDispatchService(
                     id);
             }
         }
+        await PushToUsersAsync(notification, supporterIds, cancellationToken);
 
         return new AdditionalSupportDispatchResult(
             additionalRequest.AdditionalRescueRequestId,
@@ -216,8 +220,14 @@ public sealed class SosDispatchService(
         var presenceStatuses = await supporterPresence.GetStatusesAsync(
             candidates.Select(candidate => candidate.AppUserId).ToArray(),
             cancellationToken);
+        // Presence describes a live SignalR connection. A registered device is
+        // another delivery route, not evidence that the Supporter is available.
+        var reachableByPush = (await notifications.GetUsersWithActivePushTokensAsync(
+            candidates.Select(candidate => candidate.AppUserId).ToArray(), cancellationToken) ?? [])
+            .ToHashSet();
         candidates.RemoveAll(candidate =>
-            !presenceStatuses.TryGetValue(candidate.AppUserId, out var presence) || !presence.IsOnline);
+            !reachableByPush.Contains(candidate.AppUserId) &&
+            (!presenceStatuses.TryGetValue(candidate.AppUserId, out var presence) || !presence.IsOnline));
 
         var radius = ResolveRadiusKm(
             now - request.TriggeredAt,
@@ -260,9 +270,35 @@ public sealed class SosDispatchService(
         var presenceStatuses = await supporterPresence.GetStatusesAsync(
             candidates.ToArray(),
             cancellationToken);
+        var reachableByPush = (await notifications.GetUsersWithActivePushTokensAsync(
+            candidates.ToArray(), cancellationToken) ?? []).ToHashSet();
         candidates.RemoveWhere(id =>
-            !presenceStatuses.TryGetValue(id, out var presence) || !presence.IsOnline);
+            !reachableByPush.Contains(id) &&
+            (!presenceStatuses.TryGetValue(id, out var presence) || !presence.IsOnline));
         return candidates;
+    }
+
+    private async Task PushToUsersAsync(Notification notification, IReadOnlyCollection<Guid> userIds,
+        CancellationToken cancellationToken)
+    {
+        if (pushSender is null || userIds.Count == 0) return;
+        try
+        {
+            var tokens = await notifications.GetActivePushTokensAsync(userIds, cancellationToken);
+            if (tokens.Count == 0) return;
+            var result = await pushSender.SendEmergencyAsync(tokens, notification.NotificationId,
+                notification.Title, notification.Content, "Community SOS", "System",
+                notification.CreatedAt, notification.NotificationType, cancellationToken,
+                notification.TargetType, notification.TargetId);
+            if (result.FailedCount > 0)
+                logger.LogWarning("FCM rejected {FailedCount} push requests for notification {NotificationId}.",
+                    result.FailedCount, notification.NotificationId);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "Notification {NotificationId} was saved but FCM delivery failed.",
+                notification.NotificationId);
+        }
     }
 
     private async Task<HashSet<(Guid? UserId, Guid? StaffId)>> GetExistingRecipientsAsync(

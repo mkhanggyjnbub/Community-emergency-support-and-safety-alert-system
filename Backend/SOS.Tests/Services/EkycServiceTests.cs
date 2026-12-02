@@ -69,6 +69,7 @@ public sealed class EkycServiceTests
         repository.Verify(r => r.GetAsync(user,foreign,It.IsAny<DateTime>(),default),Times.Once);
     }
     [TestMethod]
+    [TestCategory("BR034-01")]
     public async Task ConsentIsRequiredAndDuplicateClaimsDoNotEnqueueAnotherJob()
     {
         repository.Setup(r => r.IsReadyAsync(default)).ReturnsAsync(true);

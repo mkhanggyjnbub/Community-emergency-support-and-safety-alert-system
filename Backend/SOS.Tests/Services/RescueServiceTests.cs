@@ -278,6 +278,7 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT151-C01")]
     public async Task GetHistoryAsync_ReturnsOnlyRepositoryPageWithMappedSosDetails()
     {
         var supporterId = Guid.CreateVersion7();
@@ -340,6 +341,7 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT151-C02")]
     public async Task GetHistoryAsync_InvalidPaginationIsRejectedBeforeDatabaseQuery()
     {
         var rescues = new Mock<IRescueRepository>();

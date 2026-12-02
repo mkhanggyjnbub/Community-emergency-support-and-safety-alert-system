@@ -198,6 +198,25 @@ void main() {
     expect(provider.currentUser, isNull);
   });
 
+  test('push unlink runs before local session removal and cannot block logout', () async {
+    final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
+    final provider = SessionProvider(repository);
+    addTearDown(provider.dispose);
+    await provider.initialize();
+    var unlinkCalled = false;
+    provider.beforeSignOut = () async {
+      unlinkCalled = true;
+      expect(repository.didClear, isFalse);
+      throw StateError('offline');
+    };
+
+    await provider.signOut();
+
+    expect(unlinkCalled, isTrue);
+    expect(repository.didClear, isTrue);
+    expect(provider.currentUser, isNull);
+  });
+
   test('updates and exposes the Safety Circle notification setting', () async {
     final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
     final provider = SessionProvider(repository);

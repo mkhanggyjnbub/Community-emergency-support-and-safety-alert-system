@@ -22,6 +22,7 @@ public sealed class AuthServiceTests
 
     // UT001-01 verifies both issued tokens and the lifetime of the persisted Android session.
     [TestMethod]
+    [TestCategory("UT001-01")]
     public async Task LoginAsync_WithValidUser_IssuesAndPersistsHashedToken()
     {
         var user = new AppUser
@@ -81,6 +82,7 @@ public sealed class AuthServiceTests
 
     // UT001-02 verifies a wrong password cannot create a session or issue tokens.
     [TestMethod]
+    [TestCategory("UT001-02")]
     public async Task LoginAsync_WithInvalidPassword_DoesNotIssueToken()
     {
         var user = new AppUser
@@ -259,6 +261,7 @@ public sealed class AuthServiceTests
 
     // UT004-01 (Normal): an active session belonging to the active user is accepted.
     [TestMethod]
+    [TestCategory("UT004-01")]
     public async Task IsAccessTokenActive_ActiveUserSessionReturnsTrue()
     {
         var user = EnabledUser();
@@ -292,6 +295,7 @@ public sealed class AuthServiceTests
 
     // UT004-02 (Abnormal): a revoked session is rejected independently.
     [TestMethod]
+    [TestCategory("UT004-02")]
     public async Task IsAccessTokenActive_RevokedSessionReturnsFalse()
     {
         var user = EnabledUser();
@@ -324,6 +328,7 @@ public sealed class AuthServiceTests
 
     // UT004-03 (Abnormal): an expired session is rejected independently.
     [TestMethod]
+    [TestCategory("UT004-03")]
     public async Task IsAccessTokenActive_ExpiredSessionReturnsFalse()
     {
         var user = EnabledUser();
@@ -356,6 +361,7 @@ public sealed class AuthServiceTests
 
     // UT004-04 (Abnormal): a session owned by another user is rejected independently.
     [TestMethod]
+    [TestCategory("UT004-04")]
     public async Task IsAccessTokenActive_ForeignSessionReturnsFalse()
     {
         var user = EnabledUser();
@@ -390,6 +396,7 @@ public sealed class AuthServiceTests
 
     // UT004-05 (Boundary): expiry is exclusive, so ExpiresAt == Now is inactive.
     [TestMethod]
+    [TestCategory("UT004-05")]
     public async Task IsAccessTokenActive_ExpiresExactlyNowReturnsFalse()
     {
         var user = EnabledUser();
@@ -422,6 +429,7 @@ public sealed class AuthServiceTests
 
     // UT001-03 verifies suspension prevents issuing a session even with a valid password.
     [TestMethod]
+    [TestCategory("UT001-03")]
     public async Task LoginAsync_WithSuspendedAccount_ThrowsAccountDisabled()
     {
         var user = new AppUser
@@ -507,6 +515,7 @@ public sealed class AuthServiceTests
 
     // UT001-04 verifies the validator runs before either account lookup.
     [TestMethod]
+    [TestCategory("UT001-04")]
     public async Task LoginAsync_WithMissingPassword_ThrowsValidationBeforeLookup()
     {
         var users = new UserRepositoryStub(null);
@@ -533,6 +542,7 @@ public sealed class AuthServiceTests
 
     // UT007-01 (Normal): a valid OTP consumes the challenge and activates the pending account.
     [TestMethod]
+    [TestCategory("UT007-01")]
     public async Task VerifyRegistrationOtp_ValidOtpActivatesPendingAccountAndConsumesToken()
     {
         var clock = new TestTimeProvider(Now);
@@ -574,6 +584,7 @@ public sealed class AuthServiceTests
 
     // UT005-02 (Abnormal): an already registered application email is rejected without side effects.
     [TestMethod]
+    [TestCategory("UT005-02")]
     public async Task Registration_WithExistingEmail_ThrowsConflict()
     {
         var existing = new AppUser
@@ -612,6 +623,7 @@ public sealed class AuthServiceTests
 
     // UT005-03 (Boundary): a strong password at the exact eight-character minimum is accepted.
     [TestMethod]
+    [TestCategory("UT005-03")]
     public async Task InitiateRegistration_MinimumLengthStrongPasswordCreatesChallenge()
     {
         var users = new UserRepositoryStub(null);
@@ -646,6 +658,7 @@ public sealed class AuthServiceTests
 
     // UT007-02 (Abnormal): one wrong OTP persists one failed attempt without activating the account.
     [TestMethod]
+    [TestCategory("UT007-02")]
     public async Task VerifyRegistrationOtp_WrongOtpIncrementsAttemptWithoutActivatingAccount()
     {
         var users = new UserRepositoryStub(null);
@@ -671,6 +684,7 @@ public sealed class AuthServiceTests
 
     // UT007-03 (Boundary): the fifth wrong OTP consumes the challenge and blocks the correct OTP.
     [TestMethod]
+    [TestCategory("UT007-03")]
     public async Task VerifyRegistrationOtp_FifthWrongOtpConsumesChallenge()
     {
         var userRepository = new UserRepositoryStub(null);
@@ -716,6 +730,7 @@ public sealed class AuthServiceTests
 
     // UT007-04 (Boundary): ExpiresAt is exclusive, so a token expiring exactly now is rejected.
     [TestMethod]
+    [TestCategory("UT007-04")]
     public async Task VerifyRegistrationOtp_ExpiresExactlyNowThrowsWithoutConsumingToken()
     {
         var clock = new TestTimeProvider(Now);
@@ -742,6 +757,7 @@ public sealed class AuthServiceTests
 
     // UT007-07 (Abnormal): an empty challenge is rejected before account or token lookup.
     [TestMethod]
+    [TestCategory("UT007-07")]
     public async Task VerifyRegistrationOtp_EmptyChallengeIdThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
@@ -950,6 +966,7 @@ public sealed class AuthServiceTests
 
     // UT008-01 (Normal): an eligible user receives a hashed password-reset OTP and prior reset artifacts are invalidated.
     [TestMethod]
+    [TestCategory("UT008-01")]
     public async Task InitiateForgotPassword_EligibleUserStoresHashedOtpAndSendsEmail()
     {
         var user = EnabledUser();
@@ -999,6 +1016,7 @@ public sealed class AuthServiceTests
 
     // UT008-02 (Normal): STAFF uses the staff owner field and the same five-minute hashed OTP workflow.
     [TestMethod]
+    [TestCategory("UT008-02")]
     public async Task InitiateForgotPassword_EligibleStaffStoresStaffOwnedHashedOtpAndSendsEmail()
     {
         var staff = new Staff
@@ -1033,6 +1051,7 @@ public sealed class AuthServiceTests
 
     // UT008-04 (Abnormal): an ineligible owner returns the same generic success without token or email side effects.
     [TestMethod]
+    [TestCategory("UT008-04")]
     public async Task InitiateForgotPassword_SuspendedUserReturnsWithoutTokenOrEmail()
     {
         var user = EnabledUser();
@@ -1053,6 +1072,7 @@ public sealed class AuthServiceTests
 
     // UT008-05 (Boundary): persisted cooldown suppresses a resend at 59 seconds even with a fresh memory cache.
     [TestMethod]
+    [TestCategory("UT008-05")]
     public async Task InitiateForgotPassword_OneSecondBeforePersistentCooldownReturnsWithoutChanges()
     {
         var user = EnabledUser();
@@ -1083,6 +1103,7 @@ public sealed class AuthServiceTests
 
     // UT008-07 (Abnormal): an unsupported login type is rejected before repository and email operations.
     [TestMethod]
+    [TestCategory("UT008-07")]
     public async Task InitiateForgotPassword_UnsupportedLoginTypeThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
@@ -1104,6 +1125,7 @@ public sealed class AuthServiceTests
 
     // UT008-09 (Abnormal): malformed email is rejected before rate-limit reservation or repository lookup.
     [TestMethod]
+    [TestCategory("UT008-09")]
     public async Task InitiateForgotPassword_InvalidEmailThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
@@ -1125,6 +1147,7 @@ public sealed class AuthServiceTests
 
     // UT009-04 (Boundary): the fifth wrong OTP consumes the challenge and blocks the correct OTP.
     [TestMethod]
+    [TestCategory("UT009-04")]
     public async Task VerifyForgotPasswordOtp_FifthWrongOtpConsumesChallenge()
     {
         var sender = new EmailSenderStub();
@@ -1152,6 +1175,7 @@ public sealed class AuthServiceTests
 
     // UT010-01 (Normal): a valid USER reset updates the password, consumes tokens, and revokes only that user's sessions.
     [TestMethod]
+    [TestCategory("UT010-01")]
     public async Task ResetPassword_ValidUserRequestUpdatesPasswordConsumesTokensAndRevokesSessions()
     {
         var user = EnabledUser();
@@ -1202,6 +1226,7 @@ public sealed class AuthServiceTests
 
     // UT010-03 (Abnormal): a weak password is rejected before account, token, or session operations.
     [TestMethod]
+    [TestCategory("UT010-03")]
     public async Task ResetPassword_WeakPasswordThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
@@ -1230,6 +1255,7 @@ public sealed class AuthServiceTests
 
     // UT010-04 (Abnormal): mismatched password confirmation is rejected before side effects.
     [TestMethod]
+    [TestCategory("UT010-04")]
     public async Task ResetPassword_MismatchedConfirmationThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
@@ -1258,6 +1284,7 @@ public sealed class AuthServiceTests
 
     // UT010-05 (Abnormal): an unknown reset token is rejected without password or session changes.
     [TestMethod]
+    [TestCategory("UT010-05")]
     public async Task ResetPassword_UnknownTokenThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
@@ -1285,6 +1312,7 @@ public sealed class AuthServiceTests
 
     // UT010-06 (Abnormal): a consumed reset token cannot be reused.
     [TestMethod]
+    [TestCategory("UT010-06")]
     public async Task ResetPassword_ConsumedTokenCannotBeReused()
     {
         var user = EnabledUser();
@@ -1318,6 +1346,7 @@ public sealed class AuthServiceTests
 
     // UT010-07 (Abnormal): a reset token owned by another account is rejected.
     [TestMethod]
+    [TestCategory("UT010-07")]
     public async Task ResetPassword_ForeignOwnersTokenThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
@@ -1344,6 +1373,7 @@ public sealed class AuthServiceTests
 
     // UT010-08 (Boundary): ExpiresAt is exclusive, so a reset token expiring exactly now is rejected.
     [TestMethod]
+    [TestCategory("UT010-08")]
     public async Task ResetPassword_TokenExpiresExactlyNowThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
@@ -1370,6 +1400,7 @@ public sealed class AuthServiceTests
 
     // UT010-09 (Boundary): a strong password at the exact eight-character minimum is accepted.
     [TestMethod]
+    [TestCategory("UT010-09")]
     public async Task ResetPassword_MinimumLengthStrongPasswordSucceeds()
     {
         var user = EnabledUser();
@@ -1397,6 +1428,7 @@ public sealed class AuthServiceTests
 
     // UT010-10 (Abnormal): an ineligible account is rejected before token consumption.
     [TestMethod]
+    [TestCategory("UT010-10")]
     public async Task ResetPassword_SuspendedAccountThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
@@ -1425,6 +1457,7 @@ public sealed class AuthServiceTests
 
     // UT006-02 (Abnormal): resend before the 60-second cooldown is rejected without side effects.
     [TestMethod]
+    [TestCategory("UT006-02")]
     public async Task ResendRegistrationOtp_BeforeCooldownThrowsRateLimitWithoutChanges()
     {
         var clock = new TestTimeProvider(Now);
@@ -1458,6 +1491,7 @@ public sealed class AuthServiceTests
 
     // UT006-03 (Boundary): exactly 60 seconds satisfies both cooldown comparisons.
     [TestMethod]
+    [TestCategory("UT006-03")]
     public async Task ResendRegistrationOtp_AtExactCooldownBoundaryRefreshesExistingChallenge()
     {
         var clock = new TestTimeProvider(Now);
@@ -1492,6 +1526,7 @@ public sealed class AuthServiceTests
 
     // UT006-05 (Boundary): the persisted token enforces cooldown even when the in-memory limiter is cold.
     [TestMethod]
+    [TestCategory("UT006-05")]
     public async Task ResendRegistrationOtp_OneSecondBeforePersistentCooldownBoundaryThrowsRateLimit()
     {
         var clock = new TestTimeProvider(Now);
@@ -1534,6 +1569,7 @@ public sealed class AuthServiceTests
 
     // UT006-06 (Abnormal): an empty challenge is rejected before any repository or email dependency is used.
     [TestMethod]
+    [TestCategory("UT006-06")]
     public async Task ResendRegistrationOtp_EmptyChallengeIdThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
@@ -1556,6 +1592,7 @@ public sealed class AuthServiceTests
 
     // UT006-07 (Abnormal): a completed account cannot receive another registration OTP.
     [TestMethod]
+    [TestCategory("UT006-07")]
     public async Task ResendRegistrationOtp_VerifiedAccountThrowsWithoutTokenOrEmailChanges()
     {
         var user = EnabledUser();
@@ -1596,6 +1633,7 @@ public sealed class AuthServiceTests
 
     // UT006-08 (Abnormal): token mutation is observable before a delivery failure is propagated.
     [TestMethod]
+    [TestCategory("UT006-08")]
     public async Task ResendRegistrationOtp_EmailDeliveryFailurePropagatesAfterTokenUpdate()
     {
         var user = new AppUser
@@ -1646,6 +1684,7 @@ public sealed class AuthServiceTests
 
     // UT005-01 (Normal): a valid request creates a pending account, HMAC OTP challenge, and verification email.
     [TestMethod]
+    [TestCategory("UT005-01")]
     public async Task InitiateRegistration_ValidRequestCreatesPendingAccountAndSendsHmacOtp()
     {
         var users = new UserRepositoryStub(null);
@@ -1702,6 +1741,7 @@ public sealed class AuthServiceTests
 
     // UT007-06 (Abnormal): an activated account cannot verify the consumed registration challenge again.
     [TestMethod]
+    [TestCategory("UT007-06")]
     public async Task VerifyRegistrationOtp_ActivatedAccountCannotReuseConsumedChallenge()
     {
         var users = new UserRepositoryStub(null);
@@ -1730,6 +1770,7 @@ public sealed class AuthServiceTests
 
     // UT009-05 (Boundary): ExpiresAt is exclusive, so an OTP expiring exactly now is rejected.
     [TestMethod]
+    [TestCategory("UT009-05")]
     public async Task VerifyForgotPasswordOtp_ExpiresExactlyNowThrowsWithoutConsumingOtp()
     {
         var clock = new TestTimeProvider(Now);
@@ -1748,6 +1789,7 @@ public sealed class AuthServiceTests
 
     // UT009-01 (Normal): a valid USER OTP is consumed and exchanged for a hashed 15-minute reset token.
     [TestMethod]
+    [TestCategory("UT009-01")]
     public async Task VerifyForgotPasswordOtp_ValidUserOtpReturnsHashedResetToken()
     {
         var user = EnabledUser();
@@ -1786,6 +1828,7 @@ public sealed class AuthServiceTests
 
     // UT009-02 (Normal): a valid STAFF OTP creates a staff-owned hashed reset token.
     [TestMethod]
+    [TestCategory("UT009-02")]
     public async Task VerifyForgotPasswordOtp_ValidStaffOtpReturnsStaffOwnedHashedResetToken()
     {
         var staff = new Staff
@@ -1825,6 +1868,7 @@ public sealed class AuthServiceTests
 
     // UT009-03 (Abnormal): one wrong OTP persists one failed attempt without issuing a reset token.
     [TestMethod]
+    [TestCategory("UT009-03")]
     public async Task VerifyForgotPasswordOtp_WrongOtpIncrementsAttemptWithoutIssuingResetToken()
     {
         var user = EnabledUser();
@@ -1848,6 +1892,7 @@ public sealed class AuthServiceTests
 
     // UT009-06 (Abnormal): a consumed OTP cannot create another reset token.
     [TestMethod]
+    [TestCategory("UT009-06")]
     public async Task VerifyForgotPasswordOtp_ConsumedOtpCannotBeReused()
     {
         var user = EnabledUser();
@@ -1875,6 +1920,7 @@ public sealed class AuthServiceTests
 
     // UT009-07 (Abnormal): an unknown owner receives the generic OTP error without token access.
     [TestMethod]
+    [TestCategory("UT009-07")]
     public async Task VerifyForgotPasswordOtp_UnknownEmailThrowsWithoutTokenChanges()
     {
         var users = new UserRepositoryStub(null);
@@ -1892,6 +1938,7 @@ public sealed class AuthServiceTests
 
     // UT009-08 (Abnormal): invalid OTP format is rejected before owner or token lookup.
     [TestMethod]
+    [TestCategory("UT009-08")]
     public async Task VerifyForgotPasswordOtp_InvalidOtpFormatThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(EnabledUser());
@@ -1910,6 +1957,7 @@ public sealed class AuthServiceTests
 
     // UT009-09 (Abnormal): an ineligible account is rejected inside the transaction before OTP consumption.
     [TestMethod]
+    [TestCategory("UT009-09")]
     public async Task VerifyForgotPasswordOtp_SuspendedAccountThrowsWithoutConsumingOtp()
     {
         var user = EnabledUser();
@@ -1938,6 +1986,7 @@ public sealed class AuthServiceTests
 
     // UT009-10 (Abnormal): unsupported login type is rejected before owner and token lookup.
     [TestMethod]
+    [TestCategory("UT009-10")]
     public async Task VerifyForgotPasswordOtp_UnsupportedLoginTypeThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
@@ -1958,6 +2007,7 @@ public sealed class AuthServiceTests
 
     // UT006-01 (Normal): a valid resend after the cooldown refreshes the persisted challenge and sends a new OTP.
     [TestMethod]
+    [TestCategory("UT006-01")]
     public async Task ResendRegistrationOtp_AfterCooldownRefreshesExistingChallenge()
     {
         var clock = new TestTimeProvider(Now);
@@ -1996,6 +2046,7 @@ public sealed class AuthServiceTests
 
     // UT011-01 (Normal): a valid USER refresh rotates only the selected session and preserves its absolute expiry.
     [TestMethod]
+    [TestCategory("UT011-01")]
     public async Task RefreshToken_ValidUserRotatesRefreshTokenAndPreservesSessionExpiry()
     {
         const string refreshToken = "user-refresh-token";
@@ -2038,6 +2089,7 @@ public sealed class AuthServiceTests
 
     // UT011-02 (Normal): a valid STAFF refresh uses the staff owner branch and rotates the staff session.
     [TestMethod]
+    [TestCategory("UT011-02")]
     public async Task RefreshToken_ValidStaffRotatesRefreshTokenAndReturnsStaffIdentity()
     {
         const string refreshToken = "staff-refresh-token";
@@ -2078,6 +2130,7 @@ public sealed class AuthServiceTests
 
     // UT011-03 (Abnormal): whitespace is rejected before hashing or repository lookup.
     [TestMethod]
+    [TestCategory("UT011-03")]
     public async Task RefreshToken_WhitespaceTokenThrowsBeforeRepositoryLookup()
     {
         var devices = new LoginDeviceRepositoryStub();
@@ -2097,6 +2150,7 @@ public sealed class AuthServiceTests
 
     // UT011-04 (Abnormal): an unknown opaque refresh token cannot rotate any session.
     [TestMethod]
+    [TestCategory("UT011-04")]
     public async Task RefreshToken_UnknownTokenThrowsWithoutSessionChanges()
     {
         var user = EnabledUser();
@@ -2123,6 +2177,7 @@ public sealed class AuthServiceTests
 
     // UT011-05 (Abnormal): a revoked session is rejected without rotating its token.
     [TestMethod]
+    [TestCategory("UT011-05")]
     public async Task RefreshToken_RevokedSessionThrowsWithoutRotation()
     {
         const string refreshToken = "revoked-refresh-token";
@@ -2151,6 +2206,7 @@ public sealed class AuthServiceTests
 
     // UT011-06 (Abnormal): a disabled owner cannot use an otherwise valid refresh session.
     [TestMethod]
+    [TestCategory("UT011-06")]
     public async Task RefreshToken_DisabledAccountThrowsWithoutRotation()
     {
         const string refreshToken = "disabled-owner-refresh-token";
@@ -2180,6 +2236,7 @@ public sealed class AuthServiceTests
 
     // UT011-07 (Abnormal): the previous token is no longer accepted after rotation.
     [TestMethod]
+    [TestCategory("UT011-07")]
     public async Task RefreshToken_RotatedTokenCannotBeReused()
     {
         const string refreshToken = "single-use-refresh-token";
@@ -2209,6 +2266,7 @@ public sealed class AuthServiceTests
 
     // UT011-08 (Boundary): expiry is exclusive, so ExpiresAt == Now is rejected.
     [TestMethod]
+    [TestCategory("UT011-08")]
     public async Task RefreshToken_ExpiresExactlyNowThrowsWithoutRotation()
     {
         const string refreshToken = "boundary-refresh-token";
@@ -2238,6 +2296,7 @@ public sealed class AuthServiceTests
 
     // UT011-09 (Abnormal): a session whose owner no longer exists cannot be refreshed.
     [TestMethod]
+    [TestCategory("UT011-09")]
     public async Task RefreshToken_MissingOwnerThrowsWithoutRotation()
     {
         const string refreshToken = "missing-owner-refresh-token";
@@ -2266,6 +2325,7 @@ public sealed class AuthServiceTests
 
     // UT011-10 (Abnormal): concurrent reuse allows one atomic rotation and rejects the competing request.
     [TestMethod]
+    [TestCategory("UT011-10")]
     public async Task ConcurrentRefresh_AllowsOnlyOneRotationAndPreservesAbsoluteExpiry()
     {
         var user = EnabledUser();
@@ -2296,6 +2356,7 @@ public sealed class AuthServiceTests
 
     // UT010-02 (Normal): a valid STAFF reset updates staff fields and revokes only staff-owned sessions.
     [TestMethod]
+    [TestCategory("UT010-02")]
     public async Task ResetPassword_ValidStaffRequestUpdatesPasswordAndRevokesStaffSessions()
     {
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@example.com", FullName = "Staff", Position = "Dispatcher", Status = "active", PasswordHash = "hash", MustChangePassword = true };
@@ -2339,6 +2400,8 @@ public sealed class AuthServiceTests
 
     // UT006-04 / UT007-05 (Abnormal): a stale challenge cannot replace or consume the latest registration OTP.
     [TestMethod]
+    [TestCategory("UT006-04")]
+    [TestCategory("UT007-05")]
     public async Task ReRegistration_BindsUpdatedPasswordToNewChallengeOnly()
     {
         var clock = new TestTimeProvider(Now);
@@ -2413,6 +2476,7 @@ public sealed class AuthServiceTests
 
     // UT008-06 (Boundary): the fifth send is allowed, while the sixth is locked for ten minutes.
     [TestMethod]
+    [TestCategory("UT008-06")]
     public async Task ForgotPassword_FifthCodeUsableAndSuccessClearsSendLock()
     {
         var user = EnabledUser();
@@ -2439,6 +2503,7 @@ public sealed class AuthServiceTests
 
     // UT008-03 (Abnormal): unknown email follows the same send limit while revealing no account existence.
     [TestMethod]
+    [TestCategory("UT008-03")]
     public async Task UnknownEmail_HasSameFiveSendLimitAndTenMinuteUnlock()
     {
         var clock = new TestTimeProvider(Now);
@@ -2471,6 +2536,7 @@ public sealed class AuthServiceTests
 
     // UT008-08 (Abnormal): delivery failure is hidden after token persistence and produces one warning log.
     [TestMethod]
+    [TestCategory("UT008-08")]
     public async Task InitiateForgotPassword_EmailDeliveryFailureKeepsGenericSuccessAndLogsWarning()
     {
         var user = EnabledUser();
@@ -2578,6 +2644,7 @@ public sealed class AuthServiceTests
     // BR-030 / BR-032: failed third-party verification must preserve the linked account
     // and replace provider details with a generic authentication error.
     [TestMethod]
+    [TestCategory("BR030-01")]
     public async Task GoogleLogin_RejectedVerifierPreservesLinkedAccountAndHidesProviderError()
     {
         var user = EnabledUser();
@@ -2634,6 +2701,8 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("BR028-01")]
+    [TestCategory("BR032-01")]
     public async Task GoogleLogin_UnverifiedOrNonAuthoritativeEmailCannotLink()
     {
         foreach (var verified in new[] { true, false })
@@ -2649,6 +2718,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("BR029-01")]
     public async Task GoogleLogin_DisabledAccountCannotSignIn()
     {
         var user = EnabledUser();
@@ -2661,6 +2731,7 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
+    [TestCategory("BR032-01")]
     public async Task GoogleLogin_ThirdPartyEmailCanLinkAfterPasswordVerification()
     {
         var user = EnabledUser();
@@ -2765,6 +2836,7 @@ public sealed class AuthServiceTests
     [DataRow("pending")]
     [DataRow("suspended")]
     [DataRow("deleted")]
+    [TestCategory("BR029-01")]
     public async Task GoogleLogin_NonActiveStaffCannotLinkOrLogin(string status)
     {
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = status };

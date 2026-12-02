@@ -79,6 +79,7 @@ public sealed class SupporterRegistrationServiceTests
             performance.Object, notices, realtime, credibilityPolicy: policy, lifecycle: lifecycle.Object);
     }
     [TestMethod]
+    [TestCategory("UT161-C01")]
     public async Task VerifiedCustomerCreatesPendingApplicationWithoutChangingRole()
     {
         var result = await Service().CreateAsync(user.AppUserId,new("  Help nearby people  "),default);
@@ -86,6 +87,7 @@ public sealed class SupporterRegistrationServiceTests
         registrations.Verify(r=>r.Add(It.Is<SupporterRegistration>(s=>s.AppUserId==user.AppUserId && s.Status=="pending" && s.ReviewedByStaffId==null)),Times.Once);
     }
     [TestMethod]
+    [TestCategory("UT161-C02")]
     public async Task UnverifiedCustomerCannotApply()
     {
         await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>Service(false).CreateAsync(user.AppUserId,new(null),default));
@@ -177,6 +179,7 @@ public sealed class SupporterRegistrationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT161-C03")]
     public async Task DispatcherApprovalPromotesAndRevokesOldRoleSessionsOnlyOnce()
     {
         var service=Service(); var admin=Guid.NewGuid();

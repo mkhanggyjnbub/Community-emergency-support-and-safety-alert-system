@@ -18,6 +18,7 @@ class SessionProvider extends ChangeNotifier {
   SessionProvider(this._repository);
 
   final SessionRepository _repository;
+  Future<void> Function()? beforeSignOut;
   bool _disposed = false;
   int _sessionVersion = 0;
   bool _signingOut = false;
@@ -382,6 +383,7 @@ class SessionProvider extends ChangeNotifier {
   }
 
   Future<void> signOut([AuthRepository? auth]) async {
+    if (_signingOut) return;
     // Renew an expired access token before revoking its session when online.
     if (auth != null && !_signingOut) {
       final accessToken = await _repository.readAccessToken();
@@ -391,6 +393,11 @@ class SessionProvider extends ChangeNotifier {
       }
     }
     _signingOut = true;
+    try {
+      await beforeSignOut?.call();
+    } catch (_) {
+      // Local sign-out must continue if push token removal cannot reach the API.
+    }
     final version = ++_sessionVersion;
     if (auth != null) {
       final token = await _repository.readAccessToken();

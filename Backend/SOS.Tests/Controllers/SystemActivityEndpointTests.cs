@@ -20,6 +20,7 @@ namespace SOS.Tests.Controllers;
 public sealed class SystemActivityEndpointTests
 {
     [TestMethod]
+    [TestCategory("UT144-C02")]
     public async Task OnlyAdministratorStaffCanViewSystemActivity()
     {
         var service=new Mock<ISystemLogService>();service.Setup(s=>s.ListAsync(null,null,null,null,null,1,20,It.IsAny<CancellationToken>())).ReturnsAsync(new SystemLogList([],0,1,20));

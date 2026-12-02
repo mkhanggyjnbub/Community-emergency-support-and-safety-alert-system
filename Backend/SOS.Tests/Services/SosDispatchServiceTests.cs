@@ -7,6 +7,7 @@ using SOS.BLL.Services.Interfaces;
 using SOS.BLL.DTOs.Notifications;
 using SOS.BLL.Mappings;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
 
@@ -305,6 +306,66 @@ public sealed class SosDispatchServiceTests
             It.IsAny<Notification>(), It.IsAny<CancellationToken>()), Times.Never);
         rescues.Verify(item => item.Update(It.IsAny<RescueRequest>()), Times.Never);
         rescues.Verify(item => item.Delete(It.IsAny<RescueRequest>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task DispatchAsync_PushesToEligibleBackgroundSupporterAfterSave()
+    {
+        var supporterId = Guid.CreateVersion7();
+        var sosId = Guid.CreateVersion7();
+        var now = DateTime.UtcNow;
+        var notifications = new Mock<INotificationRepository>();
+        var users = new Mock<IUserRepository>();
+        var rescues = new Mock<IRescueRepository>();
+        var presence = new Mock<ISupporterPresenceService>();
+        var push = new Mock<INotificationPushSender>();
+        var saved = false;
+        notifications.Setup(item => item.GetUsersWithActivePushTokensAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([supporterId]);
+        notifications.Setup(item => item.GetActivePushTokensAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["registered-token"]);
+        notifications.Setup(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => saved = true).ReturnsAsync(1);
+        users.Setup(item => item.GetUsersAsync(
+                "Supporter", "active", null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([NewSupporter(supporterId, now)]);
+        rescues.Setup(item => item.GetBusySupporterIdsAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        presence.Setup(item => item.GetStatusesAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, SupporterPresenceStatus>
+            {
+                [supporterId] = new(supporterId, false, null)
+            });
+        push.Setup(item => item.SendEmergencyAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<DateTime>(), It.IsAny<string>(), It.IsAny<CancellationToken>(),
+                It.IsAny<string?>(), It.IsAny<Guid?>()))
+            .Callback(() => Assert.IsTrue(saved))
+            .ReturnsAsync(new PushSendResult(1, 0, null));
+        var service = new SosDispatchService(
+            notifications.Object, Mock.Of<IGenericRepository<NotificationRecipient>>(),
+            users.Object, Mock.Of<IStaffRepository>(), Mock.Of<ISafetyCircleRepository>(),
+            rescues.Object, presence.Object, Mock.Of<INotificationRealtimePublisher>(),
+            TimeProvider.System, Mock.Of<ILogger<SosDispatchService>>(), pushSender: push.Object);
+        var request = new SosRequest
+        {
+            SosRequestId = sosId, RequesterUserId = Guid.CreateVersion7(),
+            DangerLevel = "high", Status = "pending",
+            Location = new Point(106.7, 10.77) { SRID = 4326 }, TriggeredAt = now
+        };
+
+        await service.DispatchAsync(request, true, false);
+
+        push.Verify(item => item.SendEmergencyAsync(
+            It.Is<IReadOnlyCollection<string>>(tokens => tokens.Contains("registered-token")),
+            sosId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<DateTime>(), NotificationConstants.SosAlertType,
+            It.IsAny<CancellationToken>(), NotificationConstants.SosRequestTarget, sosId), Times.Once);
     }
 
     private static ISupporterPresenceService OnlinePresence()

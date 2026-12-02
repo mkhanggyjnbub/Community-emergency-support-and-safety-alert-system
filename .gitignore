@@ -38,6 +38,8 @@ build/
 # Firebase platform configuration
 **/android/app/google-services.json
 **/ios/Runner/GoogleService-Info.plist
+**/*service-account*.json
+**/*firebase-admin*.json
 
 # JavaScript dependencies and generated output
 node_modules/

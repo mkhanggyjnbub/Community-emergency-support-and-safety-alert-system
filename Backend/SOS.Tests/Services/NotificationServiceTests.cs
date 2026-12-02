@@ -330,6 +330,57 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("BR200-01")]
+    [DataRow(-1, false)]
+    [DataRow(0, false)]
+    [DataRow(1, true)]
+    public async Task CreateManagedNotificationAsync_ScheduleMustBeStrictlyFuture(
+        int ticksFromNow, bool accepted)
+    {
+        var now = new DateTimeOffset(2026, 11, 3, 5, 0, 0, TimeSpan.Zero);
+        var staffId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub { TargetAppUserIds = [Guid.NewGuid()] };
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = staffId, Position = "Administrator",
+                        Status = "active", FullName = "Admin"
+                    }
+                ]
+            },
+            new RealtimePublisherStub(), NullLogger<NotificationService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+        var request = new CreateNotificationRequest
+        {
+            Title = "Scheduled notice", Content = "Scheduled content",
+            TargetAudiences = ["customer"], RecipientScope = "all",
+            ScheduledAt = now.AddTicks(ticksFromNow).UtcDateTime
+        };
+
+        if (accepted)
+        {
+            var result = await service.CreateManagedNotificationAsync(staffId, request);
+            Assert.AreEqual(NotificationConstants.ScheduledStatus, result.LifecycleStatus);
+            Assert.IsNotNull(repository.Added);
+            Assert.AreEqual(request.ScheduledAt, repository.Added.ScheduledAt);
+            Assert.AreEqual(1, repository.SaveCount);
+        }
+        else
+        {
+            var error = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+                service.CreateManagedNotificationAsync(staffId, request));
+            CollectionAssert.Contains(error.Errors.ToArray(), "ScheduledAt must be in the future.");
+            Assert.IsNull(repository.Added);
+            Assert.AreEqual(0, repository.SaveCount);
+        }
+    }
+
+    [TestMethod]
     public async Task ProcessDueScheduledNotificationsAsync_WithSnapshottedRecipient_SendsAndCompletes()
     {
         var recipientId = Guid.NewGuid();

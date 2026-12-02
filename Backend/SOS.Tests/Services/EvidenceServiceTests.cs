@@ -29,6 +29,40 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
+    [TestCategory("BR123-01")]
+    [DataRow("000000", true)]
+    [DataRow("12345", false)]
+    [DataRow("1234567", false)]
+    [DataRow("12345a", false)]
+    [DataRow("١٢٣٤٥٦", false)]
+    public async Task CreatePinAsync_AcceptsExactlySixAsciiDigits(
+        string pin, bool accepted)
+    {
+        var repository = new EvidenceRepositoryStub { UserExists = true };
+        var service = new EvidenceService(repository, new EvidenceFileStorageStub(),
+            new BcryptPasswordHasher());
+        var request = new CreateEvidencePinRequest(Guid.NewGuid(), pin, pin);
+
+        if (accepted)
+        {
+            var response = await service.CreatePinAsync(request);
+            Assert.IsTrue(response.HasPin);
+            Assert.IsNotNull(repository.Password);
+            Assert.IsTrue(BCrypt.Net.BCrypt.Verify(pin, repository.Password.PasswordHash));
+            Assert.AreEqual(1, repository.SaveChangesCallCount);
+        }
+        else
+        {
+            var error = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+                service.CreatePinAsync(request));
+            Assert.AreEqual("PIN must contain exactly six digits.", error.Message);
+            Assert.AreEqual(0, repository.UserExistsCallCount);
+            Assert.IsNull(repository.Password);
+            Assert.AreEqual(0, repository.SaveChangesCallCount);
+        }
+    }
+
+    [TestMethod]
     [TestCategory("UT034-01")]
     public async Task CreatePinAsync_StoresBcryptHashInsteadOfPlainPin()
     {
@@ -100,9 +134,6 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
-<<<<<<< HEAD
-    [TestCategory("UT035-01")]
-=======
     public async Task SetAccessAsync_CannotTurnOffInitializedEvidence()
     {
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -125,7 +156,7 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
->>>>>>> 30ab073870bc7c53304f3b18f46f629180e2dfd5
+    [TestCategory("UT035-01")]
     public async Task ChangePinAsync_WithValidCurrentPin_ReplacesTheHash()
     {
         var userId = Guid.NewGuid();

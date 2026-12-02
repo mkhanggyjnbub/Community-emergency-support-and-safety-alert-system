@@ -234,6 +234,8 @@ public sealed class AuthService(
             var device = await devices.FirstOrDefaultAsync(d => d.LoginDeviceId == sessionId, ct);
             if (device is null || !BelongsTo(device, userId, type)) throw new InvalidAuthTokenException();
             device.RevokedAt ??= Now;
+            device.PushToken = null;
+            device.PushTokenUpdatedAt = null;
             return true;
         }, cancellationToken);
         return new LogoutResponse { Success = true, Message = "Logout successful." };

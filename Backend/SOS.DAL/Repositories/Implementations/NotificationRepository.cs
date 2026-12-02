@@ -361,4 +361,17 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             .Distinct()
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<Guid>> GetUsersWithActivePushTokensAsync(
+        IReadOnlyCollection<Guid> appUserIds, CancellationToken cancellationToken = default)
+    {
+        if (appUserIds.Count == 0) return [];
+        var now = DateTime.UtcNow;
+        return await DbContext.LoginDevices.AsNoTracking()
+            .Where(device => device.AppUserId != null && appUserIds.Contains(device.AppUserId.Value) &&
+                device.RevokedAt == null && device.ExpiresAt > now && device.PushToken != null)
+            .Select(device => device.AppUserId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
 }

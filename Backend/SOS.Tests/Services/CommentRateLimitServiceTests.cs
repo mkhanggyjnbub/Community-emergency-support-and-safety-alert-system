@@ -46,6 +46,7 @@ public sealed class CommentRateLimitServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT157-C01")]
     public async Task CreateAsync_FirstComment_ReservesAndCreatesComment()
     {
         var reservation = Reservation();
@@ -250,6 +251,7 @@ public sealed class CommentRateLimitServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT157-C02")]
     public async Task CreateAsync_HiddenComment_DoesNotPublishRealtime()
     {
         var publisher = new Mock<SOS.BLL.Services.Interfaces.ICommentRealtimePublisher>();
