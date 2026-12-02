@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('starts empty and creates a countdown from the plus action', (
+  testWidgets('UT150-C01 starts empty and creates a countdown from the plus action', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -29,7 +29,7 @@ void main() {
     expect(find.byKey(const Key('start-countdown-timer')), findsOneWidget);
   });
 
-  testWidgets('updates the saved countdown duration', (tester) async {
+  testWidgets('UT150-C02 updates the saved countdown duration', (tester) async {
     await tester.pumpWidget(
       _testApp(
         const SosCountdownTimerScreen(
@@ -52,7 +52,7 @@ void main() {
     expect(find.text('01:00:30'), findsOneWidget);
   });
 
-  testWidgets('deletes a saved countdown and returns to the empty state', (
+  testWidgets('UT150-C03 deletes a saved countdown and returns to the empty state', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -79,7 +79,7 @@ void main() {
     expect(find.byKey(const Key('start-countdown-timer')), findsNothing);
   });
 
-  testWidgets('cancels a running countdown without triggering SOS', (
+  testWidgets('UT150-C04 cancels a running countdown without triggering SOS', (
     tester,
   ) async {
     var triggerCount = 0;
@@ -105,7 +105,7 @@ void main() {
     expect(find.byKey(const Key('start-countdown-timer')), findsOneWidget);
   });
 
-  testWidgets('triggers SOS once when the countdown reaches zero', (
+  testWidgets('UT150-C05 triggers SOS once when the countdown reaches zero', (
     tester,
   ) async {
     var triggerCount = 0;
@@ -127,7 +127,7 @@ void main() {
     expect(find.byKey(const Key('start-countdown-timer')), findsOneWidget);
   });
 
-  testWidgets('accepts a maximum duration of exactly 24 hours', (tester) async {
+  testWidgets('UT150-C06 accepts a maximum duration of exactly 24 hours', (tester) async {
     await tester.pumpWidget(
       _testApp(
         const SosCountdownTimerScreen(
@@ -185,7 +185,7 @@ void main() {
     );
   });
 
-  testWidgets('fits the empty timer area on a narrow phone', (tester) async {
+  testWidgets('UT150-C07 fits the empty timer area on a narrow phone', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

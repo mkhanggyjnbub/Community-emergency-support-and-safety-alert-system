@@ -148,6 +148,17 @@ public sealed class NotificationController : ControllerBase
         return NoContent();
     }
 
+    [HttpDelete("push-token")]
+    [Authorize(Roles = "Customer,Supporter")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> UnregisterPushToken(CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId, out var loginType) ||
+            !Guid.TryParse(User.FindFirstValue(AuthConstants.SessionIdClaim), out var sessionId)) return Unauthorized();
+        await _notificationService.UnregisterPushTokenAsync(actorId, loginType, sessionId, cancellationToken);
+        return NoContent();
+    }
+
     private bool TryGetActor(out Guid actorId, out string loginType)
     {
         var claimValue = User.FindFirstValue(ClaimTypes.NameIdentifier)

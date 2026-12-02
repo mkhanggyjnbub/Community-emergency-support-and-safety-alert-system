@@ -293,6 +293,7 @@ public sealed class MapServiceTests
 
     // UT155-C01: the community detail read uses the approved-only repository query.
     [TestMethod]
+    [TestCategory("UT155-C01")]
     public async Task GetDangerZoneAsync_CommunityDetail_RequestsApprovedDataOnly()
     {
         var zoneId = Guid.NewGuid();

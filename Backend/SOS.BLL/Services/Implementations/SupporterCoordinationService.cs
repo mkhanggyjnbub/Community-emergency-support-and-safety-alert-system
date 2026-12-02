@@ -7,11 +7,12 @@ using SOS.BLL.DTOs.Supporters;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Exceptions;
 using SOS.DAL.Repositories.Interfaces;
 using SOS.Shared.Constants;
 namespace SOS.BLL.Services.Implementations;
-public sealed class SupporterCoordinationService(ISupporterCoordinationRepository repository, ISupporterSearchService search, IUserRepository users, IStaffRepository staff, IAuthUnitOfWork work, TimeProvider clock, INotificationRealtimePublisher realtime, ILogger<SupporterCoordinationService> logger, ICredibilitySupportRealtimePublisher? performanceRealtime = null, IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IRescueRepository? rescues = null, IRescueService? rescueService = null, IConfiguration? configuration = null, ISosRealtimePublisher? sosRealtime = null, CredibilityAccessPolicy? credibilityPolicy = null, ICredibilityAccessService? credibilityAccess = null) : ISupporterCoordinationService
+public sealed class SupporterCoordinationService(ISupporterCoordinationRepository repository, ISupporterSearchService search, IUserRepository users, IStaffRepository staff, IAuthUnitOfWork work, TimeProvider clock, INotificationRealtimePublisher realtime, ILogger<SupporterCoordinationService> logger, ICredibilitySupportRealtimePublisher? performanceRealtime = null, IGenericRepository<AdditionalRescueRequest>? additionalRequests = null, IRescueRepository? rescues = null, IRescueService? rescueService = null, IConfiguration? configuration = null, ISosRealtimePublisher? sosRealtime = null, CredibilityAccessPolicy? credibilityPolicy = null, ICredibilityAccessService? credibilityAccess = null, INotificationRepository? notifications = null, INotificationPushSender? pushSender = null) : ISupporterCoordinationService
 {
     public async Task<SupporterList> ListAsync(string? text, string? status, bool? available, int page, int pageSize, CancellationToken ct)
     {
@@ -89,6 +90,24 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
             if (notification != null) {
                 try { await realtime.PublishToUserAsync(request.SupporterId, notification.ToQueuedResponse(), ct); }
                 catch (Exception) { logger.LogWarning("Support assignment {AssignmentId} was saved but its live notification could not be delivered.", result.AssignmentId); }
+                if (notifications is not null && pushSender is not null) {
+                    try {
+                        var tokens = await notifications.GetActivePushTokensAsync([request.SupporterId], ct);
+                        if (tokens.Count > 0) {
+                            var sent = await pushSender.SendEmergencyAsync(tokens, notification.NotificationId,
+                                notification.Title, notification.Content,
+                                notification.CreatedByStaff?.FullName ?? "Dispatcher", "Dispatcher",
+                                notification.CreatedAt, notification.NotificationType, ct,
+                                notification.TargetType, notification.TargetId);
+                            if (sent.FailedCount > 0)
+                                logger.LogWarning("FCM rejected {FailedCount} assignment push requests for {AssignmentId}.",
+                                    sent.FailedCount, result.AssignmentId);
+                        }
+                    } catch (Exception exception) when (exception is not OperationCanceledException) {
+                        logger.LogWarning(exception, "Assignment {AssignmentId} was saved but FCM delivery failed.",
+                            result.AssignmentId);
+                    }
+                }
             }
             await PublishPerformanceChangedAsync(
                 request.SupporterId,

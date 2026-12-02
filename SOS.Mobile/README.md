@@ -17,7 +17,7 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 
 ### Emergency push notifications
 
-Foreground emergency alerts work through SignalR. For background/terminated
+Foreground alerts work through SignalR and FCM. For background/terminated
 delivery, provision Firebase client files locally: place `google-services.json`
 in `android/app/` and add `GoogleService-Info.plist` to the iOS Runner target.
 Both files are intentionally ignored by Git. Android applies the Google Services
@@ -25,11 +25,49 @@ plugin only when its local file exists, so contributors without Firebase access
 can still build the app. The authenticated app registers its current FCM token
 with `PUT /api/notifications/push-token`.
 
-The backend FCM HTTP v1 adapter reads `FirebaseMessaging:ProjectId` and
-`FirebaseMessaging:ServiceAccountPath`. Keep the service-account JSON outside
-the repository and provide these settings through deployment configuration or
-user secrets. An accepted FCM request is recorded only as dispatch acceptance;
-it is not treated as proof that a device received the alert.
+For Android heads-up alerts, register an Android app in the same Firebase
+project with package name `com.example.community_emergency_sos`, download its
+`google-services.json` to `android/app/`, and rebuild the app. Sign in as a
+Customer or Supporter and allow notifications when Android asks (Android 13+).
+The app creates the high-importance `emergency_alerts` channel at launch.
+FCM messages with a notification type show a system notification while the app is open
+and while it is in the background. Android users can change channel importance
+in system settings; a heads-up banner depends on those settings and device
+state. If the channel was previously created with lower importance, clear app
+data or reinstall for development, or change its importance in Android settings.
+
+The backend uses Firebase Admin SDK with Application Default Credentials. Set
+`GOOGLE_APPLICATION_CREDENTIALS` to the service-account JSON path on the API
+host and `FirebaseMessaging__ProjectId` to the project ID in
+`google-services.json`. Keep the private key outside this repository and never
+put it in the mobile app. For a PowerShell development session:
+
+```powershell
+$env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\secure\sos-service-account.json'
+$env:FirebaseMessaging__ProjectId = 'sos-notification-6d51b'
+```
+
+The Android package in the local `google-services.json` is
+`com.example.community_emergency_sos`, matching `android/app/build.gradle.kts`.
+Production builds must supply their own ignored Firebase client file. Enable
+the Firebase Cloud Messaging API (HTTP v1) in the same Firebase project.
+An accepted FCM request is dispatch acceptance, not proof of device receipt.
+Use the same Firebase project ID on the backend and Android client. To verify
+end to end, trigger an emergency notification for a signed-in device, then
+repeat with the app in the foreground, background, and closed. Check that the
+device receives a heads-up banner and that the notification appears in the tray.
+
+For an end-to-end check, sign in on two Android devices using the same Supporter
+account and verify both receive a Dispatcher emergency announcement. Then send
+an SOS from another account, request additional support, and invite the
+Supporter from Dispatcher. Repeat with the Supporter app open, in the
+background, and normally closed. Tap each notification: the app refreshes the
+server notification and SOS state before opening Rescue or the notification
+inbox. Sign out on one device and confirm that it no longer receives account
+pushes while the other device still does. Also verify token rotation and
+switching accounts on one phone. Force-stopping the Android app in system
+settings is a separate OS state and can prevent delivery until it is opened.
+
 
 ### Android phone over USB or LAN
 

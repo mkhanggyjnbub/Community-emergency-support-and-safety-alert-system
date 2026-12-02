@@ -21,4 +21,8 @@ class NotificationApi {
       body: {'token': token},
     );
   }
+
+  Future<void> unregisterPushToken() async {
+    await _client.delete('${ApiConstants.notifications}/push-token');
+  }
 }

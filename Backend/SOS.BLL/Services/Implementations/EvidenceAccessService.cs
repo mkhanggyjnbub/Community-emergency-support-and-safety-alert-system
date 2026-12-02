@@ -520,7 +520,8 @@ public sealed class EvidenceAccessService(
         {
             var deviceTokens = await notifications.GetActivePushTokensAsync([userId], ct);
             await push.SendEmergencyAsync(deviceTokens, notice.NotificationId, notice.Title, notice.Content,
-                "Community SOS", "Administrator", notice.CreatedAt, notice.NotificationType, ct);
+                "Community SOS", "Administrator", notice.CreatedAt, notice.NotificationType, ct,
+                notice.TargetType, notice.TargetId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
