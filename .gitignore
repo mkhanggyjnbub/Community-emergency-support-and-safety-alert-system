@@ -21,6 +21,7 @@ secrets.json
 Backend/SOS.API/App_Data/
 
 # Flutter / Dart
+.widget_preview/
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
