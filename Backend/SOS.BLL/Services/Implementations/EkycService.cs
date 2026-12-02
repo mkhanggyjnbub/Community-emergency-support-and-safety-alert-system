@@ -15,14 +15,14 @@ public sealed class EkycService(IEkycRepository repository, IEkycProvider provid
     IOptions<EkycOptions> options, TimeProvider clock, INotificationRepository? notifications = null,
     INotificationRealtimePublisher? realtime = null, ILogger<EkycService>? logger = null) : IEkycService
 {
-    public const string ConsentVersion = "2026-11-04-v1";
+    public const string ConsentVersion = "2026-11-30-v2";
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private async Task Ready(CancellationToken ct) {
         if (!await repository.IsReadyAsync(ct)) throw new EkycStateException("Identity verification is not configured yet. Please contact support.");
     }
     public async Task<EkycConfiguration> ConfigurationAsync(CancellationToken ct) => new(provider.Mode, provider.Mode == "Mock",
         await repository.IsReadyAsync(ct), provider.Mode == "VNPT", ConsentVersion, 5 * 1024 * 1024, Math.Clamp(options.Value.AttemptsPerDay, 1, 10), Math.Max(60,options.Value.CooldownSeconds),
-        "Your ID front, ID back and selfie are processed for identity checks. VNPT mode sends images to VNPT through our backend; Mock is a simulation. This application does not retain the original images or raw OCR. Provider-side retention depends on your tenant agreement. Photo checks are not challenge-based liveness or chip/C06 verification. VNPT results are evaluated automatically. Unrecognized or incomplete results do not verify your account.");
+        "Your ID front, ID back and selfie are processed for identity checks. VNPT mode sends images to VNPT through our backend; Mock is a simulation. For successful VNPT checks, we store a keyed code derived from your personal identification number to prevent the same document from verifying multiple accounts. We do not retain the original images, identification number or raw OCR. Provider-side retention depends on your tenant agreement. Photo checks are not challenge-based liveness or chip/C06 verification. VNPT results are evaluated automatically. Unrecognized or incomplete results do not verify your account.");
     public async Task<EkycSessionResponse?> GetAsync(Guid userId, Guid? id, CancellationToken ct) {
         await Ready(ct); var row = await repository.GetAsync(userId, id, Now, ct);
         if (row == null && id != null) throw new KeyNotFoundException("Verification not found.");
@@ -41,6 +41,8 @@ public sealed class EkycService(IEkycRepository repository, IEkycProvider provid
         await Ready(ct);
         var owned = await repository.GetAsync(userId, id, Now, ct) ?? throw new KeyNotFoundException("Verification not found.");
         if (owned.ProviderMode != provider.Mode) throw new EkycStateException("The verification provider changed. Start a new session.");
+        if (owned.ProviderMode == "VNPT" && owned.ProcessingState == "draft" && owned.ConsentVersion != ConsentVersion)
+            throw new EkycStateException("The verification notice has changed. Start a new attempt and provide consent again.");
         if (!await repository.ClaimAsync(userId, id, Now, ct)) return false;
         if (queue.TryEnqueue(new EkycJob(userId, id, images))) {
             try { await PublishNoticeAsync(userId, await repository.RecordSubmissionNoticeAsync(userId, id, Now, ct), ct); }
@@ -73,8 +75,8 @@ public sealed class EkycService(IEkycRepository repository, IEkycProvider provid
         var guidance = row.ProviderMode == "Legacy" && row.Status == "approved" ? "Your account has an existing approved identity record. This is not a new VNPT verification."
             : row.ProviderMode == "Mock" ? "Demo only. Images have not been analyzed and your account is not verified by this session."
             : row.DecisionState == "approved" ? "Identity verification completed successfully through VNPT."
-            : row.DecisionState == "rejected" ? "Identity checks did not pass. Retake clear photos and start a new session within the retry limit."
             : row.SafeErrorCode != null ? Guidance(row.SafeErrorCode)
+            : row.DecisionState == "rejected" ? "Identity checks did not pass. Retake clear photos and start a new session within the retry limit."
             : row.ProcessingState == "processing" ? "Processing your images. Keep this screen open or refresh the session later."
             : row.CheckOutcome == "Passed" ? "The checks completed, but identity verification has not been confirmed. Contact support before retrying."
             : row.ProcessingState == "draft" ? "Capture the three photos and submit this session."
@@ -84,6 +86,9 @@ public sealed class EkycService(IEkycRepository repository, IEkycProvider provid
             row.SafeErrorCode, guidance);
     }
     private static string Guidance(string code) => code switch {
+        "DOCUMENT_ALREADY_VERIFIED" => "This document has already been used for identity verification. Contact support if you believe this is an error.",
+        "DOCUMENT_NUMBER_UNAVAILABLE" => "VNPT did not return a usable identification number. Retake clear photos of the ID card and start a new session.",
+        "DOCUMENT_FINGERPRINT_NOT_CONFIGURED" => "Identity verification setup is incomplete. Contact support before resubmitting.",
         "PROVIDER_AUTH_REQUIRED" or "PROVIDER_NOT_CONFIGURED" or "PROVIDER_CONFIGURATION" => "VNPT credentials need administrator attention. Do not keep resubmitting; contact support.",
         "PROVIDER_BUSINESS_ERROR" or "PROVIDER_REJECTED_REQUEST" => "VNPT could not process the request. Contact support with the support reference; do not assume the ID document was rejected.",
         "PROVIDER_UPLOAD_UNKNOWN" => "VNPT did not return a recognized upload reference. Contact support before retrying.",

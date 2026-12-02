@@ -361,7 +361,7 @@ class _ShortcutSlotCard extends StatelessWidget {
                 createMode ? Icons.add_rounded : Icons.edit_outlined,
                 size: 18,
               ),
-              label: Text(createMode ? 'Create' : 'Edit'),
+              label: const Text('Edit'),
             ),
           ),
         ],

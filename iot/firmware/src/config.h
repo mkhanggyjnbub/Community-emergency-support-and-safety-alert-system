@@ -21,6 +21,7 @@ constexpr uint64_t VIBRATION_STEP_US = 100000; // Timer tick: 100 ms.
 constexpr uint64_t VIBRATION_ON_US = 100000;
 constexpr uint64_t VIBRATION_GAP_US = 1000000; // One full second between pulses.
 constexpr uint8_t VIBRATION_PULSES = 3;
+constexpr uint8_t FALL_VIBRATION_PULSES = 10;
 constexpr uint32_t BATTERY_SAMPLE_INTERVAL_MS = 5;
 constexpr uint32_t BATTERY_REPORT_INTERVAL_MS = 5000;
 constexpr uint8_t BATTERY_SAMPLE_COUNT = 30;

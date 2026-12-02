@@ -41,6 +41,12 @@ public interface ISosRequestService
         CreateSosRequest request,
         CancellationToken cancellationToken = default);
 
+    Task UpdateLocationAsync(
+        Guid requesterUserId,
+        Guid sosRequestId,
+        UpdateSosLocationRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<CloseSosResponse> CloseAsync(
         Guid requesterUserId,
         Guid sosRequestId,

@@ -1,3 +1,6 @@
+# Generated exports
+/outputs/
+
 # Visual Studio / .NET
 .vs/
 **/bin/
@@ -131,9 +134,11 @@ SOS.Mobile/README.md
 /[Ss][Oo][Ss].[Mm][Oo][Bb][Ii][Ll][Ee].[Rr][Aa][Rr]
 
 # Local architecture tools
-/.agents/skills/
+
+/.agents/skills/archify/examples/
 /.archify/
-/skills-lock.json
+skills-lock.json
+
 
 # Local backend verification output
 /Backend/.codex-test-output/

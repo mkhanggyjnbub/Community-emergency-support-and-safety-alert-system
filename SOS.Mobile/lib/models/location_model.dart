@@ -55,10 +55,12 @@ class LocationDetail {
     required this.city,
     required this.latitude,
     required this.longitude,
+    this.sosRequestId,
   });
 
   factory LocationDetail.fromJson(Map<String, Object?> json) {
     return LocationDetail(
+      sosRequestId: json['sosRequestId'] as String?,
       display: json['display'] as String? ?? '',
       name: json['name'] as String? ?? '',
       address: json['address'] as String? ?? '',
@@ -71,6 +73,7 @@ class LocationDetail {
     );
   }
 
+  final String? sosRequestId;
   final String display;
   final String name;
   final String address;

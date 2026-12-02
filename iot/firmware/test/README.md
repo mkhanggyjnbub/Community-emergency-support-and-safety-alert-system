@@ -8,7 +8,7 @@
 - Kiểm tra motor tắt lúc khởi động. Nút hoặc lệnh Serial `TRIGGER` tạo ba nhịp rung 100 ms, cách nhau 1 giây, sau đó BLE gửi đúng một `ACTIVE`.
 - Kiểm tra mỗi lần nhấn SOS hợp lệ chỉ in một dòng `SOS button pressed (GPIO1)` với thao tác `ACTIVATE`, `CANCEL` khi đang rung hoặc `RESET` khi SOS đã kích hoạt. Giữ nút khi khởi động để ghép đôi không in dòng này; thả nút rồi nhấn lại để thử SOS.
 - Nhấn nút lần nữa trong lúc rung hoặc gửi `RESET` để kiểm tra motor dừng và không phát `ACTIVE` sau khi hủy. Kiểm tra chống dội và cả lúc bộ đếm millis() tràn.
-- Thử LSM6DS3 và mô hình với thiết bị thật. Kiểm tra nút và BLE vẫn chạy khi IMU không khởi tạo được.
+- Thử LSM6DS3 và mô hình với thiết bị thật. Khi phát hiện té ngã, kiểm tra đủ 10 nhịp rung 100 ms, nghỉ 1 giây giữa các nhịp (tổng 10 giây), sau đó BLE gửi đúng một `ACTIVE`. Phát hiện té ngã tiếp trong khi đang rung không được khởi động lại chuỗi; nhấn nút hoặc gửi `RESET` trong chuỗi 10 nhịp phải dừng motor và không phát `ACTIVE`. Sau khi reset, nút/lệnh `TRIGGER` vẫn chỉ tạo 3 nhịp. Kiểm tra nút và BLE vẫn chạy khi IMU không khởi tạo được.
 - Đối chiếu điện áp đo với đồng hồ. Dùng BLE client kiểm tra giá trị 0–100 trên Battery Level `0x2A19` và việc cập nhật trong khi kết nối.
 - Ngắt và kết nối lại BLE. Kiểm tra Mobile vẫn nhận `ACTIVE/RESET` bằng UUID hiện tại.
 - Phát ACTIVE khi chưa kết nối, kết nối lại và kiểm tra app nhận đúng một yêu cầu SOS. Notification mới phải được ưu tiên hơn kết quả đọc cũ.

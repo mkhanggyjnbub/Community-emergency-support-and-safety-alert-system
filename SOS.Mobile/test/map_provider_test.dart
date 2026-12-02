@@ -16,6 +16,9 @@ import 'package:community_emergency_sos/providers/map_provider.dart';
 import 'package:community_emergency_sos/services/checkpoint_photo_service.dart';
 import 'package:community_emergency_sos/services/signalr_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
+import 'package:community_emergency_sos/models/sos_model.dart';
 
 void main() {
   const configuration = MapConfiguration(
@@ -40,6 +43,101 @@ void main() {
     city: 'Hà Nội',
     latitude: 21.0285,
     longitude: 105.7827,
+  );
+
+  testWidgets(
+    'SOS realtime reloads moved marker coordinates and the linked rescue destination',
+    (tester) async {
+      final sosRepository = _SosLocationRepositoryMock();
+      var requests = [_mapSos(10)];
+      when(
+        () => sosRepository.getVisibleActiveRequests(),
+      ).thenAnswer((_) async => requests);
+      final realtime = _FakeSignalRService();
+      final locationRepository = _FakeLocationRepository(
+        DeviceLocation(
+          latitude: 9,
+          longitude: 106,
+          accuracy: 5,
+          timestamp: DateTime.now(),
+        ),
+      );
+      final provider = MapProvider(
+        _FakeMapRepository(
+          configuration: configuration,
+          suggestions: const [],
+          detail: detail,
+        ),
+        sosRepository: sosRepository,
+        locationRepository: locationRepository,
+        realtime: realtime,
+      );
+      await provider.startRealtime();
+      await provider.refreshActiveSos();
+      provider.startDirectionsTo(
+        const LocationDetail(
+          sosRequestId: 'sos-1',
+          display: 'SOS',
+          name: 'SOS',
+          address: '',
+          street: '',
+          ward: '',
+          district: '',
+          city: '',
+          latitude: 10,
+          longitude: 106,
+        ),
+      );
+      await tester.pump();
+      requests = [_mapSos(10.2)];
+      realtime.emitSosUpdated();
+      await tester.pump();
+      expect(provider.activeSosRequests.single.latitude, 10.2);
+      expect(provider.directionsDestination?.latitude, 10.2);
+      provider.dispose();
+      await locationRepository.close();
+    },
+  );
+
+  testWidgets(
+    'SOS update during a pending read reloads again and session reset ignores the old response',
+    (tester) async {
+      final repository = _SosLocationRepositoryMock();
+      final pending = Completer<List<ActiveSosMapItem>>();
+      var calls = 0;
+      when(() => repository.getVisibleActiveRequests()).thenAnswer((_) {
+        calls++;
+        return calls == 1 ? pending.future : Future.value([_mapSos(10.2)]);
+      });
+      final realtime = _FakeSignalRService();
+      final provider = MapProvider(
+        _FakeMapRepository(
+          configuration: configuration,
+          suggestions: const [],
+          detail: detail,
+        ),
+        sosRepository: repository,
+        realtime: realtime,
+      );
+      await provider.startRealtime();
+      final firstRead = provider.refreshActiveSos();
+      realtime.emitSosUpdated();
+      pending.complete([_mapSos(10)]);
+      await firstRead;
+      await tester.pump();
+      expect(calls, 2);
+      expect(provider.activeSosRequests.single.latitude, 10.2);
+      final oldSessionRead = Completer<List<ActiveSosMapItem>>();
+      when(
+        () => repository.getVisibleActiveRequests(),
+      ).thenAnswer((_) => oldSessionRead.future);
+      final read = provider.refreshActiveSos();
+      provider.clearActiveSos();
+      oldSessionRead.complete([_mapSos(10)]);
+      await read;
+      expect(provider.activeSosRequests, isEmpty);
+      provider.dispose();
+    },
   );
 
   test('initializes, searches and selects a location', () async {
@@ -1255,6 +1353,15 @@ class _FakeCheckpointPhotoService extends CheckpointPhotoService {
 }
 
 class _FakeSignalRService extends SignalRService {
+  RealtimeHandler? _sosHandler;
+  @override
+  void onSosStatus(RealtimeHandler handler) => _sosHandler = handler;
+  @override
+  void onRescueUpdate(RealtimeHandler handler) {}
+  void emitSosUpdated() => _sosHandler?.call(const [
+    {'sosRequestId': 'sos-1'},
+  ]);
+
   RealtimeHandler? _checkpointHandler;
   RealtimeHandler? _dangerousRouteHandler;
   RealtimeHandler? _dangerZoneHandler;
@@ -1528,3 +1635,17 @@ class _FakeSafeDirectionsRepository implements SafeDirectionsRepository {
     return route;
   }
 }
+
+class _SosLocationRepositoryMock extends Mock implements SosRepository {}
+
+ActiveSosMapItem _mapSos(double latitude) => ActiveSosMapItem(
+  id: 'sos-1',
+  requesterUserId: 'user-1',
+  requesterName: 'User',
+  latitude: latitude,
+  longitude: 106,
+  locationCapturedAt: DateTime.now(),
+  dangerLevel: 'high',
+  status: 'active',
+  triggeredAt: DateTime.now(),
+);

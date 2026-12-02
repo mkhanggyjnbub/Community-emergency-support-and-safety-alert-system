@@ -64,11 +64,11 @@ void main() {
     expect(find.text('Emergency numbers'), findsOneWidget);
     expect(find.text('Quick actions'), findsOneWidget);
     expect(find.text('Evidence'), findsOneWidget);
-    expect(find.text('SOS requests'), findsOneWidget);
+    expect(find.text('Rescue Requests'), findsOneWidget);
     expect(find.text('SOS Tracking'), findsOneWidget);
     expect(find.text('Circle'), findsOneWidget);
-    expect(find.text('Danger area nearby'), findsOneWidget);
-    expect(find.text('Open the map to view nearby alerts'), findsOneWidget);
+    expect(find.text('Danger area nearby'), findsNothing);
+    expect(find.byKey(const ValueKey('nearby-danger-card')), findsNothing);
     expect(find.text('Stay close.\nStay safer.'), findsOneWidget);
     expect(find.byKey(const ValueKey('main-page-header')), findsOneWidget);
     expect(find.byType(AppHeaderBackground), findsOneWidget);
@@ -188,56 +188,6 @@ void main() {
           )
           .icon,
       Icons.track_changes_rounded,
-    );
-    final dangerCard = tester.getRect(
-      find.byKey(const ValueKey('nearby-danger-card')),
-    );
-    expect(dangerCard.top, greaterThan(circleAction.bottom));
-    expect(dangerCard.height, greaterThanOrEqualTo(66));
-    expect(
-      tester
-          .widget<Icon>(find.byKey(const ValueKey('nearby-danger-icon')))
-          .color,
-      const Color(0xFFEE040B),
-    );
-    final dangerDecoration =
-        tester
-                .widget<Container>(
-                  find.byKey(const ValueKey('nearby-danger-card')),
-                )
-                .decoration
-            as BoxDecoration;
-    expect((dangerDecoration.gradient! as LinearGradient).colors, const [
-      Color(0xFFFEF2F1),
-      Color(0xFFFEEEEE),
-    ]);
-    expect(dangerDecoration.border, Border.all(color: const Color(0xFFFCE3E2)));
-    final dangerIconBackground = tester.widget<Container>(
-      find.byKey(const ValueKey('nearby-danger-icon-background')),
-    );
-    expect(
-      (dangerIconBackground.decoration as BoxDecoration).color,
-      const Color(0xFFFEDFDF),
-    );
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('nearby-danger-title')))
-          .style
-          ?.color,
-      const Color(0xFFF8272A),
-    );
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('nearby-danger-description')))
-          .style
-          ?.color,
-      const Color(0xFF808294),
-    );
-    expect(
-      tester
-          .widget<Icon>(find.byKey(const ValueKey('nearby-danger-arrow')))
-          .color,
-      const Color(0xFFFB2531),
     );
     final sosPosition = tester.getRect(
       find.byKey(const ValueKey('main-sos-position')),

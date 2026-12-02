@@ -40,6 +40,14 @@ public interface ISosRequestRepository : IGenericRepository<SosRequest>
         Guid sosRequestId,
         CancellationToken cancellationToken = default);
 
+    Task<bool> TryUpdateLocationAsync(
+        Guid sosRequestId,
+        Guid requesterUserId,
+        NetTopologySuite.Geometries.Point location,
+        decimal? accuracyM,
+        DateTime capturedAt,
+        CancellationToken cancellationToken = default);
+
     Task<(SosRequest Entity, bool Created)> AddIdempotentAsync(
         SosRequest entity,
         CancellationToken cancellationToken = default);

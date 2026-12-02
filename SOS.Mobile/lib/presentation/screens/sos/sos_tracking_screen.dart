@@ -123,6 +123,13 @@ class _ActiveSosSheet extends StatelessWidget {
                 ),
               ),
             ],
+            if (provider.locationUpdateError case final error?) ...[
+              const SizedBox(height: 12),
+              Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
             if (provider.supportTrackingError case final error?) ...[
               const SizedBox(height: 12),
               _InlineNotice(

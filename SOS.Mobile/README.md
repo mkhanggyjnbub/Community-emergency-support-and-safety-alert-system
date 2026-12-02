@@ -118,6 +118,50 @@ The default on an iOS simulator is `localhost`. Override another environment
 with `--dart-define=API_BASE_URL=...` and
 `--dart-define=SIGNALR_HUB_URL=...`.
 
+## Backend on Render
+
+`config/render.json` selects the public Render backend for both REST and SignalR:
+
+| Setting | Value |
+| --- | --- |
+| `API_CONNECTION` | `wan` |
+| `API_BASE_URL` | `https://sos-api-4v5z.onrender.com/api` |
+| `SIGNALR_HUB_URL` | `https://sos-api-4v5z.onrender.com/hubs/safety-alerts` |
+
+Run these commands from `SOS.Mobile/`:
+
+```powershell
+# Local backend, using the existing debug USB forwarding.
+flutter run
+
+# Render backend (select the Android device when prompted).
+flutter run --dart-define-from-file=config/render.json
+
+# Release APK using the existing local release signing settings.
+flutter build apk --release --dart-define-from-file=config/render.json
+```
+
+The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. Use the
+team's pinned Flutter/JDK toolchain and configure `android/key.properties` as
+described in [TEAM_WAN_BUILD.md](tools/TEAM_WAN_BUILD.md). For a verified distribution
+build with the existing certificate check and metadata, use the existing workflow:
+
+```powershell
+.\tools\build_wan_release_apk.ps1 -ApiBaseUrl 'https://sos-api-4v5z.onrender.com/api' -SignalRHubUrl 'https://sos-api-4v5z.onrender.com/hubs/safety-alerts' -BuildNumber 7
+```
+
+Choose a build number higher than the version being replaced. Native Android
+already has `android.permission.INTERNET` in the main manifest and does not need
+browser CORS configuration. The WAN release uses the existing HTTPS-only network
+configuration. Once installed, it needs Internet access to Render; it does not
+need a local backend, USB forwarding, or deployment of the app to Render.
+
+Keep `/api` in the REST URL and `/hubs/safety-alerts` in the hub URL. This project's
+WAN validation requires **both** endpoints; passing only `API_BASE_URL` is
+insufficient. The existing `ApiConfig`, REST client and SignalR service read the
+profile via compile-time defines. Change the profile and rebuild when the backend
+URL changes. The file contains public configuration only; do not add credentials.
+
 ## View Map
 
 The Map screen uses the official Mapbox Flutter SDK for the base map. Mapbox
