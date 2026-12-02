@@ -380,7 +380,7 @@ void main() {
     },
   );
 
-  testWidgets('does not create SOS before countdown finishes', (tester) async {
+  testWidgets('BR118-01 does not create SOS before countdown finishes', (tester) async {
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
     final provider = SosProvider(repository, _FakeLocationService());
 
@@ -565,7 +565,7 @@ void main() {
     provider.dispose();
   });
 
-  testWidgets('cancelling countdown discards the SOS attempt', (tester) async {
+  testWidgets('BR118-01 cancelling countdown discards the SOS attempt', (tester) async {
     final repository = _FakeSosRepository();
     final provider = SosProvider(repository, _FakeLocationService());
 

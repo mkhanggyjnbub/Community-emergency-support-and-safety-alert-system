@@ -10,6 +10,7 @@ namespace SOS.Tests.Services;
 public sealed class SupporterPerformanceServiceTests
 {
     [TestMethod]
+    [TestCategory("UT162-C01")]
     public async Task GetPerformance_ForDispatcher_ReturnsCompleteMetrics()
     {
         var repository = new Stub();
@@ -44,6 +45,7 @@ public sealed class SupporterPerformanceServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT162-C02")]
     public async Task GetPerformance_ForUnrelatedCustomer_IsForbidden()
     {
         var repository = new Stub();
@@ -74,6 +76,7 @@ public sealed class SupporterPerformanceServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT162-C03")]
     public async Task CreateRestoreRequest_ForOwnDeduction_CreatesPendingRequest()
     {
         var repository = new Stub();
@@ -150,6 +153,7 @@ public sealed class SupporterPerformanceServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT162-C04")]
     public async Task ReviewRestoreRequest_Approve_RecordsReviewerAndRestoredPoints()
     {
         var repository = new Stub();

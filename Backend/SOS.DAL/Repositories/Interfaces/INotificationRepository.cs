@@ -52,6 +52,9 @@ public interface INotificationRepository : IGenericRepository<Notification>
 
     Task<IReadOnlyList<string>> GetActivePushTokensAsync(
         IReadOnlyCollection<Guid> appUserIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    Task<IReadOnlyList<Guid>> GetUsersWithActivePushTokensAsync(
+        IReadOnlyCollection<Guid> appUserIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }
 
 public sealed record ReceivedNotificationFilter(

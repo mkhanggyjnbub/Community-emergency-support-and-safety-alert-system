@@ -130,6 +130,7 @@ public sealed class AccountServiceTests
 
     // UT016-01 (Normal): valid STAFF creation normalizes identity, hashes the password, and sets staff defaults.
     [TestMethod]
+    [TestCategory("UT016-01")]
     public async Task CreateStaff_KeepsRelaxedPasswordAndNormalizesIdentity()
     {
         var now = new DateTimeOffset(2026, 10, 28, 9, 0, 0, TimeSpan.Zero);
@@ -167,6 +168,7 @@ public sealed class AccountServiceTests
 
     // UT016-02 (Normal): valid USER creation applies shared password policy and initializes USER defaults.
     [TestMethod]
+    [TestCategory("UT016-02")]
     public async Task CreateUser_RequiresSharedPasswordPolicyAndMatchingRole()
     {
         var now = new DateTimeOffset(2026, 10, 28, 10, 0, 0, TimeSpan.Zero);
@@ -206,6 +208,7 @@ public sealed class AccountServiceTests
 
     // UT016-03 (Abnormal): USER password that does not satisfy the shared policy is rejected.
     [TestMethod]
+    [TestCategory("UT016-03")]
     public async Task CreateAccount_WeakUserPasswordThrowsWithoutWriting()
     {
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
@@ -219,6 +222,7 @@ public sealed class AccountServiceTests
 
     // UT016-04 (Abnormal): a role that does not belong to the selected account type is rejected.
     [TestMethod]
+    [TestCategory("UT016-04")]
     public async Task CreateAccount_RoleMismatchThrowsWithoutWriting()
     {
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
@@ -232,6 +236,7 @@ public sealed class AccountServiceTests
 
     // UT016-05 (Abnormal): unsupported account type is rejected before the transaction.
     [TestMethod]
+    [TestCategory("UT016-05")]
     public async Task CreateAccount_InvalidAccountTypeThrowsWithoutWriting()
     {
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
@@ -245,6 +250,7 @@ public sealed class AccountServiceTests
 
     // UT016-06 (Abnormal): invalid profile fields are rejected together before hashing or persistence.
     [TestMethod]
+    [TestCategory("UT016-06")]
     public async Task CreateAccount_InvalidProfileThrowsWithoutWriting()
     {
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
@@ -268,6 +274,7 @@ public sealed class AccountServiceTests
 
     // UT016-08 (Abnormal): phone uniqueness is evaluated after removing spaces.
     [TestMethod]
+    [TestCategory("UT016-08")]
     public async Task CreateAccount_NormalizedDuplicatePhoneThrowsWithoutWriting()
     {
         AddUser("Existing User", "existing@example.com", code: "U001");
@@ -287,6 +294,7 @@ public sealed class AccountServiceTests
 
     // UT016-10 (Boundary): STAFF temporary password exactly at the six-character minimum is accepted.
     [TestMethod]
+    [TestCategory("UT016-10")]
     public async Task CreateAccount_StaffPasswordAtMinimumLengthSucceeds()
     {
         var result = await Service().CreateAccountAsync(Create("Staff", "Dispatcher", "123456"));
@@ -300,6 +308,7 @@ public sealed class AccountServiceTests
 
     // UT016-13 (Abnormal): STAFF temporary password below six characters is rejected.
     [TestMethod]
+    [TestCategory("UT016-13")]
     public async Task CreateAccount_StaffPasswordBelowMinimumThrowsWithoutWriting()
     {
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
@@ -313,6 +322,7 @@ public sealed class AccountServiceTests
 
     // UT016-11 (Boundary): FullName exactly at the 150-character maximum is accepted.
     [TestMethod]
+    [TestCategory("UT016-11")]
     public async Task CreateAccount_FullNameAtMaximumLengthSucceeds()
     {
         var maximumName = new string('N', 150);
@@ -333,6 +343,7 @@ public sealed class AccountServiceTests
 
     // UT016-12 (Boundary): a strong USER password exactly at the eight-character minimum is accepted.
     [TestMethod]
+    [TestCategory("UT016-12")]
     public async Task CreateAccount_UserPasswordAtMinimumLengthSucceeds()
     {
         const string minimumPassword = "Aa1!aaaa";
@@ -348,6 +359,8 @@ public sealed class AccountServiceTests
 
     // UT014-07 / UT016-07 (Abnormal): an email already used by another USER is rejected without writes.
     [TestMethod]
+    [TestCategory("UT014-07")]
+    [TestCategory("UT016-07")]
     public async Task CreateAndEdit_RejectDuplicateIdentityBeforeWriting()
     {
         var user = AddUser();
@@ -371,6 +384,7 @@ public sealed class AccountServiceTests
     }
     // UT015-01 (Normal): suspending a USER updates status and revokes only that owner's credentials.
     [TestMethod]
+    [TestCategory("UT015-01")]
     public async Task UpdateAccountStatus_SuspendUserRevokesOnlyOwnerCredentials()
     {
         var now = new DateTimeOffset(2026, 10, 28, 6, 0, 0, TimeSpan.Zero);
@@ -403,6 +417,7 @@ public sealed class AccountServiceTests
 
     // UT153-C01: soft deletion changes list visibility and revokes only the selected user's session.
     [TestMethod]
+    [TestCategory("UT153-C01")]
     public async Task UpdateAccountStatus_DeleteUserRetainsRecordAndRevokesOnlyTheirSession()
     {
         var now = new DateTimeOffset(2026, 10, 28, 6, 0, 0, TimeSpan.Zero);
@@ -427,6 +442,7 @@ public sealed class AccountServiceTests
 
     // UT015-02 (Normal): reactivating a verified USER does not revive credentials revoked by suspension.
     [TestMethod]
+    [TestCategory("UT015-02")]
     public async Task SuspendAndRestore_DoNotReviveOldSessionsOrResetTokens()
     {
         var suspendedAt = new DateTimeOffset(2026, 10, 28, 7, 0, 0, TimeSpan.Zero);
@@ -453,6 +469,7 @@ public sealed class AccountServiceTests
     }
     // UT014-01 (Normal): changing a USER email normalizes profile data and revokes only that owner's credentials.
     [TestMethod]
+    [TestCategory("UT014-01")]
     public async Task UpdateAccountBasicInfo_UserEmailChangeNormalizesFieldsAndRevokesCredentials()
     {
         var now = new DateTimeOffset(2026, 10, 28, 2, 0, 0, TimeSpan.Zero);
@@ -496,6 +513,7 @@ public sealed class AccountServiceTests
     }
     // UT012-01 (Normal): default USER listing maps all public fields, sorts by code, and excludes deleted accounts.
     [TestMethod]
+    [TestCategory("UT012-01")]
     public async Task GetAccounts_UserListMapsSortsAndExcludesDeletedByDefault()
     {
         AddUser("Second User", "second@example.com", code: "U002");
@@ -532,6 +550,7 @@ public sealed class AccountServiceTests
 
     // UT012-02 (Normal): STAFF listing uses the staff branch, maps staff fields, sorts by code, and excludes deleted staff.
     [TestMethod]
+    [TestCategory("UT012-02")]
     public async Task GetAccounts_StaffListMapsSortsAndExcludesDeletedByDefault()
     {
         AddStaff("S002", "Second Staff", "second.staff@example.com", role: "MapModerator");
@@ -559,6 +578,7 @@ public sealed class AccountServiceTests
 
     // UT012-03 (Normal): all USER filters are combined and normalized search text treats quotes as data.
     [TestMethod]
+    [TestCategory("UT012-03")]
     public async Task GetAccounts_UserCombinedFiltersReturnOnlyMatchingAccount()
     {
         var matching = AddUser("O'Connor", "match@example.com", code: "U100", role: "Supporter");
@@ -601,6 +621,7 @@ public sealed class AccountServiceTests
 
     // UT012-04 (Normal): STAFF role, status, and normalized search filters are combined in the staff branch.
     [TestMethod]
+    [TestCategory("UT012-04")]
     public async Task GetAccounts_StaffCombinedFiltersReturnOnlyMatchingAccount()
     {
         var matching = AddStaff("S100", "O'Connor", "match.staff@example.com");
@@ -623,6 +644,7 @@ public sealed class AccountServiceTests
 
     // UT012-05 (Normal): pagination is applied after stable code ordering and TotalCount remains unpaged.
     [TestMethod]
+    [TestCategory("UT012-05")]
     public async Task GetAccounts_PaginationReturnsStableSecondPageAndTotalCount()
     {
         AddUser("Fourth", "fourth@example.com", code: "U004");
@@ -640,6 +662,7 @@ public sealed class AccountServiceTests
 
     // UT012-06 (Normal): an empty repository returns an empty page with correct metadata.
     [TestMethod]
+    [TestCategory("UT012-06")]
     public async Task GetAccounts_EmptyRepositoryReturnsEmptyPage()
     {
         var result = await Service().GetAccountsAsync(new AccountListRequest { Page = 1, PageSize = 20 });
@@ -652,6 +675,7 @@ public sealed class AccountServiceTests
 
     // UT012-07 (Abnormal): unsupported account type is rejected by the request validator.
     [TestMethod]
+    [TestCategory("UT012-07")]
     public async Task GetAccounts_InvalidAccountTypeThrowsValidationException()
     {
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
@@ -664,6 +688,7 @@ public sealed class AccountServiceTests
 
     // UT012-08 (Abnormal): PageSize above the documented maximum is rejected.
     [TestMethod]
+    [TestCategory("UT012-08")]
     public async Task GetAccounts_PageSizeAboveMaximumThrowsValidationException()
     {
         AddUser(code: "U001");
@@ -677,6 +702,7 @@ public sealed class AccountServiceTests
 
     // UT012-09 (Abnormal): eKYC filtering is rejected for STAFF requests.
     [TestMethod]
+    [TestCategory("UT012-09")]
     public async Task GetAccounts_StaffEkycFilterThrowsValidationException()
     {
         AddStaff("S001", "Staff", "staff@example.com");
@@ -690,6 +716,7 @@ public sealed class AccountServiceTests
 
     // UT012-10 (Boundary): PageSize exactly 100 is accepted and returns the first 100 sorted records.
     [TestMethod]
+    [TestCategory("UT012-10")]
     public async Task GetAccounts_MaximumPageSizeReturnsFirstHundredAndTotalCount()
     {
         for (var number = 101; number >= 1; number--)
@@ -708,6 +735,7 @@ public sealed class AccountServiceTests
 
     // UT013-01 (Normal): USER detail maps profile, latest eKYC, credibility, and supporter performance fields.
     [TestMethod]
+    [TestCategory("UT013-01")]
     public async Task GetAccountDetail_UserMapsLatestEkycAndPerformanceFields()
     {
         var joinedAt = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc);
@@ -770,6 +798,7 @@ public sealed class AccountServiceTests
 
     // UT013-02 (Normal): USER detail keeps optional relationship and profile fields null when absent.
     [TestMethod]
+    [TestCategory("UT013-02")]
     public async Task GetAccountDetail_UserWithoutOptionalDataReturnsNullOptionalFields()
     {
         var user = AddUser("Basic User", "basic@example.com", code: "U010");
@@ -803,6 +832,7 @@ public sealed class AccountServiceTests
 
     // UT013-03 (Normal): STAFF detail maps staff-specific fields and leaves USER-only fields unset.
     [TestMethod]
+    [TestCategory("UT013-03")]
     public async Task GetAccountDetail_StaffMapsStaffFieldsAndLeavesUserFieldsNull()
     {
         var joinedAt = new DateTime(2024, 2, 3, 4, 5, 6, DateTimeKind.Utc);
@@ -843,6 +873,7 @@ public sealed class AccountServiceTests
 
     // UT013-04 (Abnormal): an unknown USER code returns null rather than throwing an exception.
     [TestMethod]
+    [TestCategory("UT013-04")]
     public async Task GetAccountDetail_UnknownUserCodeReturnsNull()
     {
         AddUser("Existing User", "existing@example.com", code: "U001");
@@ -855,6 +886,7 @@ public sealed class AccountServiceTests
 
     // UT013-05 (Abnormal): an unknown STAFF code returns null rather than throwing an exception.
     [TestMethod]
+    [TestCategory("UT013-05")]
     public async Task GetAccountDetail_UnknownStaffCodeReturnsNull()
     {
         AddStaff("S001", "Existing Staff", "existing.staff@example.com");
@@ -867,6 +899,7 @@ public sealed class AccountServiceTests
 
     // UT013-06 (Abnormal): an unsupported account type is rejected before selecting a repository branch.
     [TestMethod]
+    [TestCategory("UT013-06")]
     public async Task GetAccountDetail_InvalidAccountTypeThrowsValidationException()
     {
         AddUser("Existing User", "existing@example.com", code: "U001");
@@ -882,6 +915,7 @@ public sealed class AccountServiceTests
 
     // UT014-02 (Normal): updating USER data without changing email keeps verification and credentials active.
     [TestMethod]
+    [TestCategory("UT014-02")]
     public async Task UpdateAccountBasicInfo_UnchangedUserEmailKeepsVerificationAndCredentials()
     {
         var now = new DateTimeOffset(2026, 10, 28, 3, 0, 0, TimeSpan.Zero);
@@ -916,6 +950,7 @@ public sealed class AccountServiceTests
 
     // UT014-03 (Normal): changing a STAFF email normalizes common fields and revokes staff-owned credentials.
     [TestMethod]
+    [TestCategory("UT014-03")]
     public async Task UpdateAccountBasicInfo_StaffEmailChangeNormalizesFieldsAndRevokesCredentials()
     {
         var now = new DateTimeOffset(2026, 10, 28, 4, 0, 0, TimeSpan.Zero);
@@ -956,6 +991,7 @@ public sealed class AccountServiceTests
 
     // UT014-04 (Abnormal): an unknown account code returns false without entering the write transaction.
     [TestMethod]
+    [TestCategory("UT014-04")]
     public async Task UpdateAccountBasicInfo_UnknownCodeReturnsFalseWithoutWriting()
     {
         AddUser("Existing User", "existing@example.com", code: "U001");
@@ -973,6 +1009,7 @@ public sealed class AccountServiceTests
 
     // UT014-05 (Abnormal): unsupported account type is rejected before account lookup or writing.
     [TestMethod]
+    [TestCategory("UT014-05")]
     public async Task UpdateAccountBasicInfo_InvalidAccountTypeThrowsValidationException()
     {
         var user = AddUser(code: "U001");
@@ -989,6 +1026,7 @@ public sealed class AccountServiceTests
 
     // UT014-06 (Abnormal): invalid profile fields are rejected together before lookup or mutation.
     [TestMethod]
+    [TestCategory("UT014-06")]
     public async Task UpdateAccountBasicInfo_InvalidProfileThrowsWithoutChanges()
     {
         var user = AddUser(code: "U001");
@@ -1014,6 +1052,7 @@ public sealed class AccountServiceTests
 
     // UT014-10 (Boundary): FullName exactly at the 150-character maximum is accepted.
     [TestMethod]
+    [TestCategory("UT014-10")]
     public async Task UpdateAccountBasicInfo_FullNameAtMaximumLengthSucceeds()
     {
         var now = new DateTimeOffset(2026, 10, 28, 5, 0, 0, TimeSpan.Zero);
@@ -1036,6 +1075,7 @@ public sealed class AccountServiceTests
 
     // UT014-11 (Abnormal): a Google-linked STAFF account cannot change its email through account management.
     [TestMethod]
+    [TestCategory("UT014-11")]
     public async Task UpdateAccountBasicInfo_GoogleLinkedStaffEmailChangeThrowsWithoutChanges()
     {
         var staff = AddStaff("S001", "Google Staff", "google.staff@example.com");
@@ -1063,6 +1103,7 @@ public sealed class AccountServiceTests
 
     // UT014-12 (Abnormal): phone uniqueness is evaluated after spaces are removed.
     [TestMethod]
+    [TestCategory("UT014-12")]
     public async Task UpdateAccountBasicInfo_NormalizedDuplicatePhoneThrowsWithoutChanges()
     {
         AddUser("Existing User", "existing@example.com", code: "U001");
@@ -1083,6 +1124,7 @@ public sealed class AccountServiceTests
     }
     // UT015-04 (Abnormal): an unknown account code returns false without a write transaction.
     [TestMethod]
+    [TestCategory("UT015-04")]
     public async Task UpdateAccountStatus_UnknownCodeReturnsFalseWithoutWriting()
     {
         AddUser("Existing User", "existing@example.com", code: "U001");
@@ -1099,6 +1141,7 @@ public sealed class AccountServiceTests
 
     // UT015-05 (Abnormal): unsupported account type is rejected before account lookup or writing.
     [TestMethod]
+    [TestCategory("UT015-05")]
     public async Task UpdateAccountStatus_InvalidAccountTypeThrowsValidationException()
     {
         var user = AddUser(code: "U001");
@@ -1116,6 +1159,7 @@ public sealed class AccountServiceTests
 
     // UT015-06 (Abnormal): unsupported status is rejected before account lookup or writing.
     [TestMethod]
+    [TestCategory("UT015-06")]
     public async Task InvalidMutations_AreValidationErrorsAndDoNotWrite()
     {
         var user = AddUser(code: "U001");
@@ -1172,6 +1216,7 @@ public sealed class AccountServiceTests
 
     // UT015-03 (Normal): an Administrator can be suspended when another active Administrator remains.
     [TestMethod]
+    [TestCategory("UT015-03")]
     public async Task UpdateAccountStatus_SuspendAdministratorSucceedsWhenAnotherActiveAdministratorExists()
     {
         var now = new DateTimeOffset(2026, 10, 28, 8, 0, 0, TimeSpan.Zero);
@@ -1206,6 +1251,7 @@ public sealed class AccountServiceTests
 
     // UT015-09 (Abnormal): staff cannot suspend their own account.
     [TestMethod]
+    [TestCategory("UT015-09")]
     public async Task StaffStatus_ProtectsSelfAndLastAdministrator()
     {
         var staff = AddStaff("S001", "Self Staff", "self.staff@example.com");
@@ -1225,6 +1271,7 @@ public sealed class AccountServiceTests
 
     // UT015-10 (Abnormal): the last active Administrator cannot be suspended.
     [TestMethod]
+    [TestCategory("UT015-10")]
     public async Task UpdateAccountStatus_LastActiveAdministratorCannotBeSuspended()
     {
         var admin = AddStaff("ADMIN", "Last Admin", "last.admin@example.com", role: "Administrator");
@@ -1301,6 +1348,7 @@ public sealed class AccountServiceTests
 
     // UT015-07 (Abnormal): an unverified USER cannot be activated.
     [TestMethod]
+    [TestCategory("UT015-07")]
     public async Task UnverifiedAccount_CannotBeRestoredAroundActivation()
     {
         var user = AddUser(status: "deleted", code: "U001"); user.EmailVerifiedAt = null;
@@ -1317,6 +1365,7 @@ public sealed class AccountServiceTests
 
     // UT015-08 (Abnormal): an unverified STAFF account cannot be activated.
     [TestMethod]
+    [TestCategory("UT015-08")]
     public async Task UpdateAccountStatus_UnverifiedStaffCannotBeActivated()
     {
         var staff = AddStaff("S001", "Pending Staff", "pending.staff@example.com", "pending");
@@ -1335,6 +1384,7 @@ public sealed class AccountServiceTests
     }
     // UT014-09 (Abnormal): a Google-linked USER cannot change its email through account management.
     [TestMethod]
+    [TestCategory("UT014-09")]
     public async Task GoogleLinkedEmail_CannotBeReplacedThroughAccountManagement()
     {
         var user = AddUser(code: "U001"); user.GoogleSub = "subject";
@@ -1354,6 +1404,8 @@ public sealed class AccountServiceTests
 
     // UT014-08 / UT016-09 (Abnormal): email uniqueness is enforced across USER and STAFF domains.
     [TestMethod]
+    [TestCategory("UT014-08")]
+    [TestCategory("UT016-09")]
     public async Task AccountEmailIsUniqueAcrossBothDomainsForCreateAndEdit()
     {
         var user = AddUser(email: "user@example.com");

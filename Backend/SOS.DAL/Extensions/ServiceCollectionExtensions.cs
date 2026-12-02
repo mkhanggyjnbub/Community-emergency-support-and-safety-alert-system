@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using SOS.DAL.Database;
 using SOS.DAL.ExternalServices.Caching;
 using SOS.DAL.ExternalServices.Cloudinary;
+using SOS.DAL.ExternalServices.Firebase;
 using SOS.DAL.ExternalServices.Implementations;
 using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.ExternalServices.Mapbox;
@@ -194,8 +195,7 @@ public static class ServiceCollectionExtensions
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.Configure<FirebaseMessagingOptions>(configuration.GetSection(FirebaseMessagingOptions.SectionName));
-        services.AddHttpClient<INotificationPushSender, FirebaseNotificationPushSender>(client =>
-            client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddScoped<INotificationPushSender, FirebaseAdminNotificationPushSender>();
 
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 

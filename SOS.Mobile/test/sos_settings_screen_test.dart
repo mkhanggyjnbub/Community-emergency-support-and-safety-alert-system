@@ -14,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('saves notification preferences from SOS settings', (
+  testWidgets('UT152-C01 saves notification preferences from SOS settings', (
     tester,
   ) async {
     final sessionRepository = _FakeSessionRepository();
