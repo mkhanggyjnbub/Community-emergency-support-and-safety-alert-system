@@ -35,6 +35,14 @@ the Web OAuth client's Authorized JavaScript origins in Google Cloud. Google sig
 also requires access to `https://accounts.google.com/gsi/client`. For example,
 `http://localhost:3000` and `http://127.0.0.1:3000` are different origins.
 
+The current public Web client ID is
+`298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com`.
+Register `https://community-emergency-support-and-safety.onrender.com` for production,
+plus `http://localhost` and `http://localhost:3000` for local development. Register
+any other local host/port actually used separately. The Google button uses a
+JavaScript callback; this flow needs no Authorized redirect URI. Backend audience
+and Render environment instructions are in [GOOGLE_SIGN_IN.md](../Backend/GOOGLE_SIGN_IN.md).
+
 ## Deploy on Render
 
 Web uses native ES modules, so setting a host environment variable alone does not
