@@ -3,6 +3,7 @@ package com.example.community_emergency_sos
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationChannel
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -49,6 +50,7 @@ class MainActivity : FlutterActivity() {
                 ).apply {
                     description = "Urgent Community SOS alerts"
                     enableVibration(true)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 },
             )
         }
