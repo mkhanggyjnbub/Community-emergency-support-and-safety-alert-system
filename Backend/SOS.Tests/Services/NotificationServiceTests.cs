@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
@@ -16,6 +17,54 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class NotificationServiceTests
 {
+    [TestMethod]
+    public async Task RescueAccepted_PushesCustomerOnlyAfterNotificationIsSaved()
+    {
+        var requesterId = Guid.NewGuid();
+        var sosId = Guid.NewGuid();
+        var rescueId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub { PushTokens = ["customer-token"] };
+        var push = new Mock<INotificationPushSender>();
+        push.Setup(sender => sender.SendEmergencyAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), rescueId,
+                It.IsAny<string>(), It.IsAny<string>(), "Supporter", "Supporter",
+                It.IsAny<DateTime>(), NotificationConstants.RescueAcceptedType,
+                It.IsAny<CancellationToken>(), NotificationConstants.SosRequestTarget, sosId))
+            .Callback(() => Assert.AreEqual(1, repository.SaveCount))
+            .ReturnsAsync(new PushSendResult(1, 0, null));
+        var service = new NotificationService(repository, new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(), new StaffRepositoryStub(), new RealtimePublisherStub(),
+            NullLogger<NotificationService>.Instance, pushSender: push.Object);
+
+        await service.QueueRescueAcceptedAsync(requesterId, Guid.NewGuid(),
+            "Supporter", sosId, rescueId);
+
+        Assert.AreEqual(requesterId, repository.Added!.NotificationRecipients.Single().AppUserId);
+        push.VerifyAll();
+    }
+
+    [TestMethod]
+    public async Task RescueAccepted_SaveFailure_DoesNotPush()
+    {
+        var repository = new NotificationRepositoryStub
+        {
+            PushTokens = ["customer-token"], SaveFailure = new InvalidOperationException("save failed")
+        };
+        var push = new Mock<INotificationPushSender>();
+        var service = new NotificationService(repository, new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(), new StaffRepositoryStub(), new RealtimePublisherStub(),
+            NullLogger<NotificationService>.Instance, pushSender: push.Object);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            service.QueueRescueAcceptedAsync(Guid.NewGuid(), Guid.NewGuid(),
+                "Supporter", Guid.NewGuid(), Guid.NewGuid()));
+
+        push.Verify(sender => sender.SendEmergencyAsync(
+            It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<DateTime>(), It.IsAny<string>(), It.IsAny<CancellationToken>(),
+            It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+    }
     [TestMethod]
     [TestCategory("UT043-01")]
     public async Task List_UsesAuthenticatedRecipientAndDoesNotMarkRead()
@@ -1569,6 +1618,7 @@ public sealed class NotificationServiceTests
         public IReadOnlyList<Guid> TargetStaffIds { get; init; } = [];
         public IReadOnlyList<Notification> ClaimedNotifications { get; init; } = [];
         public IReadOnlyList<Guid> AppUserRecipientIds { get; init; } = [];
+        public IReadOnlyList<string> PushTokens { get; init; } = [];
 
         public Task<IReadOnlyList<Guid>> GetAppUserRecipientIdsAsync(
             Guid notificationId,
@@ -1642,7 +1692,7 @@ public sealed class NotificationServiceTests
 
         public Task<IReadOnlyList<string>> GetActivePushTokensAsync(
             IReadOnlyCollection<Guid> appUserIds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([]);
+            Task.FromResult(PushTokens);
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {

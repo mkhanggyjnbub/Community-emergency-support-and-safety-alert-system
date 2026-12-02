@@ -6,6 +6,7 @@ bool shouldShowManagedNotificationPopup(NotificationModel notification) =>
     const {
       'emergency',
       'sos_alert',
+      'support_assignment',
       'rescue_accepted',
       'rescue_cancelled',
       'additional_rescue_accepted',

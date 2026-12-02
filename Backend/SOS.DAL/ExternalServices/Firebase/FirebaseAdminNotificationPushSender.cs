@@ -76,6 +76,7 @@ public sealed class FirebaseAdminNotificationPushSender(
                             {
                                 ChannelId = "emergency_alerts",
                                 Priority = NotificationPriority.HIGH,
+                                Visibility = NotificationVisibility.PUBLIC,
                                 Icon = "ic_stat_notification"
                             }
                         }

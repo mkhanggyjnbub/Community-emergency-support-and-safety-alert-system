@@ -20,7 +20,7 @@ test('User and Staff Google buttons render without machine-local configuration',
       assert.equal(feedback.hidden, true);
     }
     assert.equal(renders, 2);
-    assert.deepEqual(clients, Array(2).fill('461970230588-ge9to4uqs3fjhve0dposoi5j004v1djh.apps.googleusercontent.com'));
+    assert.deepEqual(clients, Array(2).fill('298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com'));
   } finally {
     delete globalThis.google;
   }
