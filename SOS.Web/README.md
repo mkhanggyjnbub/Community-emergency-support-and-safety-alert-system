@@ -51,6 +51,13 @@ to `dist/` and embeds `VITE_API_BASE_URL` in the shared API configuration. It do
 not publish `config/runtimeConfig.local.js`. REST and SignalR use the same origin.
 Without this variable, the local default remains `http://localhost:5080`.
 
+Production builds explicitly disable the optional local-config import, so the
+browser never requests `config/runtimeConfig.local.js` from Render. This also
+applies when previewing `dist/` on localhost. Serving the source directory directly
+still loads the ignored local override as before, including on a LAN/tunnel URL.
+Changing between these modes requires serving the appropriate directory, not
+adding an empty local config file to the production deployment.
+
 Configure the Render Frontend Static Site:
 
 | Setting | Value |
@@ -70,6 +77,20 @@ localhost origins in `appsettings.Development.json`.
 
 Rebuild/redeploy the Frontend after changing its environment variable and
 restart/redeploy the Backend after changing its CORS configuration.
+
+### Console script attribution
+
+The reported `gads-scrapper.js` and `onboarding.js` files are not present or
+referenced in this project's source, dependencies declared in `package.json`,
+or the static build. Their filenames alone do not identify the owner. Open the
+Console source link and inspect the full script URL: `chrome-extension://...`
+identifies a Chromium extension, whereas a URL on the frontend origin needs
+to be traced through Network's Initiator.
+Compare in a fresh browser profile with no extensions if the owner is unclear.
+An external onboarding script's rejected Promise must be fixed in its owner;
+do not add a global `unhandledrejection` filter or suppress Console messages
+in SOS.Web. The production local-config 404 is an application build issue
+addressed by disabling that development-only import above.
 
 ## Shared layout
 

@@ -1,4 +1,6 @@
-if (typeof document !== "undefined") {
+// Static production builds replace DEV with false, including when previewed locally.
+const useLocalRuntimeConfig = import.meta.env?.DEV ?? true;
+if (useLocalRuntimeConfig && typeof document !== "undefined") {
   try {
     const localRuntimeConfig = "./runtimeConfig.local.js";
     await import(/* @vite-ignore */ localRuntimeConfig);
