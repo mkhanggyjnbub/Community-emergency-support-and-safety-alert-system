@@ -24,6 +24,9 @@ class NotificationService {
   Future<void> refreshRegistration() =>
       _firebase.refreshRegistration(_api.registerPushToken);
 
+  bool showForegroundNotification(NotificationModel notification) =>
+      _firebase.showForegroundNotification(notification);
+
   Future<void> signOut() async {
     try {
       await _api.unregisterPushToken();

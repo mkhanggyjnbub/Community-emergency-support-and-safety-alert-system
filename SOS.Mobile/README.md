@@ -30,6 +30,14 @@ project with package name `com.example.community_emergency_sos`, download its
 `google-services.json` to `android/app/`, and rebuild the app. Sign in as a
 Customer or Supporter and allow notifications when Android asks (Android 13+).
 The app creates the high-importance `emergency_alerts` channel at launch.
+SOS notifications are marked visible on the Android lock screen. On the phone,
+allow notifications for this app and allow lock-screen notifications for the
+`emergency_alerts` channel. Android retains channel settings already chosen by
+the user; if a development device previously disabled this channel, re-enable
+it in system settings or reinstall the app to test the default settings.
+High importance can show a heads-up alert, but Android and the device's
+lock-screen, Do Not Disturb and battery settings decide whether the display
+wakes. A powered-off phone cannot receive FCM.
 FCM messages with a notification type show a system notification while the app is open
 and while it is in the background. Android users can change channel importance
 in system settings; a heads-up banner depends on those settings and device

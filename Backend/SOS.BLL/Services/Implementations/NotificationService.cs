@@ -1151,6 +1151,8 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                     dispatcherId);
             }
         }
+        await PushLifecycleAsync(notification, [requestingSupporterId], displayName,
+            "Supporter", cancellationToken);
     }
 
     public async Task QueueSosClosedAsync(
@@ -1437,6 +1439,40 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                     notification.NotificationId,
                     recipientId);
             }
+        }
+        await PushLifecycleAsync(notification, recipientIds, senderName, senderRole,
+            cancellationToken);
+    }
+
+    private async Task PushLifecycleAsync(Notification notification,
+        IReadOnlyCollection<Guid> recipientIds, string senderName, string senderRole,
+        CancellationToken cancellationToken)
+    {
+        if (_pushSender is null || recipientIds.Count == 0) return;
+        try
+        {
+            var tokens = await _notificationRepository.GetActivePushTokensAsync(
+                recipientIds, cancellationToken);
+            if (tokens.Count == 0)
+            {
+                _logger.LogInformation("No active FCM token for lifecycle notification {NotificationId}.",
+                    notification.NotificationId);
+                return;
+            }
+            var result = await _pushSender.SendEmergencyAsync(tokens,
+                notification.NotificationId, notification.Title, notification.Content,
+                senderName, senderRole, notification.CreatedAt,
+                notification.NotificationType, cancellationToken,
+                notification.TargetType, notification.TargetId);
+            if (result.FailedCount > 0)
+                _logger.LogWarning("FCM rejected {FailedCount} lifecycle push requests for {NotificationId}: {Reason}",
+                    result.FailedCount, notification.NotificationId, result.Error);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(exception,
+                "Lifecycle notification {NotificationId} was saved but FCM delivery failed.",
+                notification.NotificationId);
         }
     }
 

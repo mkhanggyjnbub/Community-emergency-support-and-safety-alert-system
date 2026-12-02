@@ -26,6 +26,10 @@ void main() {
       isTrue,
     );
     expect(
+      shouldShowManagedNotificationPopup(notification('support_assignment')),
+      isTrue,
+    );
+    expect(
       shouldShowManagedNotificationPopup(notification('safety_circle_request')),
       isFalse,
     );
