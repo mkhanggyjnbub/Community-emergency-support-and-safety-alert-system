@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:community_emergency_sos/data/repositories/auth_repository.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
+import 'package:community_emergency_sos/models/device_login_verification.dart';
 import 'package:community_emergency_sos/models/login_result.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/auth_provider.dart';
@@ -22,6 +23,69 @@ void main() {
   );
 
   setUpAll(() => registerFallbackValue(user));
+
+  for (final google in [false, true]) {
+    test(
+      '${google ? 'Google' : 'Password'} sign-in establishes a session after device OTP',
+      () async {
+        const challenge = DeviceLoginVerification(
+          'account',
+          'verification-proof',
+        );
+        final repository = _AuthRepositoryMock();
+        final session = _SessionProviderMock();
+        final provider = AuthProvider(
+          repository: repository,
+          sessionProvider: session,
+        );
+        addTearDown(provider.dispose);
+        when(() => repository.login(user.email, 'secret')).thenThrow(challenge);
+        when(() => repository.loginWithGoogle()).thenThrow(challenge);
+        when(
+          () => repository.sendDeviceLoginOtp(challenge),
+        ).thenAnswer((_) async {});
+        when(
+          () => repository.completeDeviceLogin(challenge),
+        ).thenAnswer((_) async => null);
+        when(
+          () => repository.completeDeviceLogin(challenge, '123456'),
+        ).thenAnswer((_) async => loginResult);
+        when(
+          () => session.establishSession(
+            user,
+            loginResult.accessToken,
+            refreshToken: loginResult.refreshToken,
+          ),
+        ).thenAnswer((_) async {});
+
+        final signedIn = google
+            ? await provider.loginWithGoogle()
+            : await provider.login(user.email, 'secret');
+        expect(signedIn, isFalse);
+        expect(provider.deviceLoginVerification, same(challenge));
+        await provider.completeDeviceVerification(automatic: true);
+        await provider.sendDeviceLoginOtp();
+        expect(provider.deviceLoginOtpSent, isTrue);
+        verifyNever(
+          () => session.establishSession(
+            any(),
+            any(),
+            refreshToken: any(named: 'refreshToken'),
+          ),
+        );
+
+        await provider.completeDeviceVerification(otp: '123456');
+        expect(provider.deviceLoginVerification, isNull);
+        verify(
+          () => session.establishSession(
+            user,
+            loginResult.accessToken,
+            refreshToken: loginResult.refreshToken,
+          ),
+        ).called(1);
+      },
+    );
+  }
 
   test('UT058-01 login establishes the returned session', () async {
     final repository = _AuthRepositoryMock();
@@ -213,6 +277,7 @@ void main() {
   });
 }
 
-class _AuthRepositoryMock extends Mock implements AuthRepository {}
+class _AuthRepositoryMock extends Mock
+    implements AuthRepository, DeviceLoginRepository {}
 
 class _SessionProviderMock extends Mock implements SessionProvider {}
