@@ -2,38 +2,42 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'staff_api.dart';
-import 'staff_workspace.dart';
+import 'package:provider/provider.dart';
+
+import '../../../models/staff_api_error.dart';
+import '../../../models/staff_notification.dart';
+import '../../../providers/notification_provider.dart';
+import '../../../providers/session_provider.dart';
 
 class StaffInboxScreen extends StatefulWidget {
-  const StaffInboxScreen({super.key, required this.workspace});
-
-  final StaffWorkspace workspace;
+  const StaffInboxScreen({super.key});
 
   @override
   State<StaffInboxScreen> createState() => _StaffInboxScreenState();
 }
 
 class _StaffInboxScreenState extends State<StaffInboxScreen> {
+  late final NotificationProvider _notifications;
   bool _detailOpen = false;
 
   @override
   void initState() {
     super.initState();
-    widget.workspace.openNotification.addListener(_openFromSystem);
+    _notifications = context.read<NotificationProvider>();
+    _notifications.openNotification.addListener(_openFromSystem);
     _openFromSystem();
   }
 
   @override
   void dispose() {
-    widget.workspace.openNotification.removeListener(_openFromSystem);
+    _notifications.openNotification.removeListener(_openFromSystem);
     super.dispose();
   }
 
   void _openFromSystem() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _detailOpen) return;
-      final pending = widget.workspace.openNotification;
+      final pending = _notifications.openNotification;
       if (pending.value case final id?) {
         pending.value = null;
         unawaited(_showDetail(id));
@@ -46,22 +50,22 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
     if (_detailOpen) return;
     _detailOpen = true;
     try {
-      final workspace = widget.workspace;
-      final owner = workspace.session;
-      final detail = workspace.readNotification(id);
+      final session = context.read<SessionProvider>();
+      final revision = session.revision;
+      final detail = _notifications.readNotification(id);
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
         builder: (context) => ListenableBuilder(
-          listenable: workspace,
+          listenable: session,
           child: FutureBuilder<StaffNotification>(
             future: detail,
             builder: (context, snapshot) => Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
               child: snapshot.hasError
-                  ? Text(StaffWorkspace.messageFor(snapshot.error!))
+                  ? Text(StaffApiError.messageFor(snapshot.error!))
                   : switch (snapshot.data) {
                       final item? => SingleChildScrollView(
                         child: Column(
@@ -89,7 +93,7 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
             ),
           ),
           builder: (context, child) =>
-              workspace.session?.id == owner?.id && owner != null
+              session.session != null && session.revision == revision
               ? child!
               : const Padding(
                   padding: EdgeInsets.all(24),
@@ -99,7 +103,7 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
       );
     } finally {
       _detailOpen = false;
-      if (mounted && widget.workspace.openNotification.value != null) {
+      if (mounted && _notifications.openNotification.value != null) {
         _openFromSystem();
       }
     }
@@ -107,7 +111,8 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final workspace = widget.workspace;
+    final notifications = context.watch<NotificationProvider>();
+    final session = context.watch<SessionProvider>();
     final primary = Theme.of(context).colorScheme.primary;
     return Scaffold(
       appBar: AppBar(
@@ -116,12 +121,12 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh notifications',
-            onPressed: workspace.loading ? null : workspace.onResume,
+            onPressed: notifications.loading ? null : notifications.onResume,
             icon: const Icon(Icons.refresh_rounded),
           ),
           IconButton(
             tooltip: 'Sign out',
-            onPressed: workspace.signingOut ? null : workspace.signOut,
+            onPressed: session.signingOut ? null : session.signOut,
             icon: const Icon(Icons.logout_rounded),
           ),
         ],
@@ -132,11 +137,11 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
             child: RefreshIndicator(
-              onRefresh: workspace.refreshInbox,
+              onRefresh: notifications.refreshInbox,
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
-                  if (workspace.inboxError case final error?)
+                  if (notifications.error case final error?)
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -148,11 +153,11 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
                         ),
                       ),
                     ),
-                  if (workspace.notifications.isEmpty)
+                  if (notifications.notifications.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: Center(
-                        child: workspace.loading
+                        child: notifications.loading
                             ? const CircularProgressIndicator()
                             : Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -164,7 +169,7 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    workspace.inboxError == null
+                                    notifications.error == null
                                         ? 'No notifications yet'
                                         : 'Could not load notifications',
                                   ),
@@ -176,10 +181,10 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                       sliver: SliverList.separated(
-                        itemCount: workspace.notifications.length,
+                        itemCount: notifications.notifications.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
-                          final item = workspace.notifications[index];
+                          final item = notifications.notifications[index];
                           return Card(
                             color: item.isRead
                                 ? Colors.white

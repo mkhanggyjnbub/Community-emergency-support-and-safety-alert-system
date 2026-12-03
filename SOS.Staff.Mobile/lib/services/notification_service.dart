@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-class StaffPush {
+class NotificationService {
   static const title = 'Community SOS Staff';
   static const body = 'You have a new notification.';
   static final _channel = AndroidNotificationChannel(
