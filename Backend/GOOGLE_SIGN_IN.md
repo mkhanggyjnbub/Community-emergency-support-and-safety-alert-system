@@ -20,6 +20,54 @@ is already unique and `password_hash` / `phone_number` are nullable.
    `GoogleAuth__ClientIds__0`. Add further accepted audiences by index only when required.
    An empty configuration rejects Google sign-in; it does not disable audience checks.
 
+### Current OAuth project and Render environment
+
+The Web client ID shared by Android, SOS.Web and the API is
+`298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com`.
+Android passes it as `serverClientId`, so the API validates that Web audience,
+not an Android debug/release client ID. Signature, issuer and expiry validation
+remain enabled in `GoogleIdentityVerifier`.
+
+Set these environment variables on the Render **Backend** service:
+
+| Variable | Value |
+| --- | --- |
+| `GoogleAuth__ClientIds__0` | `298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com` |
+| `Cors__AllowedOrigins__0` | `https://community-emergency-support-and-safety.onrender.com` |
+
+Update any other `GoogleAuth__ClientIds__N` override that still contains the old
+Web ID; remove duplicate old-Web entries rather than leaving that audience accepted.
+The existing Desktop audience at index 1 remains
+`461970230588-t5448tfcgq1g3qdgh2ousgqilmalfrdo.apps.googleusercontent.com`
+to preserve Windows login. If Render already overrides `GoogleAuth__ClientIds__1`
+for Windows, keep that Desktop value. Migrating Windows to the new project would
+also require a Desktop OAuth client; do not substitute the new Web client for it.
+
+On the Render **Frontend Static Site**, retain
+`VITE_API_BASE_URL=https://sos-api-4v5z.onrender.com`.
+No Google environment variable is required there: the static build includes the
+public ID from `SOS.Web/config/apiConfig.js`. `GOOGLE_SERVER_CLIENT_ID` is a Flutter
+compile-time define in `SOS.Mobile/config/render.json`, not a Render API variable.
+Restart/redeploy Backend and rebuild/redeploy Frontend after updating configuration;
+rebuild/reinstall Mobile to replace the ID embedded in existing APKs.
+
+Register these Authorized JavaScript origins on the new **Web OAuth client**:
+
+- `https://community-emergency-support-and-safety.onrender.com` (production Web).
+- `http://localhost` and `http://localhost:3000` (the README's local Web server).
+- If using those alternative local URLs: `http://127.0.0.1:3000`,
+  `http://localhost:5500`, `http://127.0.0.1:5500`,
+  `http://localhost:8080`, `http://127.0.0.1:8080`.
+
+Origins contain no page path or trailing slash. The current Google Identity
+Services integration uses a JavaScript callback, so no Authorized redirect URI
+is required for this flow. The API origin is not a JavaScript origin for the
+separately hosted Web client. Google setup reference:
+https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid.
+
+Firebase FCM keeps its existing project/configuration; Google OAuth uses the new
+project independently. No Firebase Authentication or client secret is added.
+
 ### Testing the same Android APK against another backend computer
 
 Keep the APK installed; running Flutter on the second computer would replace it
@@ -58,8 +106,36 @@ If another computer has old GoogleAuth values, update those overrides as well.
 
 OAuth client IDs are public configuration. Never place a client secret or service-account
 key in a frontend. Only basic Google identity is requested; no Google API access is needed.
-The Flutter button uses native authentication on Android/iOS; Flutter Web/Windows are
-not supported by this button. Use SOS.Web for browser sign-in.
+The Flutter button uses native authentication on Android/iOS and the existing
+Desktop OAuth flow on Windows. Windows retains its separate Desktop client and
+credential configuration. Flutter Web is not supported by this button; use SOS.Web
+for browser sign-in.
+
+### Verification after the Web client migration (2026-12-02)
+
+- Backend build: passed, zero warnings/errors. Backend tests: 1,251 passed,
+  34 integration tests skipped (external test services/configuration required).
+- Web build and 483 tests passed, including the check that Web, Mobile defaults,
+  Render JSON, WAN release profile and Backend use the same Web audience.
+  Both login pages and their modules returned HTTP 200 from the built site.
+- Android release build using `--dart-define-from-file=config/render.json` passed.
+  APK: `../SOS.Mobile/build/app/outputs/flutter-apk/app-release.apk`.
+  The available SDK was Flutter 3.44.4 / Dart 3.12.2; the team's pinned WAN
+  distribution profile remains Flutter 3.50.0 and was not changed.
+  The APK retains `com.example.community_emergency_sos` and its existing local
+  release key. `apksigner verify` passed; the actual certificate SHA-1 is
+  `4D:F6:4D:F7:C9:EE:6A:75:4C:0C:6D:D2:F6:9B:E1:B7:2F:CB:37:F2`.
+  Use this actual certificate when comparing the new Android Release OAuth client.
+- All 525 Flutter tests passed. Full analyzer reports one warning and 14 info
+  diagnostics outside this configuration change; the format check reports
+  18 existing files requiring formatting. No unrelated files were reformatted.
+- No Google audience overrides were found in local .NET user secrets, process,
+  User/Machine environment, VS Code settings or a Web runtime config.
+- `google-services.json` / `GoogleService-Info.plist` were absent locally and
+  were not created or modified. Firebase FCM delivery was not tested.
+- Browser host was unavailable, so visual/Console checks could not run.
+  Real Google account sign-in, Cloud Console registrations and deployed Render
+  environment values still require verification after redeployment.
 
 ## API and account behavior
 

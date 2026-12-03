@@ -28,6 +28,7 @@ class FirebaseService {
   StreamSubscription<RemoteMessage>? _openedSubscription;
   StreamSubscription<String>? _tokenSubscription;
   final Set<String> _handledTapIds = {};
+  final Set<String> _shownNotificationIds = {};
   bool _localInitialized = false;
   bool _localLaunchConsumed = false;
   int _generation = 0;
@@ -68,9 +69,7 @@ class FirebaseService {
         final notification = _toNotification(message);
         if (notification == null) return;
         onNotification(notification);
-        if (!kIsWeb && Platform.isAndroid) {
-          unawaited(_showAndroidNotification(notification));
-        }
+        showForegroundNotification(notification);
       });
       _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen((
         message,
@@ -86,11 +85,13 @@ class FirebaseService {
         });
       });
 
+      var tokenRegistered = false;
       final token = await messaging.getToken();
       if (generation != _generation) return false;
       if (token != null && token.isNotEmpty) {
         try {
           await registerToken(token);
+          tokenRegistered = true;
         } catch (error) {
           debugPrint('Unable to register push token: $error');
         }
@@ -111,7 +112,7 @@ class FirebaseService {
           if (notification != null) _handleTap(notification, onTap);
         }
       }
-      return true;
+      return tokenRegistered;
     } catch (error) {
       debugPrint('Firebase messaging is unavailable: $error');
       return false;
@@ -160,14 +161,25 @@ class FirebaseService {
             channelDescription: _channelDescription,
             importance: Importance.high,
             priority: Priority.high,
+            visibility: NotificationVisibility.public,
             icon: 'ic_stat_notification',
           ),
         ),
         payload: jsonEncode(_toPayload(notification)),
       );
     } catch (error) {
+      _shownNotificationIds.remove(notification.id);
       debugPrint('Unable to show Android notification: $error');
     }
+  }
+
+  /// SignalR and FCM can report the same saved notification in either order.
+  bool showForegroundNotification(NotificationModel notification) {
+    if (kIsWeb || !Platform.isAndroid || !_localInitialized) return false;
+    if (_shownNotificationIds.add(notification.id)) {
+      unawaited(_showAndroidNotification(notification));
+    }
+    return true;
   }
 
   void _handleTap(
@@ -244,6 +256,7 @@ class FirebaseService {
     _openedSubscription = null;
     _tokenSubscription = null;
     _handledTapIds.clear();
+    _shownNotificationIds.clear();
     if (deleteToken && _messaging != null) {
       try {
         await _messaging!.deleteToken();

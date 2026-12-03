@@ -152,7 +152,6 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
   late final EmergencyContactDispatcher _emergencyContactDispatcher;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final Set<String> _shownManagedNotificationIds = <String>{};
-  bool _pushAvailable = false;
 
   @override
   void initState() {
@@ -216,6 +215,9 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       realtime: _notificationRealtime,
       onRealtimeNotification: (notification) {
         final currentRole = _sessionProvider.currentUser?.userType;
+        final systemBanner =
+            _hasPushPresentation(notification.type) &&
+            _deviceNotificationService.showForegroundNotification(notification);
         if (notification.type == 'support_assignment' &&
             currentRole == 'Supporter') {
           unawaited(_rescueProvider.load());
@@ -225,7 +227,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
         }
         if (notification.type == 'sos_alert') {
           unawaited(_rescueProvider.load());
-          if (!_pushAvailable &&
+          if (!systemBanner &&
               _sessionProvider.currentUser?.userType == 'Supporter') {
             unawaited(_sosAlertSound.play(notification.id));
           }
@@ -239,7 +241,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
         }
         if (SosAlertSoundService.isSosEndedNotification(notification.type) &&
             currentRole == 'Supporter' &&
-            !_pushAvailable) {
+            !systemBanner) {
           unawaited(
             _sosAlertSound.play(
               notification.id,
@@ -249,13 +251,13 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
         }
         if (notification.type == 'sos_completion_confirmation' &&
             isSupportedSosRequesterRole(currentRole) &&
-            !_pushAvailable) {
+            !systemBanner) {
           _showSosCompletionConfirmation(notification);
         }
         if (notification.type == 'sos_support_continued' &&
             currentRole == 'Supporter') {
           unawaited(_rescueProvider.load());
-          if (!_pushAvailable) {
+          if (!systemBanner) {
             unawaited(
               _sosAlertSound.play(
                 notification.id,
@@ -275,9 +277,9 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
           );
         }
         if (notification.type == 'evidence_access_requested') {
-          if (!_pushAvailable) _showEvidenceAccessRequestPopup(notification);
+          if (!systemBanner) _showEvidenceAccessRequestPopup(notification);
         } else if (shouldShowManagedNotificationPopup(notification)) {
-          if (!_pushAvailable || !_hasPushPresentation(notification.type)) {
+          if (!systemBanner) {
             _showManagedNotificationPopup(notification);
           }
         }
@@ -408,7 +410,6 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       final previousOwner = _boundSessionUserId;
       _boundSessionVersion = _sessionProvider.sessionVersion;
       _shownManagedNotificationIds.clear();
-      _pushAvailable = false;
       _sosAlertSound.clearSession();
       _apiClient.cancelBackgroundReads();
       _apiClient.setBackgroundPaused(false);
@@ -441,7 +442,6 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
     if (remoteUserId == _liveSharingUserId) return;
     _liveSharingUserId = remoteUserId;
     if (remoteUserId == null) {
-      _pushAvailable = false;
       unawaited(_deviceNotificationService.stop());
       unawaited(_mapProvider.stopRealtime());
       unawaited(_liveSharing.clearSession());
@@ -460,18 +460,12 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
         'Supporter',
       }.contains(_sessionProvider.currentUser?.userType)) {
         unawaited(
-          _deviceNotificationService
-              .start(
-                (notification) => _notificationProvider
-                    .receiveExternalNotification(notification),
-                onTap: (notification) =>
-                    unawaited(_openPushNotification(notification)),
-              )
-              .then((available) {
-                if (mounted && _liveSharingUserId == remoteUserId) {
-                  _pushAvailable = available;
-                }
-              }),
+          _deviceNotificationService.start(
+            (notification) =>
+                _notificationProvider.receiveExternalNotification(notification),
+            onTap: (notification) =>
+                unawaited(_openPushNotification(notification)),
+          ),
         );
       }
     }
@@ -479,8 +473,11 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
 
   static bool _hasPushPresentation(String type) => const {
     'emergency',
+    'sos_alert',
+    'additional_rescue_support',
     'evidence_access_requested',
     'rescue_accepted',
+    'support_assignment',
     'rescue_cancelled',
     'additional_rescue_accepted',
     'sos_safe',

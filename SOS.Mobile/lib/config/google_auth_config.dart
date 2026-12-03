@@ -3,7 +3,7 @@ abstract final class GoogleAuthConfig {
   static const serverClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
     defaultValue:
-        '461970230588-ge9to4uqs3fjhve0dposoi5j004v1djh.apps.googleusercontent.com',
+        '298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com',
   );
   static const desktopClientId = String.fromEnvironment(
     'GOOGLE_DESKTOP_CLIENT_ID',

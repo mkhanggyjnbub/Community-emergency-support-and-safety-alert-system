@@ -145,7 +145,7 @@ SOS và xử lý account domain/liên kết như trước.
 
 Google Cloud cần kiểm tra thủ công:
 
-- Web OAuth client mặc định: 461970230588-ge9to4uqs3fjhve0dposoi5j004v1djh.apps.googleusercontent.com.
+- Web OAuth client mặc định: 298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com.
 - Android package: com.example.community_emergency_sos.
 - Android OAuth client cho từng SHA-1 debug/release đúng chứng chỉ thực tế.
 - SHA-1 debug đọc từ keystore mặc định trên máy trong phiên này:

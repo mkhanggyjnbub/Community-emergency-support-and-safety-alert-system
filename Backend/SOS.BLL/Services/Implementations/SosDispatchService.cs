@@ -285,7 +285,12 @@ public sealed class SosDispatchService(
         try
         {
             var tokens = await notifications.GetActivePushTokensAsync(userIds, cancellationToken);
-            if (tokens.Count == 0) return;
+            if (tokens.Count == 0)
+            {
+                logger.LogInformation("No active FCM token for SOS notification {NotificationId} recipients.",
+                    notification.NotificationId);
+                return;
+            }
             var result = await pushSender.SendEmergencyAsync(tokens, notification.NotificationId,
                 notification.Title, notification.Content, "Community SOS", "System",
                 notification.CreatedAt, notification.NotificationType, cancellationToken,

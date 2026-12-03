@@ -30,6 +30,14 @@ project with package name `com.example.community_emergency_sos`, download its
 `google-services.json` to `android/app/`, and rebuild the app. Sign in as a
 Customer or Supporter and allow notifications when Android asks (Android 13+).
 The app creates the high-importance `emergency_alerts` channel at launch.
+SOS notifications are marked visible on the Android lock screen. On the phone,
+allow notifications for this app and allow lock-screen notifications for the
+`emergency_alerts` channel. Android retains channel settings already chosen by
+the user; if a development device previously disabled this channel, re-enable
+it in system settings or reinstall the app to test the default settings.
+High importance can show a heads-up alert, but Android and the device's
+lock-screen, Do Not Disturb and battery settings decide whether the display
+wakes. A powered-off phone cannot receive FCM.
 FCM messages with a notification type show a system notification while the app is open
 and while it is in the background. Android users can change channel importance
 in system settings; a heads-up banner depends on those settings and device
@@ -127,6 +135,7 @@ with `--dart-define=API_BASE_URL=...` and
 | `API_CONNECTION` | `wan` |
 | `API_BASE_URL` | `https://sos-api-4v5z.onrender.com/api` |
 | `SIGNALR_HUB_URL` | `https://sos-api-4v5z.onrender.com/hubs/safety-alerts` |
+| `GOOGLE_SERVER_CLIENT_ID` | `298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com` |
 
 Run these commands from `SOS.Mobile/`:
 
@@ -161,6 +170,16 @@ WAN validation requires **both** endpoints; passing only `API_BASE_URL` is
 insufficient. The existing `ApiConfig`, REST client and SignalR service read the
 profile via compile-time defines. Change the profile and rebuild when the backend
 URL changes. The file contains public configuration only; do not add credentials.
+
+Google sign-in uses the same public Web OAuth client ID for local debug builds
+(`lib/config/google_auth_config.dart`), this Render profile, and the WAN release
+script (`tools/wan_build_profile.json`). A `--dart-define=GOOGLE_SERVER_CLIENT_ID`
+override takes precedence over the default; update old launch/build overrides
+when switching projects, then rebuild. This is a Flutter compile-time setting,
+not an environment variable on the Render API service. Android OAuth clients
+identify the existing package and debug/release certificates; their client IDs
+are not used as `GOOGLE_SERVER_CLIENT_ID`. Google OAuth is independent of the
+existing Firebase FCM project; keep `google-services.json` and signing keys unchanged.
 
 ## View Map
 

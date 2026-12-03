@@ -102,6 +102,9 @@ public sealed class SupporterCoordinationService(ISupporterCoordinationRepositor
                             if (sent.FailedCount > 0)
                                 logger.LogWarning("FCM rejected {FailedCount} assignment push requests for {AssignmentId}.",
                                     sent.FailedCount, result.AssignmentId);
+                        } else {
+                            logger.LogInformation("No active FCM token for Supporter {SupporterId} on assignment {AssignmentId}.",
+                                request.SupporterId, result.AssignmentId);
                         }
                     } catch (Exception exception) when (exception is not OperationCanceledException) {
                         logger.LogWarning(exception, "Assignment {AssignmentId} was saved but FCM delivery failed.",

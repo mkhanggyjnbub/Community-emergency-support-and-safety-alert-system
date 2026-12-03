@@ -8,8 +8,11 @@ const apiBaseUrl = process.env.VITE_API_BASE_URL?.trim() || "";
 const configPath = join(webDirectory, "config", "apiConfig.js");
 const config = await readFile(configPath, "utf8");
 const environmentExpression = "import.meta.env?.VITE_API_BASE_URL";
-if (!config.includes(environmentExpression)) {
-  throw new Error("API configuration is missing the VITE_API_BASE_URL expression.");
+const developmentExpression = "import.meta.env?.DEV";
+for (const expression of [environmentExpression, developmentExpression]) {
+  if (!config.includes(expression)) {
+    throw new Error(`API configuration is missing the ${expression} expression.`);
+  }
 }
 
 // Only clean the fixed build output inside SOS.Web.
@@ -29,6 +32,8 @@ for (const entry of ["index.html", "assets", "components", "config", "css", "js"
 // public API origin at build time without introducing a bundler.
 await writeFile(
   join(outputDirectory, "config", "apiConfig.js"),
-  config.replaceAll(environmentExpression, () => JSON.stringify(apiBaseUrl)),
+  config
+    .replaceAll(environmentExpression, () => JSON.stringify(apiBaseUrl))
+    .replaceAll(developmentExpression, "false"),
 );
 console.log("Static Web build written to SOS.Web/dist.");
