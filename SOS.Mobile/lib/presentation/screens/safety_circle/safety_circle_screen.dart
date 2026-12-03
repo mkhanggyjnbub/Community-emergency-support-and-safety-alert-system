@@ -7,6 +7,7 @@ import '../../../providers/map_provider.dart';
 import '../../../providers/credibility_provider.dart';
 import '../../../providers/safety_circle_provider.dart';
 import '../../../services/live_location_sharing_service.dart';
+import '../../../services/location_service.dart';
 import '../../components/app_page_chrome.dart';
 import '../../components/main_page_header.dart';
 import '../../components/display_skeleton.dart';
@@ -42,6 +43,8 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
       return;
     }
     if (!mounted) return;
+    if (!await _ensureSharingPermission(sharing)) return;
+    if (!mounted) return;
     final duration = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
@@ -64,6 +67,58 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
       ),
     );
     if (duration != null) await sharing.start(duration);
+  }
+
+  Future<bool> _ensureSharingPermission(
+    LiveLocationSharingService sharing,
+  ) async {
+    try {
+      await sharing.ensureSharingPermission();
+      return true;
+    } on LocationPermissionSettingsRequired catch (error) {
+      if (!mounted) return false;
+      final open = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Allow background location'),
+          content: Text(
+            '${error.message}\n\nChoose Location → Allow all the time, then return and try again.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Open settings'),
+            ),
+          ],
+        ),
+      );
+      if (open == true && mounted) {
+        final opened = await sharing.openLocationPermissionSettings();
+        if (!opened && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not open location settings.')),
+          );
+        }
+      }
+      return false;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is StateError
+                  ? error.message.toString()
+                  : 'Could not check location permission.',
+            ),
+          ),
+        );
+      }
+      return false;
+    }
   }
 
   Future<void> _openDetail({bool own = false, String? circleId}) async {
@@ -291,6 +346,8 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                             circles.consentPending(membership.id)
                         ? null
                         : (value) async {
+                            final sharing = context
+                                .read<LiveLocationSharingService>();
                             if (value &&
                                 !await ensureCredibilityFeatureAccess(
                                   context,
@@ -300,6 +357,11 @@ class _SafetyCircleScreenState extends State<SafetyCircleScreen> {
                                 )) {
                               return;
                             }
+                            if (value &&
+                                !await _ensureSharingPermission(sharing)) {
+                              return;
+                            }
+                            if (!mounted) return;
                             await circles.changeConsent(membership.id, value);
                           },
                   ),

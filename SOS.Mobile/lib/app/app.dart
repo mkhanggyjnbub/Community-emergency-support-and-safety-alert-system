@@ -210,80 +210,100 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       _notificationApi,
     );
     _sessionProvider.beforeSignOut = _deviceNotificationService.signOut;
-    _notificationProvider = NotificationProvider(
-      RemoteNotificationRepository(_notificationApi),
-      realtime: _notificationRealtime,
-      onRealtimeNotification: (notification) {
-        final currentRole = _sessionProvider.currentUser?.userType;
-        final systemBanner =
-            _hasPushPresentation(notification.type) &&
-            _deviceNotificationService.showForegroundNotification(notification);
-        if (notification.type == 'support_assignment' &&
-            currentRole == 'Supporter') {
-          unawaited(_rescueProvider.load());
+    void handleIncomingNotification(
+      NotificationModel notification, {
+      required bool fromSync,
+    }) {
+      final currentRole = _sessionProvider.currentUser?.userType;
+      final appIsForeground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      final systemBanner =
+          !fromSync &&
+          appIsForeground &&
+          _hasPushPresentation(notification.type) &&
+          _deviceNotificationService.showForegroundNotification(notification);
+      final suppressDuplicateAlert =
+          systemBanner ||
+          (!fromSync && !appIsForeground) ||
+          (fromSync &&
+              !const {
+                'evidence_access_requested',
+                'sos_completion_confirmation',
+              }.contains(notification.type));
+      if (notification.type == 'support_assignment' &&
+          currentRole == 'Supporter') {
+        unawaited(_rescueProvider.load());
+      }
+      if (notification.type.startsWith('safety_circle_')) {
+        unawaited(_safetyCircleProvider.refreshFromRealtime());
+      }
+      if (notification.type == 'sos_alert') {
+        unawaited(_rescueProvider.load());
+        if (!suppressDuplicateAlert &&
+            _sessionProvider.currentUser?.userType == 'Supporter') {
+          unawaited(_sosAlertSound.play(notification.id));
         }
-        if (notification.type.startsWith('safety_circle_')) {
-          unawaited(_safetyCircleProvider.refreshFromRealtime());
-        }
-        if (notification.type == 'sos_alert') {
-          unawaited(_rescueProvider.load());
-          if (!systemBanner &&
-              _sessionProvider.currentUser?.userType == 'Supporter') {
-            unawaited(_sosAlertSound.play(notification.id));
-          }
-        }
-        if (notification.type == 'rescue_accepted') {
-          _sosProvider.receiveSupporterAccepted(
-            notificationId: notification.id,
-            sosRequestId: notification.targetId,
-            supporterName: notification.senderName,
-          );
-        }
-        if (SosAlertSoundService.isSosEndedNotification(notification.type) &&
-            currentRole == 'Supporter' &&
-            !systemBanner) {
+      }
+      if (notification.type == 'rescue_accepted') {
+        _sosProvider.receiveSupporterAccepted(
+          notificationId: notification.id,
+          sosRequestId: notification.targetId,
+          supporterName: notification.senderName,
+        );
+      }
+      if (SosAlertSoundService.isSosEndedNotification(notification.type) &&
+          currentRole == 'Supporter' &&
+          !suppressDuplicateAlert) {
+        unawaited(
+          _sosAlertSound.play(
+            notification.id,
+            assetPath: SosAlertSoundService.safeAssetPath,
+          ),
+        );
+      }
+      if (notification.type == 'sos_completion_confirmation' &&
+          isSupportedSosRequesterRole(currentRole) &&
+          !suppressDuplicateAlert) {
+        _showSosCompletionConfirmation(notification);
+      }
+      if (notification.type == 'sos_support_continued' &&
+          currentRole == 'Supporter') {
+        unawaited(_rescueProvider.load());
+        if (!suppressDuplicateAlert) {
           unawaited(
             _sosAlertSound.play(
               notification.id,
-              assetPath: SosAlertSoundService.safeAssetPath,
+              assetPath: SosAlertSoundService.supportContinuedAssetPath,
             ),
           );
         }
-        if (notification.type == 'sos_completion_confirmation' &&
-            isSupportedSosRequesterRole(currentRole) &&
-            !systemBanner) {
-          _showSosCompletionConfirmation(notification);
+      }
+      if (const {
+            'sos_completion_confirmed',
+            'sos_completion_auto_closed',
+          }.contains(notification.type) &&
+          isSupportedSosRequesterRole(currentRole) &&
+          notification.targetId != null) {
+        unawaited(_sosProvider.receiveCompletionClosed(notification.targetId!));
+      }
+      if (notification.type == 'evidence_access_requested') {
+        if (!suppressDuplicateAlert) {
+          _showEvidenceAccessRequestPopup(notification);
         }
-        if (notification.type == 'sos_support_continued' &&
-            currentRole == 'Supporter') {
-          unawaited(_rescueProvider.load());
-          if (!systemBanner) {
-            unawaited(
-              _sosAlertSound.play(
-                notification.id,
-                assetPath: SosAlertSoundService.supportContinuedAssetPath,
-              ),
-            );
-          }
+      } else if (shouldShowManagedNotificationPopup(notification)) {
+        if (!suppressDuplicateAlert) {
+          _showManagedNotificationPopup(notification);
         }
-        if (const {
-              'sos_completion_confirmed',
-              'sos_completion_auto_closed',
-            }.contains(notification.type) &&
-            isSupportedSosRequesterRole(currentRole) &&
-            notification.targetId != null) {
-          unawaited(
-            _sosProvider.receiveCompletionClosed(notification.targetId!),
-          );
-        }
-        if (notification.type == 'evidence_access_requested') {
-          if (!systemBanner) _showEvidenceAccessRequestPopup(notification);
-        } else if (shouldShowManagedNotificationPopup(notification)) {
-          if (!systemBanner) {
-            _showManagedNotificationPopup(notification);
-          }
-        }
-      },
+      }
+    }
+
+    _notificationProvider = NotificationProvider(
+      RemoteNotificationRepository(_notificationApi),
+      realtime: _notificationRealtime,
+      onRealtimeNotification: (notification) =>
+          handleIncomingNotification(notification, fromSync: false),
+      onSyncedNotification: (notification) =>
+          handleIncomingNotification(notification, fromSync: true),
     );
     _authProvider = AuthProvider(
       repository: RemoteAuthRepository(
