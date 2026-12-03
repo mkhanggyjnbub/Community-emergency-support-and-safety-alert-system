@@ -87,14 +87,40 @@ class StaffApi {
     required String password,
     required String platform,
     required String deviceIdentifier,
+  }) => _login(
+    'auth/login',
+    platform: platform,
+    deviceIdentifier: deviceIdentifier,
+    credentials: {'username': email, 'password': password},
+  );
+
+  Future<StaffSession> loginWithGoogle({
+    required String idToken,
+    required String platform,
+    required String deviceIdentifier,
+    String existingPassword = '',
+  }) => _login(
+    'auth/google',
+    platform: platform,
+    deviceIdentifier: deviceIdentifier,
+    credentials: {
+      'idToken': idToken,
+      if (existingPassword.isNotEmpty) 'existingPassword': existingPassword,
+    },
+  );
+
+  Future<StaffSession> _login(
+    String path, {
+    required String platform,
+    required String deviceIdentifier,
+    required Map<String, String> credentials,
   }) async => StaffSession.fromJson(
     _data(
       await _send(
         'POST',
-        'auth/login',
+        path,
         body: {
-          'username': email,
-          'password': password,
+          ...credentials,
           'deviceIdentifier': deviceIdentifier,
           'deviceName': 'Community SOS Staff',
           'platform': platform,
@@ -191,9 +217,12 @@ class StaffApi {
         throw StaffApiError(switch (response.statusCode) {
           401 when path == 'auth/login' =>
             'Check your staff email and password.',
+          401 when path == 'auth/google' =>
+            'Use a Google account associated with your Staff account.',
           401 => 'Your staff session has expired.',
           403 => 'This account cannot access the staff app.',
           404 => 'This item is no longer available.',
+          409 when path == 'auth/google' => 'Use the linked Google account, or enter your existing Staff password to link it.',
           429 => 'Too many requests. Try again in a moment.',
           _ => 'The server could not complete the request.',
         }, response.statusCode);

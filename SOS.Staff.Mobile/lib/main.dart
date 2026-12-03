@@ -63,6 +63,7 @@ class _StaffAppState extends State<StaffApp> with WidgetsBindingObserver {
           }
           return StaffLoginScreen(
             signIn: _workspace.signIn,
+            signInWithGoogle: _workspace.signInWithGoogle,
             signingIn: _workspace.signingIn,
             error: _workspace.loginError,
           );

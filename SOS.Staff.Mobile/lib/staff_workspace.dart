@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:signalr_netcore/signalr_client.dart';
 
 import 'staff_api.dart';
+import 'staff_google_sign_in.dart';
 import 'staff_push.dart';
 
 class StaffWorkspace extends ChangeNotifier {
@@ -20,6 +21,7 @@ class StaffWorkspace extends ChangeNotifier {
   final StaffApi _api;
   final FlutterSecureStorage _storage;
   final _push = StaffPush();
+  final _google = StaffGoogleSignIn();
   final openNotification = ValueNotifier<String?>(null);
   StaffSession? session;
   bool restoring = true;
@@ -57,24 +59,40 @@ class StaffWorkspace extends ChangeNotifier {
     }
   }
 
-  Future<void> signIn(String email, String password) async {
+  String get _platform => switch (defaultTargetPlatform) {
+    TargetPlatform.android => 'android',
+    TargetPlatform.iOS => 'ios',
+    _ => 'web',
+  };
+
+  Future<void> signIn(String email, String password) => _signIn(() async {
+    return _api.login(
+      email: email,
+      password: password,
+      platform: _platform,
+      deviceIdentifier: await _installationId(),
+    );
+  });
+
+  Future<void> signInWithGoogle(String existingPassword) => _signIn(() async {
+    final token = await _google.authenticate();
+    if (token == null || _disposed) return null;
+    return _api.loginWithGoogle(
+      idToken: token,
+      platform: _platform,
+      deviceIdentifier: await _installationId(),
+      existingPassword: existingPassword,
+    );
+  });
+
+  Future<void> _signIn(Future<StaffSession?> Function() authenticate) async {
     if (signingIn || signingOut || _disposed) return;
     signingIn = true;
     loginError = null;
     notifyListeners();
     try {
-      final platform = switch (defaultTargetPlatform) {
-        TargetPlatform.android => 'android',
-        TargetPlatform.iOS => 'ios',
-        _ => 'web',
-      };
-      final result = await _api.login(
-        email: email,
-        password: password,
-        platform: platform,
-        deviceIdentifier: await _installationId(),
-      );
-      if (_disposed) return;
+      final result = await authenticate();
+      if (_disposed || result == null) return;
       await _save(result);
       if (_disposed) return;
       _revision++;

@@ -4,11 +4,13 @@ class StaffLoginScreen extends StatefulWidget {
   const StaffLoginScreen({
     super.key,
     required this.signIn,
+    required this.signInWithGoogle,
     this.signingIn = false,
     this.error,
   });
 
   final Future<void> Function(String email, String password) signIn;
+  final Future<void> Function(String existingPassword) signInWithGoogle;
   final bool signingIn;
   final String? error;
 
@@ -32,6 +34,12 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     if (widget.signingIn || _formKey.currentState?.validate() != true) return;
     FocusScope.of(context).unfocus();
     await widget.signIn(_email.text.trim(), _password.text);
+  }
+
+  Future<void> _submitGoogle() async {
+    if (widget.signingIn) return;
+    FocusScope.of(context).unfocus();
+    await widget.signInWithGoogle(_password.text);
   }
 
   @override
@@ -306,9 +314,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                             ),
                           ),
                           OutlinedButton.icon(
-                            onPressed: () => _showStatus(
-                              'Google sign-in is not available in this preview.',
-                            ),
+                            onPressed: widget.signingIn ? null : _submitGoogle,
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size.fromHeight(52),
                               shape: buttonShape,

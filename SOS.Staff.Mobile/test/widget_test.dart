@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:community_emergency_sos_staff/main.dart';
 import 'package:community_emergency_sos_staff/staff_api.dart';
 import 'package:community_emergency_sos_staff/staff_inbox_screen.dart';
+import 'package:community_emergency_sos_staff/staff_login_screen.dart';
 import 'package:community_emergency_sos_staff/staff_workspace.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -149,6 +150,69 @@ void main() {
       final session = await api.login(
         email: 'staff@example.test',
         password: 'test-password',
+        platform: 'android',
+        deviceIdentifier: 'staff-device',
+      );
+      expect(session.accessToken, 'staff-access');
+    },
+  );
+
+  testWidgets('Google sign-in can start without an email or password', (
+    tester,
+  ) async {
+    String? existingPassword;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StaffLoginScreen(
+          signIn: (_, _) async => fail('Unexpected password sign-in'),
+          signInWithGoogle: (password) async {
+            existingPassword = password;
+          },
+        ),
+      ),
+    );
+    final google = find.text('Sign in with Google');
+    await tester.ensureVisible(google);
+    await tester.tap(google);
+    await tester.pumpAndSettle();
+    expect(existingPassword, '');
+    expect(find.text('Enter your staff email address.'), findsNothing);
+  });
+
+  test(
+    'Google sign-in sends the ID token in the Staff account domain',
+    () async {
+      final api = StaffApi(
+        client: MockClient((request) async {
+          expect(request.url.path, '/api/auth/google');
+          expect(request.method, 'POST');
+          expect(jsonDecode(request.body), {
+            'idToken': 'test-google-id-token',
+            'existingPassword': 'test-existing-password',
+            'deviceIdentifier': 'staff-device',
+            'deviceName': 'Community SOS Staff',
+            'platform': 'android',
+            'loginType': 'STAFF',
+          });
+          return http.Response(
+            jsonEncode({
+              'data': {
+                'loginType': 'STAFF',
+                'userId': 'staff',
+                'fullName': 'Staff member',
+                'role': 'Dispatcher',
+                'token': 'staff-access',
+                'refreshToken': 'staff-refresh',
+              },
+            }),
+            200,
+          );
+        }),
+      );
+      addTearDown(api.close);
+      final session = await api.loginWithGoogle(
+        idToken: 'test-google-id-token',
+        existingPassword: 'test-existing-password',
         platform: 'android',
         deviceIdentifier: 'staff-device',
       );
