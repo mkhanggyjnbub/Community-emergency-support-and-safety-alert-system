@@ -1,4 +1,5 @@
 import '../../components/community_logo.dart';
+import 'device_login_verification_card.dart';
 import 'pending_registration_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -53,7 +54,10 @@ class _LoginScreenState extends State<LoginScreen> {
       // Google sign-in does not require the email/password form to be valid.
       // The optional password is used only for secure existing-account linking.
       final signedIn = await auth.loginWithGoogle(_passwordController.text);
-      if (mounted && !signedIn && auth.errorMessage == null) {
+      if (mounted &&
+          !signedIn &&
+          auth.errorMessage == null &&
+          auth.deviceLoginVerification == null) {
         setState(
           () => _googleFeedback =
               'Google sign-in was canceled or did not complete. Please try again.',
@@ -65,7 +69,28 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (context.select<AuthProvider, bool>(
+      (auth) => auth.deviceLoginVerification != null,
+    )) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: const DeviceLoginVerificationCard(),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return _buildLogin(context);
+  }
+
+  Widget _buildLogin(BuildContext context) => Scaffold(
     backgroundColor: AppPalette.ground,
     body: DecoratedBox(
       decoration: const BoxDecoration(

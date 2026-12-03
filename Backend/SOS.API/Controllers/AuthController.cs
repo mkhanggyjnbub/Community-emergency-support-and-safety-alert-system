@@ -28,8 +28,7 @@ public sealed class AuthController : ControllerBase
     public async Task<ActionResult<ApiResponse<LoginResponse>>> GoogleLogin(
         [FromBody] GoogleLoginRequest request, CancellationToken cancellationToken)
     {
-        var response = await _authService.GoogleLoginAsync(request, cancellationToken);
-        return Ok(ApiResponse<LoginResponse>.Ok(response));
+        return await SignInAsync(() => _authService.GoogleLoginAsync(request, cancellationToken));
     }
 
     [AllowAnonymous]
@@ -42,8 +41,61 @@ public sealed class AuthController : ControllerBase
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await _authService.LoginAsync(request, cancellationToken);
-        return Ok(ApiResponse<LoginResponse>.Ok(response));
+        return await SignInAsync(() => _authService.LoginAsync(request, cancellationToken));
+    }
+
+    private async Task<ActionResult<ApiResponse<LoginResponse>>> SignInAsync(Func<Task<LoginResponse>> login)
+    {
+        if (ControllerContext.HttpContext is { } context) context.Response.Headers.CacheControl = "no-store";
+        try { return Ok(ApiResponse<LoginResponse>.Ok(await login())); }
+        catch (DeviceLoginVerificationRequiredException exception)
+        {
+            return Accepted(ApiResponse<DeviceLoginVerification>.Ok(exception.Verification, "Device sign-in verification required."));
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("device-login/otp")]
+    public async Task<IActionResult> SendDeviceLoginOtp(DeviceLoginProof proof, CancellationToken cancellationToken)
+    {
+        await _authService.SendDeviceLoginOtpAsync(proof, cancellationToken);
+        return NoContent();
+    }
+
+    [AllowAnonymous]
+    [HttpPost("device-login/complete")]
+    public async Task<IActionResult> CompleteDeviceLogin(DeviceLoginProof proof, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var session = await _authService.CompleteDeviceLoginAsync(proof, cancellationToken);
+        return session is null ? Accepted(ApiResponse<object>.Ok(new { waiting = true })) :
+            Ok(ApiResponse<LoginResponse>.Ok(session));
+    }
+
+    [Authorize]
+    [HttpGet("device-login/pending")]
+    public async Task<IActionResult> PendingDeviceLogin(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!TryGetDeviceLoginSession(out var accountId, out var sessionId)) return Forbid();
+        var pending = await _authService.GetPendingDeviceLoginAsync(accountId, sessionId, cancellationToken);
+        return Ok(ApiResponse<PendingDeviceLogin?>.Ok(pending));
+    }
+
+    [Authorize]
+    [HttpPost("device-login/decision")]
+    public async Task<IActionResult> DecideDeviceLogin(DeviceLoginDecision decision, CancellationToken cancellationToken)
+    {
+        if (!TryGetDeviceLoginSession(out var accountId, out var sessionId)) return Forbid();
+        await _authService.DecideDeviceLoginAsync(accountId, sessionId, decision, cancellationToken);
+        return NoContent();
+    }
+
+    private bool TryGetDeviceLoginSession(out Guid accountId, out Guid sessionId)
+    {
+        sessionId = Guid.Empty;
+        return TryGetCurrentIdentity(out accountId, out var type) && type == AuthConstants.UserLoginType &&
+            Guid.TryParse(User.FindFirstValue(AuthConstants.SessionIdClaim), out sessionId);
     }
 
     [AllowAnonymous]

@@ -14,6 +14,16 @@ class AuthApi {
 
   Future<Object?> login(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/login', body: request);
+  Future<Object?> sendDeviceLoginOtp(Map<String, Object?> request) =>
+      _client.post('${ApiConstants.auth}/device-login/otp', body: request);
+  Future<Object?> completeDeviceLogin(Map<String, Object?> request) =>
+      _client.post('${ApiConstants.auth}/device-login/complete', body: request);
+  Future<Object?> pendingDeviceLogin() =>
+      _client.get('${ApiConstants.auth}/device-login/pending');
+  Future<Object?> decideDeviceLogin(String id, bool approved) => _client.post(
+    '${ApiConstants.auth}/device-login/decision',
+    body: {'id': id, 'approved': approved},
+  );
 
   Future<Object?> refreshToken(Map<String, Object?> request) =>
       _client.post('${ApiConstants.auth}/refresh', body: request);

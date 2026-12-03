@@ -69,7 +69,9 @@ class FirebaseService {
         final notification = _toNotification(message);
         if (notification == null) return;
         onNotification(notification);
-        showForegroundNotification(notification);
+        if (notification.type != 'device_login_approval') {
+          showForegroundNotification(notification);
+        }
       });
       _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen((
         message,
