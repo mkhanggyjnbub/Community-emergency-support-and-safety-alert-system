@@ -6,11 +6,66 @@ import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:community_emergency_sos/data/remote/auth_api.dart';
 import 'package:community_emergency_sos/data/repositories/remote_auth_repository.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
+import 'package:community_emergency_sos/models/device_login_verification.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test(
+    'device approval response requires email OTP without re-sending credentials',
+    () async {
+      final paths = <String>[];
+      final client = ApiClient(
+        client: MockClient((request) async {
+          final path = request.url.path.split('/').last;
+          paths.add(path);
+          if (path == 'login') {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'accountId': 'account', 'verificationToken': 'proof'},
+              }),
+              202,
+            );
+          }
+          final proof = jsonDecode(request.body);
+          expect(proof['accountId'], 'account');
+          expect(proof['verificationToken'], 'proof');
+          expect(proof.containsKey('password'), isFalse);
+          if (path == 'otp') return http.Response('', 204);
+          expect(proof['otp'], '123456');
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'userId': 'account',
+                'fullName': 'Mobile User',
+                'token': 'confirmed-access',
+                'refreshToken': 'confirmed-refresh',
+              },
+            }),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+      final repository = RemoteAuthRepository(AuthApi(client));
+      await expectLater(
+        repository.login('mobile@example.test', 'secret'),
+        throwsA(isA<DeviceLoginVerification>()),
+      );
+      const challenge = DeviceLoginVerification('account', 'proof');
+      await repository.sendDeviceLoginOtp(challenge);
+      final confirmed = await repository.completeDeviceLogin(
+        challenge,
+        '123456',
+      );
+      expect(confirmed?.accessToken, 'confirmed-access');
+      expect(paths, ['login', 'otp', 'complete']);
+    },
+  );
+
   for (final status in [307, 404, 405]) {
     test(
       'email login exposes HTTP $status without leaking response data',

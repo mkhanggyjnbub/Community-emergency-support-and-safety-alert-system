@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/repositories/auth_repository.dart';
 import '../models/app_failure.dart';
+import '../models/device_login_verification.dart';
 import '../models/password_status.dart';
 import 'session_provider.dart';
 
@@ -14,6 +15,9 @@ class AuthProvider extends ChangeNotifier {
 
   final AuthRepository repository;
   final SessionProvider _sessionProvider;
+  DeviceLoginVerification? deviceLoginVerification;
+  bool deviceLoginOtpSent = false;
+  bool _checkingDeviceLogin = false;
 
   PendingRegistration? pendingRegistration;
   String? registrationRecoveryWarning;
@@ -92,6 +96,9 @@ class AuthProvider extends ChangeNotifier {
       );
       _succeed();
       return true;
+    } on DeviceLoginVerification catch (verification) {
+      _beginDeviceVerification(verification);
+      return false;
     } catch (error) {
       _fail(error);
       return false;
@@ -110,9 +117,88 @@ class AuthProvider extends ChangeNotifier {
       );
       _succeed();
       return true;
+    } on DeviceLoginVerification catch (verification) {
+      _beginDeviceVerification(verification);
+      return false;
     } catch (error) {
       _fail(error);
       return false;
+    }
+  }
+
+  void _beginDeviceVerification(DeviceLoginVerification verification) {
+    deviceLoginVerification = verification;
+    deviceLoginOtpSent = false;
+    _succeed();
+  }
+
+  void cancelDeviceVerification() {
+    if (_isLoading || _checkingDeviceLogin) return;
+    deviceLoginVerification = null;
+    deviceLoginOtpSent = false;
+    _succeed();
+  }
+
+  Future<void> sendDeviceLoginOtp() async {
+    final challenge = deviceLoginVerification;
+    final source = repository;
+    if (_isLoading || challenge == null || source is! DeviceLoginRepository) {
+      return;
+    }
+    final devices = source as DeviceLoginRepository;
+    _begin();
+    try {
+      await devices.sendDeviceLoginOtp(challenge);
+      if (_disposed || deviceLoginVerification != challenge) return;
+      deviceLoginOtpSent = true;
+      _succeed();
+    } catch (error) {
+      if (_disposed || deviceLoginVerification != challenge) return;
+      _fail(error);
+    }
+  }
+
+  Future<void> completeDeviceVerification({
+    String? otp,
+    bool automatic = false,
+  }) async {
+    final challenge = deviceLoginVerification;
+    final source = repository;
+    if (_isLoading ||
+        _checkingDeviceLogin ||
+        challenge == null ||
+        source is! DeviceLoginRepository) {
+      return;
+    }
+    final devices = source as DeviceLoginRepository;
+    _checkingDeviceLogin = true;
+    if (!automatic) _begin();
+    try {
+      final result = await devices.completeDeviceLogin(challenge, otp);
+      if (_disposed || deviceLoginVerification != challenge) return;
+      if (result != null) {
+        await _sessionProvider.establishSession(
+          result.user,
+          result.accessToken,
+          refreshToken: result.refreshToken,
+        );
+        deviceLoginVerification = null;
+        deviceLoginOtpSent = false;
+      }
+      if (!automatic || result != null) _succeed();
+    } on AppFailure catch (error) {
+      if (_disposed || deviceLoginVerification != challenge) return;
+      if (error.statusCode == 401 || error.statusCode == 409) {
+        deviceLoginVerification = null;
+        deviceLoginOtpSent = false;
+        _fail(error);
+      } else if (!automatic) {
+        _fail(error);
+      }
+    } catch (error) {
+      if (!automatic && !_disposed) _fail(error);
+    } finally {
+      _checkingDeviceLogin = false;
     }
   }
 

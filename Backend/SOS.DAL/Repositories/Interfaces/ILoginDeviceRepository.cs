@@ -5,6 +5,8 @@ namespace SOS.DAL.Repositories.Interfaces;
 public interface ILoginDeviceRepository : IGenericRepository<LoginDevice>
 {
     Task<LoginDevice?> FindByRefreshHashAsync(string hash, CancellationToken cancellationToken = default);
+    Task<LoginDevice?> FindLatestActiveMobileAsync(Guid ownerId, DateTime now,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
     Task RevokeAllAsync(Guid ownerId, bool isStaff, DateTime now, CancellationToken cancellationToken = default);
     Task<bool> SetPushTokenAsync(Guid sessionId, Guid ownerId, bool isStaff, string token,
         DateTime updatedAt, CancellationToken cancellationToken = default) => throw new NotSupportedException();

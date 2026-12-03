@@ -20,6 +20,124 @@ public sealed class AuthServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 29, 1, 0, 0, TimeSpan.Zero);
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task NewMobileLogin_EmailOtpCompletesOnceAndRevokesOnlyLatestSession(bool useGoogle)
+    {
+        var user = EnabledUser();
+        user.GoogleSub = "google-user";
+        var devices = new LoginDeviceRepositoryStub();
+        var first = AddMobileDevice(devices, user, "first", Now.AddDays(-2), Now.AddDays(2));
+        var latest = AddMobileDevice(devices, user, "latest", Now.AddDays(-1), Now.AddDays(2));
+        var email = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            emailSender: email, devices: devices, google: new GoogleVerifierStub(new("google-user", user.Email, user.FullName, true, true)),
+            deviceChallenges: new DeviceLoginChallengeStoreStub());
+
+        var required = await Assert.ThrowsExactlyAsync<DeviceLoginVerificationRequiredException>(() => useGoogle
+            ? service.GoogleLoginAsync(new() { IdToken = "verified-by-stub", Platform = "android", DeviceIdentifier = "new" })
+            : service.LoginAsync(MobileLogin(user.Email, "new")));
+        var proof = new DeviceLoginProof(user.AppUserId, required.Verification.VerificationToken);
+
+        Assert.HasCount(2, devices.Devices);
+        Assert.IsNull(await service.GetPendingDeviceLoginAsync(user.AppUserId, first.LoginDeviceId, default));
+        Assert.IsNotNull(await service.GetPendingDeviceLoginAsync(user.AppUserId, latest.LoginDeviceId, default));
+        Assert.IsNull(await service.CompleteDeviceLoginAsync(proof, default));
+        Assert.AreEqual(0, email.SendCallCount);
+
+        await service.SendDeviceLoginOtpAsync(proof, default);
+        Assert.AreEqual(user.Email, email.LastTo);
+        var otp = email.LastOtp;
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.CompleteDeviceLoginAsync(proof with { Otp = "000000" }, default));
+        Assert.IsNull(latest.RevokedAt);
+        Assert.IsNotNull(await service.CompleteDeviceLoginAsync(proof with { Otp = otp }, default));
+
+        Assert.HasCount(3, devices.Devices);
+        Assert.IsNull(first.RevokedAt);
+        Assert.IsNotNull(latest.RevokedAt);
+        Assert.AreEqual(2, email.SendCallCount);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.CompleteDeviceLoginAsync(proof with { Otp = otp }, default));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task NewMobileLogin_OnlyPreviousSessionCanApproveOrDecline(bool approve)
+    {
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var previous = AddMobileDevice(devices, user, "previous", Now.AddDays(-1), Now.AddDays(2));
+        var email = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            emailSender: email, devices: devices, deviceChallenges: new DeviceLoginChallengeStoreStub());
+        var required = await Assert.ThrowsExactlyAsync<DeviceLoginVerificationRequiredException>(() =>
+            service.LoginAsync(MobileLogin(user.Email, "new")));
+        var pending = await service.GetPendingDeviceLoginAsync(user.AppUserId, previous.LoginDeviceId, default);
+        Assert.IsNotNull(pending);
+        var decision = new DeviceLoginDecision(pending.Id, approve);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.DecideDeviceLoginAsync(user.AppUserId, Guid.NewGuid(), decision, default));
+        await service.DecideDeviceLoginAsync(user.AppUserId, previous.LoginDeviceId, decision, default);
+        Assert.IsNull(previous.RevokedAt);
+
+        var proof = new DeviceLoginProof(user.AppUserId, required.Verification.VerificationToken);
+        if (approve)
+        {
+            Assert.IsNotNull(await service.CompleteDeviceLoginAsync(proof, default));
+            Assert.IsNotNull(previous.RevokedAt);
+            Assert.AreEqual(1, email.SendCallCount);
+        }
+        else
+        {
+            await Assert.ThrowsExactlyAsync<ConflictException>(() => service.SendDeviceLoginOtpAsync(proof, default));
+            Assert.IsNull(previous.RevokedAt);
+            Assert.HasCount(1, devices.Devices);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true, false, 1)]
+    [DataRow(true, true, 0)]
+    [DataRow(false, false, 1)]
+    public async Task DirectMobileLogin_EmailsForNewOrExpiredDevice(bool known, bool active, int expectedEmails)
+    {
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        if (known)
+            AddMobileDevice(devices, user, "returning", Now.AddDays(-2), active ? Now.AddDays(1) : Now.AddDays(-1));
+        var email = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            emailSender: email, devices: devices, deviceChallenges: new DeviceLoginChallengeStoreStub());
+
+        var session = await service.LoginAsync(MobileLogin(user.Email, "returning"));
+        Assert.AreEqual(user.AppUserId, session.UserId);
+        Assert.AreEqual(expectedEmails, email.SendCallCount);
+    }
+
+    private static LoginRequest MobileLogin(string email, string deviceIdentifier) => new()
+    {
+        Username = email, Password = "valid-password", LoginType = "USER", Platform = "android",
+        DeviceIdentifier = deviceIdentifier
+    };
+
+    private static LoginDevice AddMobileDevice(LoginDeviceRepositoryStub devices, AppUser user, string identifier,
+        DateTimeOffset createdAt, DateTimeOffset expiresAt)
+    {
+        var device = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId, Platform = "android", DeviceIdentifier = identifier,
+            CreatedAt = createdAt.UtcDateTime, LastSeenAt = createdAt.UtcDateTime, ExpiresAt = expiresAt.UtcDateTime
+        };
+        devices.Devices.Add(device);
+        return device;
+    }
+
     // UT001-01 verifies both issued tokens and the lifetime of the persisted Android session.
     [TestMethod]
     [TestCategory("UT001-01")]
@@ -2613,7 +2731,8 @@ public sealed class AuthServiceTests
         EmailSenderStub? emailSender = null,
         TestTimeProvider? timeProvider = null,
         LoginDeviceRepositoryStub? devices = null, IGoogleIdentityVerifier? google = null,
-        ILogger<AuthService>? logger = null, INotificationRepository? notifications = null) =>
+        ILogger<AuthService>? logger = null, INotificationRepository? notifications = null,
+        IDeviceLoginChallengeStore? deviceChallenges = null) =>
         new(
             userRepository,
             staffRepository,
@@ -2628,7 +2747,8 @@ public sealed class AuthServiceTests
             new VerifyOtpRequestValidator(),
             new ChangePasswordRequestValidator(),
             new ResetPasswordRequestValidator(),
-            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher(), logger, google, notifications);
+            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher(), logger, google, notifications,
+            deviceChallenges: deviceChallenges);
 
     private sealed class GoogleVerifierStub(GoogleIdentity identity) : IGoogleIdentityVerifier
     {
@@ -3029,7 +3149,7 @@ public sealed class AuthServiceTests
                     : null);
         }
 
-        public Task<bool> ExistsAsync(
+        public virtual Task<bool> ExistsAsync(
             Expression<Func<TEntity, bool>> predicate,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(entity is not null && predicate.Compile()(entity));
@@ -3083,6 +3203,12 @@ public sealed class AuthServiceTests
         public int FindByRefreshHashCallCount { get; private set; }
         public int TrackedLookupCallCount { get; private set; }
         public override Task AddAsync(LoginDevice entity, CancellationToken cancellationToken = default) { Devices.Add(entity); return Task.CompletedTask; }
+        public override Task<bool> ExistsAsync(Expression<Func<LoginDevice, bool>> predicate, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Devices.Any(predicate.Compile()));
+        public Task<LoginDevice?> FindLatestActiveMobileAsync(Guid ownerId, DateTime now, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Devices.Where(device => device.AppUserId == ownerId && device.RevokedAt == null &&
+                device.ExpiresAt > now && device.Platform is "android" or "ios")
+                .OrderByDescending(device => device.CreatedAt).FirstOrDefault());
         public override Task<LoginDevice?> FirstOrDefaultAsync(Expression<Func<LoginDevice, bool>> predicate, CancellationToken cancellationToken = default)
         {
             TrackedLookupCallCount++;
@@ -3099,6 +3225,19 @@ public sealed class AuthServiceTests
             foreach (var device in Devices.Where(d => (isStaff ? d.StaffId == ownerId : d.AppUserId == ownerId) && d.RevokedAt == null)) device.RevokedAt = now;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class DeviceLoginChallengeStoreStub : IDeviceLoginChallengeStore
+    {
+        private DeviceLoginChallenge? _challenge;
+
+        public Task<DeviceLoginChallenge?> ReadAsync(Guid accountId, CancellationToken ct) => Task.FromResult(_challenge);
+        public Task WriteAsync(Guid accountId, DeviceLoginChallenge challenge, CancellationToken ct)
+        {
+            _challenge = challenge;
+            return Task.CompletedTask;
+        }
+        public Task<bool> ReserveOtpEmailAsync(Guid accountId, TimeSpan cooldown, CancellationToken ct) => Task.FromResult(true);
     }
 
     private sealed class PasswordHasherStub(bool verifyResult) : IPasswordHasher

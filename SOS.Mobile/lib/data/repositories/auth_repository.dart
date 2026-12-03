@@ -1,6 +1,7 @@
 import '../../models/pending_registration.dart';
 import '../../models/login_result.dart';
 import '../../models/password_status.dart';
+import '../../models/device_login_verification.dart';
 
 abstract interface class AuthRepository {
   Future<PasswordStatus> getPasswordStatus();
@@ -34,6 +35,16 @@ abstract interface class AuthRepository {
 // Optional capability for validating an existing access token without rotating it.
 abstract interface class AuthSessionValidator {
   Future<String> validateSession();
+}
+
+abstract interface class DeviceLoginRepository {
+  Future<void> sendDeviceLoginOtp(DeviceLoginVerification verification);
+  Future<LoginResult?> completeDeviceLogin(
+    DeviceLoginVerification verification, [
+    String? otp,
+  ]);
+  Future<PendingDeviceLogin?> pendingDeviceLogin();
+  Future<void> decideDeviceLogin(String id, bool approved);
 }
 
 // Optional capability; existing offline/demo repositories need not implement recovery.

@@ -19,6 +19,24 @@ public sealed class FirebaseAdminNotificationPushSender(
     private const int MaxAttempts = 3;
     private static readonly object AppLock = new();
 
+    public Task SendDeviceLoginApprovalAsync(string token, Guid requestId, DateTime createdAt, CancellationToken cancellationToken) =>
+        GetMessaging().SendAsync(new Message
+        {
+            Token = token,
+            Notification = new FirebaseAdmin.Messaging.Notification
+            {
+                Title = "Yêu cầu đăng nhập từ thiết bị khác",
+                Body = "Mở Community SOS để xác nhận đó có phải là bạn không."
+            },
+            Data = new Dictionary<string, string>
+            {
+                ["notificationId"] = requestId.ToString(),
+                ["notificationType"] = "device_login_approval",
+                ["createdAt"] = createdAt.ToUniversalTime().ToString("O")
+            },
+            Android = new AndroidConfig { TimeToLive = TimeSpan.FromMinutes(10) }
+        }, cancellationToken);
+
     public async Task<PushSendResult> SendEmergencyAsync(
         IReadOnlyCollection<string> tokens, Guid notificationId,
         string title, string content, string senderName, string senderRole, DateTime createdAt,

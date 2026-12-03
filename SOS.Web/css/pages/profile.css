@@ -330,7 +330,6 @@
 .card-header--compact { margin-bottom: .5rem; }
 .profile-modal { position: fixed; inset: 0; z-index: 1200; align-items: center; justify-content: center; padding: 1rem; background: rgba(32, 41, 21, .72); }
 .profile-modal__panel { position: relative; width: min(600px, 100%); max-height: calc(100dvh - 2rem); overflow-y: auto; border-radius: 20px; background: #fff; box-shadow: 0 24px 70px rgba(20, 27, 12, .24); /* taste-skill-ignore: real modal overlay */ }
-.profile-modal__panel--small { max-width: 400px; }
 .profile-modal__header { position: sticky; top: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1.5rem; background: #fff; }
 .profile-modal__header--static { position: static; }
 .profile-modal__title { display: flex; align-items: center; gap: .5rem; margin: 0 0 .5rem; color: var(--primary); font-size: 1.125rem; font-weight: 600; }
@@ -341,8 +340,6 @@
 .profile-photo-field__preview { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; }
 .profile-photo-field__status { position: absolute; right: -4px; bottom: -4px; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; background: #6f8c38; }
 .profile-modal__footer { display: flex; justify-content: flex-end; gap: .75rem; padding: 1rem 1.5rem 1.5rem; background: var(--surface-soft); }
-.profile-qr-frame { display: inline-block; margin-bottom: 1.5rem; padding: 1rem; border-radius: 14px; background: #fff; }
-.profile-connection-code { padding: .75rem; border-radius: 10px; color: var(--primary); background: var(--surface-soft); font-family: monospace; /* taste-skill-ignore: literal connection code */ font-size: 1.25rem; font-weight: 600; letter-spacing: 2px; }
 
 .profile-page .page-content { background: #f5f7ed; }
 .profile-page [data-profile-navigation] { gap: .45rem; padding-top: 2rem; }

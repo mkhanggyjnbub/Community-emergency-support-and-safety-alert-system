@@ -17,7 +17,7 @@ $localPath = Join-Path $mobileRoot 'config/google_auth.local.json'
 if (Test-Path -LiteralPath $localPath) {
     $config = Get-Content -LiteralPath $localPath -Raw | ConvertFrom-Json
 } else {
-    $config = Get-Content -LiteralPath (Join-Path $mobileRoot 'config/google_auth.example.json') -Raw | ConvertFrom-Json
+    $config = [pscustomobject]@{}
 }
 $config | Add-Member -NotePropertyName 'GOOGLE_DESKTOP_CLIENT_ID' -NotePropertyValue $oauth.installed.client_id -Force
 $config | Add-Member -NotePropertyName 'GOOGLE_DESKTOP_CLIENT_SECRET' -NotePropertyValue $oauth.installed.client_secret -Force

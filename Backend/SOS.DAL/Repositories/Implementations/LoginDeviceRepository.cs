@@ -12,6 +12,14 @@ public sealed class LoginDeviceRepository(SosDbContext dbContext)
     public Task<LoginDevice?> FindByRefreshHashAsync(string hash, CancellationToken cancellationToken = default) =>
         Entities.AsNoTracking().FirstOrDefaultAsync(d => d.RefreshTokenHash == hash, cancellationToken);
 
+    public Task<LoginDevice?> FindLatestActiveMobileAsync(Guid ownerId, DateTime now, CancellationToken cancellationToken = default) =>
+        Entities.AsNoTracking()
+            .Where(device => device.AppUserId == ownerId && device.RevokedAt == null && device.ExpiresAt > now
+                && (device.Platform == "android" || device.Platform == "ios"))
+            .OrderByDescending(device => device.CreatedAt)
+            .ThenByDescending(device => device.LoginDeviceId)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task RevokeAllAsync(Guid ownerId, bool isStaff, DateTime now, CancellationToken cancellationToken = default)
     {
         var devices = await Entities.Where(d => (isStaff ? d.StaffId == ownerId : d.AppUserId == ownerId)
