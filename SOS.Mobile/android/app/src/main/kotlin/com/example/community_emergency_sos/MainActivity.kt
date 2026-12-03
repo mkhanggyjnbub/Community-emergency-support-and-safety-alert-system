@@ -17,6 +17,7 @@ import android.os.BatteryManager
 import android.location.Geocoder
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import io.flutter.embedding.android.FlutterActivity
@@ -84,6 +85,36 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "community_emergency_sos/notification_settings")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "openChannelSettings" && call.method != "openAppSettings") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                try {
+                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        Intent(if (call.method == "openChannelSettings")
+                            Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                        else Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            if (call.method == "openChannelSettings")
+                                putExtra(Settings.EXTRA_CHANNEL_ID, EMERGENCY_CHANNEL_ID)
+                        }
+                    } else {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    }
+                    startActivity(intent)
+                    result.success(true)
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")))
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
                 }
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
