@@ -10,7 +10,9 @@ public interface ILoginDeviceRepository : IGenericRepository<LoginDevice>
     Task RevokeAllAsync(Guid ownerId, bool isStaff, DateTime now, CancellationToken cancellationToken = default);
     Task<bool> SetPushTokenAsync(Guid sessionId, Guid ownerId, bool isStaff, string token,
         DateTime updatedAt, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    Task<bool> ClearPushTokenAsync(Guid sessionId, Guid ownerId,
+    Task<IReadOnlyList<string>> GetActiveStaffPushTokensAsync(Guid staffId, DateTime at,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<bool> ClearPushTokenAsync(Guid sessionId, Guid ownerId, bool isStaff,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
     Task ClearInvalidPushTokensAsync(IReadOnlyCollection<string> tokens,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();

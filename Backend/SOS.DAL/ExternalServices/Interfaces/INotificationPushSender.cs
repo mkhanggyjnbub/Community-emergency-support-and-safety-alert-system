@@ -2,6 +2,9 @@ namespace SOS.DAL.ExternalServices.Interfaces;
 
 public interface INotificationPushSender
 {
+    Task SendStaffNotificationAsync(IReadOnlyList<string> tokens, Guid notificationId,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     Task SendDeviceLoginApprovalAsync(string token, Guid requestId, DateTime createdAt, CancellationToken cancellationToken) =>
         Task.CompletedTask;
 
