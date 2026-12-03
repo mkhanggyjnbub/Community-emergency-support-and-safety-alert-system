@@ -102,6 +102,24 @@ class SosApi {
     return serverId;
   }
 
+  Future<void> updateLocation(
+    String sosRequestId, {
+    required double latitude,
+    required double longitude,
+    required double accuracyM,
+    required DateTime capturedAt,
+  }) async {
+    await _client.put(
+      '${ApiConstants.sosRequests}/${Uri.encodeComponent(sosRequestId)}/location',
+      body: {
+        'latitude': latitude,
+        'longitude': longitude,
+        'locationAccuracyM': accuracyM,
+        'locationCapturedAt': capturedAt.toUtc().toIso8601String(),
+      },
+    );
+  }
+
   Future<void> close(
     SosModel request,
     DateTime closedAt, {

@@ -15,6 +15,7 @@ public sealed class StatisticsServiceTests
         public override DateTimeOffset GetUtcNow() => new(2026, 11, 4, 18, 30, 0, TimeSpan.Zero);
     }
     [TestMethod]
+    [TestCategory("UT159-C01")]
     public async Task DefaultRange_UsesVietnamMidnightAndFillsMissingDaysWithoutInventingGrowth()
     {
         repository.Setup(r => r.GetAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), 1, 20, false, It.IsAny<CancellationToken>()))
@@ -32,6 +33,7 @@ public sealed class StatisticsServiceTests
             1, 20, false, It.IsAny<CancellationToken>()), Times.Once);
     }
     [TestMethod]
+    [TestCategory("UT159-C02")]
     public async Task RejectsPartialInvertedFutureOrExcessiveRangesBeforeQuerying()
     {
         foreach (var request in new[] {

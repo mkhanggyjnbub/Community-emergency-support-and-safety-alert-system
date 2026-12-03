@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
 import 'package:community_emergency_sos/data/repositories/sos_countdown_timer_repository.dart';
 import 'package:community_emergency_sos/data/repositories/sos_shortcut_repository.dart';
@@ -15,6 +18,162 @@ import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
 void main() {
+  testWidgets(
+    'live SOS sends the newest GPS sample every five seconds and stops on close',
+    (tester) async {
+      var now = DateTime.now();
+      final repository = _LiveSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final location = _LiveSosLocation();
+      final provider = SosProvider(
+        repository,
+        location,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        () => now,
+      );
+      await provider.initialize();
+      location.emit(_gps(now, 10.1));
+      await tester.pump();
+      expect(repository.sent.map((s) => s.latitude), [10.1]);
+      location.emit(_gps(now.add(const Duration(seconds: 1)), 10.2));
+      location.emit(_gps(now.add(const Duration(seconds: 2)), 10.3));
+      await tester.pump();
+      expect(repository.sent, hasLength(1));
+      expect(provider.activeLatitude, 10.3);
+      expect(
+        repository.requests.single.latitude,
+        10,
+      ); // Original create/outbox payload stays stable.
+      now = now.add(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 5));
+      expect(repository.sent.map((s) => s.latitude), [10.1, 10.3]);
+      await provider.stopActiveSos();
+      await tester.pump();
+      expect(location.positions.hasListener, isFalse);
+      location.emit(_gps(now.add(const Duration(seconds: 1)), 10.4));
+      await tester.pump();
+      expect(repository.sent, hasLength(2));
+      provider.dispose();
+      await location.positions.close();
+    },
+  );
+
+  testWidgets(
+    'live GPS waits for server acknowledgement and keeps latest sample across upload failure',
+    (tester) async {
+      var now = DateTime.now();
+      final repository = _LiveSosRepository()
+        ..requests.add(_FakeSosRepository.sos(acknowledged: false));
+      final location = _LiveSosLocation();
+      final provider = SosProvider(
+        repository,
+        location,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        () => now,
+      );
+      await provider.initialize();
+      location.emit(_gps(now, 10.1));
+      await tester.pump();
+      expect(repository.sent, isEmpty);
+      repository.requests[0] = _FakeSosRepository.sos();
+      repository.uploadError = const ApiException(503, 'Unavailable');
+      await provider.synchronizePendingRequests();
+      await tester.pump();
+      expect(repository.sent, hasLength(1));
+      expect(provider.locationUpdateError, isNotNull);
+      location.emit(_gps(now.add(const Duration(seconds: 1)), 10.2));
+      await tester.pump();
+      repository.uploadError = null;
+      now = now.add(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 5));
+      expect(repository.sent.last.latitude, 10.2);
+      expect(provider.locationUpdateError, isNull);
+      provider.dispose();
+      await location.positions.close();
+    },
+  );
+
+  testWidgets(
+    'late GPS and results from a cleared session cannot overwrite the next session',
+    (tester) async {
+      final now = DateTime.now();
+      final repository = _LiveSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final pending = Completer<void>();
+      repository.uploadWait = pending.future;
+      final location = _LiveSosLocation();
+      final provider = SosProvider(
+        repository,
+        location,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        () => now,
+      );
+      await provider.initialize();
+      location.emit(_gps(now, 10.2));
+      await tester.pump();
+      location.emit(_gps(now.subtract(const Duration(seconds: 1)), 10.1));
+      await tester.pump();
+      expect(provider.activeLatitude, 10.2);
+      provider.clearSession();
+      pending.complete();
+      await tester.pump();
+      expect(provider.activeLatitude, isNull);
+      expect(provider.locationUpdateError, isNull);
+      expect(location.positions.hasListener, isFalse);
+      expect(repository.sent, hasLength(1));
+      provider.dispose();
+      await location.positions.close();
+    },
+  );
+
+  testWidgets(
+    'server completion stops live GPS and closed SOS rejection stops retries',
+    (tester) async {
+      final now = DateTime.now();
+      final repository = _LiveSosRepository()
+        ..requests.add(_FakeSosRepository.sos());
+      final location = _LiveSosLocation();
+      final provider = SosProvider(
+        repository,
+        location,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        () => now,
+      );
+      await provider.initialize();
+      repository.uploadError = const ApiException(409, 'Closed');
+      location.emit(_gps(now, 10.1));
+      await tester.pump();
+      expect(location.positions.hasListener, isFalse);
+      expect(provider.locationUpdateError, contains('rejected'));
+      await tester.pump(const Duration(seconds: 20));
+      expect(repository.sent, hasLength(1));
+      await provider.receiveCompletionClosed(repository.requests.single.id);
+      expect(provider.isSosActive, isFalse);
+      provider.dispose();
+      await location.positions.close();
+    },
+  );
+
   test(
     'initialize restores and updates the current user countdown timer',
     () async {
@@ -221,7 +380,7 @@ void main() {
     },
   );
 
-  testWidgets('does not create SOS before countdown finishes', (tester) async {
+  testWidgets('BR118-01 does not create SOS before countdown finishes', (tester) async {
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
     final provider = SosProvider(repository, _FakeLocationService());
 
@@ -406,7 +565,7 @@ void main() {
     provider.dispose();
   });
 
-  testWidgets('cancelling countdown discards the SOS attempt', (tester) async {
+  testWidgets('BR118-01 cancelling countdown discards the SOS attempt', (tester) async {
     final repository = _FakeSosRepository();
     final provider = SosProvider(repository, _FakeLocationService());
 
@@ -970,5 +1129,50 @@ class _FakeEmergencyContactDispatcher implements EmergencyContactDispatcher {
       callPermissionDenied: false,
       supported: true,
     );
+  }
+}
+
+Position _gps(DateTime time, double latitude) => Position(
+  longitude: 106.7,
+  latitude: latitude,
+  timestamp: time,
+  accuracy: 5,
+  altitude: 0,
+  altitudeAccuracy: 0,
+  heading: 0,
+  headingAccuracy: 0,
+  speed: 0,
+  speedAccuracy: 0,
+);
+
+class _LiveSosLocation extends _FakeLocationService {
+  final positions = StreamController<Position>.broadcast();
+  @override
+  Stream<Position> watchSosPosition() => positions.stream;
+  void emit(Position position) => positions.add(position);
+}
+
+class _LiveSosRepository extends _FakeSosRepository
+    implements SosLocationRepository {
+  final sent =
+      <({String id, double latitude, double longitude, DateTime capturedAt})>[];
+  Object? uploadError;
+  Future<void>? uploadWait;
+  @override
+  Future<void> updateLocation(
+    String sosRequestId, {
+    required double latitude,
+    required double longitude,
+    required double accuracyM,
+    required DateTime capturedAt,
+  }) async {
+    sent.add((
+      id: sosRequestId,
+      latitude: latitude,
+      longitude: longitude,
+      capturedAt: capturedAt,
+    ));
+    if (uploadWait case final wait?) await wait;
+    if (uploadError case final error?) throw error;
   }
 }

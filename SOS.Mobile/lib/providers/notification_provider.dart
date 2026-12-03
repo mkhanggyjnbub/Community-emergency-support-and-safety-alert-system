@@ -79,13 +79,13 @@ class NotificationProvider extends ChangeNotifier {
   }
 
   void receiveExternalNotification(NotificationModel notification) {
-    _knownNotificationIds.add(notification.id);
+    final firstDelivery = _knownNotificationIds.add(notification.id);
     notifications = [
       notification,
       ...notifications.where((item) => item.id != notification.id),
     ];
     notifyListeners();
-    _onRealtimeNotification?.call(notification);
+    if (firstDelivery) _onRealtimeNotification?.call(notification);
   }
 
   Future<void> load() async {

@@ -49,6 +49,7 @@ public sealed class SystemActivityTests
         var request=Guid.NewGuid();Interceptor(Guid.NewGuid(),request).Capture(db);Assert.AreEqual(1,db.SystemActivityLogs.Local.Count);Assert.AreEqual(request,log.RequestId);Assert.AreEqual("COMMENT_DELETE_OWN",log.ActionCode);
     }
     [TestMethod]
+    [TestCategory("UT144-C02")]
     public async Task FiltersAreValidatedAndRawMetadataIsNeverReturned()
     {
         var repository=new Mock<ISystemLogRepository>();

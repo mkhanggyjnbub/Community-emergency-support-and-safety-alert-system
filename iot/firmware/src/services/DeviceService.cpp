@@ -18,9 +18,9 @@ void publishSos(bool active) {
     Connection::publishSos(active);
 }
 
-void sendSignal(bool active) {
+void sendSignal(bool active, uint8_t pulseCount = config::VIBRATION_PULSES) {
     if (active) {
-        if (!activated && !AlertService::isPending() && !AlertService::start()) {
+        if (!activated && !AlertService::isPending() && !AlertService::start(pulseCount)) {
             // Feedback failure must not prevent the emergency request.
             publishSos(true);
         }
@@ -94,7 +94,7 @@ void update() {
     }
     buttonWasPressed = pressed;
 
-    if (FallDetection::update() && !activated) sendSignal(true);
+    if (FallDetection::update() && !activated) sendSignal(true, config::FALL_VIBRATION_PULSES);
     if (AlertService::takeCompleted()) publishSos(true);
     Battery::update();
 }

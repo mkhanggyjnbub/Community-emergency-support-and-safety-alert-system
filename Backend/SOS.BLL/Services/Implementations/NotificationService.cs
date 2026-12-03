@@ -344,6 +344,15 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             throw new KeyNotFoundException("The active login device was not found.");
     }
 
+    public async Task UnregisterPushTokenAsync(Guid actorId, string loginType, Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        if (actorId == Guid.Empty || sessionId == Guid.Empty || loginType != AuthConstants.UserLoginType)
+            throw new ForbiddenException("Push token removal is available only to app users.");
+        if (_loginDevices is null || !await _loginDevices.ClearPushTokenAsync(sessionId, actorId, cancellationToken))
+            throw new KeyNotFoundException("The active login device was not found.");
+    }
+
     public async Task ProcessDueScheduledNotificationsAsync(CancellationToken cancellationToken = default)
     {
         var claimed = await _notificationRepository.ClaimDueScheduledAsync(UtcNow, 20, cancellationToken);
@@ -1142,6 +1151,8 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                     dispatcherId);
             }
         }
+        await PushLifecycleAsync(notification, [requestingSupporterId], displayName,
+            "Supporter", cancellationToken);
     }
 
     public async Task QueueSosClosedAsync(
@@ -1342,6 +1353,23 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                     notification.NotificationId, recipientId);
             }
         }
+        if (_pushSender is not null && appUserRecipientIds.Count > 0)
+        {
+            try
+            {
+                var tokens = await _notificationRepository.GetActivePushTokensAsync(appUserRecipientIds, cancellationToken);
+                if (tokens.Count > 0)
+                    await _pushSender.SendEmergencyAsync(tokens, notification.NotificationId,
+                        notification.Title, notification.Content, displayName, "Customer",
+                        notification.CreatedAt, notification.NotificationType, cancellationToken,
+                        notification.TargetType, notification.TargetId);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(exception, "SOS notification {NotificationId} was saved but FCM delivery failed.",
+                    notification.NotificationId);
+            }
+        }
     }
 
     private static Notification CreateLifecycleNotification(
@@ -1411,6 +1439,40 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                     notification.NotificationId,
                     recipientId);
             }
+        }
+        await PushLifecycleAsync(notification, recipientIds, senderName, senderRole,
+            cancellationToken);
+    }
+
+    private async Task PushLifecycleAsync(Notification notification,
+        IReadOnlyCollection<Guid> recipientIds, string senderName, string senderRole,
+        CancellationToken cancellationToken)
+    {
+        if (_pushSender is null || recipientIds.Count == 0) return;
+        try
+        {
+            var tokens = await _notificationRepository.GetActivePushTokensAsync(
+                recipientIds, cancellationToken);
+            if (tokens.Count == 0)
+            {
+                _logger.LogInformation("No active FCM token for lifecycle notification {NotificationId}.",
+                    notification.NotificationId);
+                return;
+            }
+            var result = await _pushSender.SendEmergencyAsync(tokens,
+                notification.NotificationId, notification.Title, notification.Content,
+                senderName, senderRole, notification.CreatedAt,
+                notification.NotificationType, cancellationToken,
+                notification.TargetType, notification.TargetId);
+            if (result.FailedCount > 0)
+                _logger.LogWarning("FCM rejected {FailedCount} lifecycle push requests for {NotificationId}: {Reason}",
+                    result.FailedCount, notification.NotificationId, result.Error);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(exception,
+                "Lifecycle notification {NotificationId} was saved but FCM delivery failed.",
+                notification.NotificationId);
         }
     }
 
@@ -1594,7 +1656,7 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
                         notification.CreatedByStaff?.Position ?? "System",
                         notification.CreatedAt,
                         NotificationConstants.EmergencyType,
-                        cancellationToken);
+                        cancellationToken, notification.TargetType, notification.TargetId);
                     if (push.FailedCount > 0)
                         _logger.LogWarning("Emergency notification {NotificationId}: {AcceptedCount} push requests accepted and {FailedCount} failed. FCM acceptance does not confirm device receipt.",
                             notification.NotificationId, push.AcceptedCount, push.FailedCount);

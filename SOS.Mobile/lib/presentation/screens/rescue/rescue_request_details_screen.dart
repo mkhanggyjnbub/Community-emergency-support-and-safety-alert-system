@@ -327,6 +327,7 @@ class _RescueRequestDetailsScreenState
       context,
       AppRoutes.map,
       arguments: LocationDetail(
+        sosRequestId: rescue.sosRequestId,
         display: 'SOS location for ${rescue.requesterName}',
         name: 'SOS location',
         address: 'Emergency location shared by the Customer',

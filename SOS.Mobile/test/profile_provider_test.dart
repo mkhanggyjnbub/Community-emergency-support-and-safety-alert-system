@@ -236,7 +236,7 @@ void main() {
   });
 
   test(
-    'rescue mode enables with GPS and disables without requesting GPS',
+    'UT156-C01 rescue mode enables with GPS and disables without requesting GPS',
     () async {
       final sessions = Sessions();
       final session = SessionProvider(sessions);

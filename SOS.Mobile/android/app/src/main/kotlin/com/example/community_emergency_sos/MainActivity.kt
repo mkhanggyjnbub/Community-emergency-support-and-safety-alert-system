@@ -2,6 +2,9 @@ package com.example.community_emergency_sos
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -25,6 +28,7 @@ import java.util.UUID
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "community_emergency_sos/emergency_communication"
+        private const val EMERGENCY_CHANNEL_ID = "emergency_alerts"
         private const val PERMISSION_REQUEST_CODE = 4107
         private const val SMS_RESULT_TIMEOUT_MS = 20_000L
         private const val SMS_PART_INDEX = "partIndex"
@@ -34,6 +38,23 @@ class MainActivity : FlutterActivity() {
     private var requestedSms = false
     private var requestedCall = false
     private var iotBleBridge: IotBleBridge? = null
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(
+                    EMERGENCY_CHANNEL_ID,
+                    "Emergency alerts",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "Urgent Community SOS alerts"
+                    enableVibration(true)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
+            )
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

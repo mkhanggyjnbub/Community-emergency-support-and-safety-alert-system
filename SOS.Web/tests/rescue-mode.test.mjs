@@ -38,7 +38,7 @@ test("enabling Rescue Mode requires GPS, updates availability, and sends locatio
   assert.deepEqual(calls.slice(-2), [["clear", 7], ["availability", false]]);
 });
 
-test("a location upload failure rolls Rescue Mode back to off", async () => {
+test("UT156-C03 a location upload failure rolls Rescue Mode back to off", async () => {
   const availability = [];
   const profiles = {
     updateSupportAvailability: async (value) => {
@@ -58,7 +58,7 @@ test("a location upload failure rolls Rescue Mode back to off", async () => {
   assert.deepEqual(availability, [true, false]);
 });
 
-test("a denied location permission does not enable Rescue Mode", async () => {
+test("UT156-C02 a denied location permission does not enable Rescue Mode", async () => {
   let availabilityCalls = 0;
   const profiles = {
     updateSupportAvailability: async () => { availabilityCalls++; },
@@ -100,7 +100,7 @@ test("a failed disable keeps location refresh active for the server-side enabled
   service.dispose();
 });
 
-test("enabled Rescue Mode renews a stationary Supporter location on a heartbeat", async () => {
+test("UT156-C04 enabled Rescue Mode renews a stationary Supporter location on a heartbeat", async () => {
   const samples = [];
   const clearedIntervals = [];
   let heartbeat;

@@ -209,11 +209,15 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       FirebaseService(),
       _notificationApi,
     );
+    _sessionProvider.beforeSignOut = _deviceNotificationService.signOut;
     _notificationProvider = NotificationProvider(
       RemoteNotificationRepository(_notificationApi),
       realtime: _notificationRealtime,
       onRealtimeNotification: (notification) {
         final currentRole = _sessionProvider.currentUser?.userType;
+        final systemBanner =
+            _hasPushPresentation(notification.type) &&
+            _deviceNotificationService.showForegroundNotification(notification);
         if (notification.type == 'support_assignment' &&
             currentRole == 'Supporter') {
           unawaited(_rescueProvider.load());
@@ -223,7 +227,8 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
         }
         if (notification.type == 'sos_alert') {
           unawaited(_rescueProvider.load());
-          if (_sessionProvider.currentUser?.userType == 'Supporter') {
+          if (!systemBanner &&
+              _sessionProvider.currentUser?.userType == 'Supporter') {
             unawaited(_sosAlertSound.play(notification.id));
           }
         }
@@ -235,7 +240,8 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
           );
         }
         if (SosAlertSoundService.isSosEndedNotification(notification.type) &&
-            currentRole == 'Supporter') {
+            currentRole == 'Supporter' &&
+            !systemBanner) {
           unawaited(
             _sosAlertSound.play(
               notification.id,
@@ -244,18 +250,21 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
           );
         }
         if (notification.type == 'sos_completion_confirmation' &&
-            isSupportedSosRequesterRole(currentRole)) {
+            isSupportedSosRequesterRole(currentRole) &&
+            !systemBanner) {
           _showSosCompletionConfirmation(notification);
         }
         if (notification.type == 'sos_support_continued' &&
             currentRole == 'Supporter') {
           unawaited(_rescueProvider.load());
-          unawaited(
-            _sosAlertSound.play(
-              notification.id,
-              assetPath: SosAlertSoundService.supportContinuedAssetPath,
-            ),
-          );
+          if (!systemBanner) {
+            unawaited(
+              _sosAlertSound.play(
+                notification.id,
+                assetPath: SosAlertSoundService.supportContinuedAssetPath,
+              ),
+            );
+          }
         }
         if (const {
               'sos_completion_confirmed',
@@ -268,9 +277,11 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
           );
         }
         if (notification.type == 'evidence_access_requested') {
-          _showEvidenceAccessRequestPopup(notification);
+          if (!systemBanner) _showEvidenceAccessRequestPopup(notification);
         } else if (shouldShowManagedNotificationPopup(notification)) {
-          _showManagedNotificationPopup(notification);
+          if (!systemBanner) {
+            _showManagedNotificationPopup(notification);
+          }
         }
       },
     );
@@ -449,12 +460,84 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
         'Supporter',
       }.contains(_sessionProvider.currentUser?.userType)) {
         unawaited(
-          _deviceNotificationService.start((notification) {
-            _notificationProvider.receiveExternalNotification(notification);
-          }),
+          _deviceNotificationService.start(
+            (notification) =>
+                _notificationProvider.receiveExternalNotification(notification),
+            onTap: (notification) =>
+                unawaited(_openPushNotification(notification)),
+          ),
         );
       }
     }
+  }
+
+  static bool _hasPushPresentation(String type) => const {
+    'emergency',
+    'sos_alert',
+    'additional_rescue_support',
+    'evidence_access_requested',
+    'rescue_accepted',
+    'support_assignment',
+    'rescue_cancelled',
+    'additional_rescue_accepted',
+    'sos_safe',
+    'sos_cancelled',
+    'sos_support_continued',
+    'sos_completion_confirmation',
+    'sos_completion_confirmed',
+    'sos_completion_auto_closed',
+  }.contains(type);
+
+  Future<void> _openPushNotification(NotificationModel notification) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_sessionProvider.canUseRemoteServices) return;
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null) return;
+    NotificationDetail? detail;
+    try {
+      // The server decides whether this user can still see the notification.
+      detail = await _notificationProvider.open(notification.id);
+    } catch (_) {
+      // A console test message or a removed notification has no detail record.
+    }
+    if (!mounted) return;
+    var destination = AppRoutes.notifications;
+    if (detail != null && !detail.isExpired) {
+      if (detail.type == 'evidence_access_requested') {
+        destination = AppRoutes.evidenceAccess;
+      } else if (detail.targetType == 'sos_request' &&
+          detail.targetId != null &&
+          _sessionProvider.currentUser?.userType == 'Supporter') {
+        if (detail.type == 'support_assignment') {
+          final assignments = navigator.context
+              .read<SupportAssignmentProvider>();
+          await assignments.load();
+          if (assignments.requests.any(
+            (item) =>
+                item.sosId == detail!.targetId &&
+                item.status.toLowerCase() == 'pending',
+          )) {
+            destination = AppRoutes.rescue;
+          }
+        } else {
+          await _rescueProvider.load();
+          if (_rescueProvider.requests.any(
+            (item) =>
+                item.sosRequestId == detail!.targetId &&
+                const {
+                  'pending',
+                  'active',
+                }.contains(item.sosStatus.toLowerCase()),
+          )) {
+            destination = AppRoutes.rescue;
+          }
+        }
+      } else if (detail.targetType == 'sos_request' &&
+          isSupportedSosRequesterRole(_sessionProvider.currentUser?.userType)) {
+        destination = AppRoutes.sosTracking;
+      }
+    }
+    if (mounted) navigator.pushNamed(destination);
   }
 
   void _syncSupporterPresence() {
@@ -478,6 +561,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       _syncSupporterPresence();
       if (_sessionProvider.canUseRemoteServices) {
         unawaited(_notificationProvider.load());
+        unawaited(_deviceNotificationService.refreshRegistration());
       }
     } else {
       unawaited(_notificationRealtime.stopSupporterPresence());

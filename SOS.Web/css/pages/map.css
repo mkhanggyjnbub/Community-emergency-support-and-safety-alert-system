@@ -259,26 +259,60 @@
   animation: sos-map-pulse 1.5s ease-out infinite;
 }
 
+.sos-map-popup {
+  width: min(20rem, calc(100vw - 2rem));
+}
+
+.sos-map-popup .mapboxgl-popup-content {
+  padding: 2.75rem 0.75rem 0.75rem;
+  border-radius: 1rem;
+}
+
+.sos-map-popup .mapboxgl-popup-close-button {
+  top: 0.25rem;
+  right: 0.25rem;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  color: var(--text);
+  font: 600 1.25rem/1 sans-serif;
+}
+
 .sos-request-details {
-  width: min(18rem, calc(100vw - 4rem));
-  padding: 0.25rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
 }
 
 .sos-request-details__image {
   display: block;
   width: 100%;
+  height: auto;
+  max-height: 12rem;
   aspect-ratio: 16 / 9;
   border-radius: 0.65rem;
   background: var(--surface-soft);
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .sos-request-details__list {
   display: grid;
-  grid-template-columns: 6.25rem minmax(0, 1fr);
-  gap: 0.65rem 0.85rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
   margin: 0;
   padding: 1rem 0.25rem 0.35rem;
+}
+
+.sos-request-details__list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.15rem;
 }
 
 .sos-request-details__list dt {

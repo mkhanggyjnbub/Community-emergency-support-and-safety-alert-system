@@ -76,7 +76,7 @@ flutter run --dart-define-from-file=config/render.json
 Build release có kiểm tra chứng chỉ và metadata bằng script WAN hiện có:
 
 ```powershell
-.\tools\build_wan_release_apk.ps1 -ApiBaseUrl 'https://sos-api.onrender.com/api' -SignalRHubUrl 'https://sos-api.onrender.com/hubs/safety-alerts' -BuildNumber 7
+.\tools\build_wan_release_apk.ps1 -ApiBaseUrl 'https://sos-api-4v5z.onrender.com/api' -SignalRHubUrl 'https://sos-api-4v5z.onrender.com/hubs/safety-alerts' -BuildNumber 7
 ```
 
 Chọn BuildNumber cao hơn bản đang cài; có thể thêm `-DryRun` để kiểm tra cấu hình.

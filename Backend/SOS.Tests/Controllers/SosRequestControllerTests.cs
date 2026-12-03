@@ -77,7 +77,8 @@ public sealed class SosRequestControllerTests
     [TestMethod]
     [DataRow(nameof(SosRequestController.ConfirmCompletion))]
     [DataRow(nameof(SosRequestController.ContinueSupport))]
-    public void CompletionResponse_AllowsCustomerAndSupporterRequesters(string methodName)
+    [DataRow(nameof(SosRequestController.UpdateLocation))]
+    public void RequesterActions_AllowCustomerAndSupporterRequesters(string methodName)
     {
         var method = typeof(SosRequestController).GetMethod(methodName);
         var attribute = method?.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
@@ -86,6 +87,32 @@ public sealed class SosRequestControllerTests
 
         Assert.IsNotNull(attribute);
         Assert.AreEqual("Customer,Supporter", attribute.Roles);
+    }
+
+    [TestMethod]
+    public async Task UpdateLocation_UsesAuthenticatedRequesterAndReturnsNoContent()
+    {
+        var requesterId = Guid.NewGuid();
+        var sosId = Guid.NewGuid();
+        var service = new Mock<ISosRequestService>();
+        var controller = new SosRequestController(service.Object, Mock.Of<ISosCompletionService>())
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([
+                        new Claim(ClaimTypes.NameIdentifier, requesterId.ToString())], "test"))
+                }
+            }
+        };
+        var request = new UpdateSosLocationRequest
+        {
+            Latitude = 10.78, Longitude = 106.71, LocationCapturedAt = DateTimeOffset.UtcNow
+        };
+        var result = await controller.UpdateLocation(sosId, request, CancellationToken.None);
+        Assert.IsInstanceOfType<NoContentResult>(result);
+        service.Verify(s => s.UpdateLocationAsync(requesterId, sosId, request, CancellationToken.None), Times.Once);
     }
 
     private sealed class SosRequestServiceStub : ISosRequestService
@@ -122,6 +149,10 @@ public sealed class SosRequestControllerTests
                 Created = true
             });
         }
+
+        public Task UpdateLocationAsync(
+            Guid requesterUserId, Guid sosRequestId, UpdateSosLocationRequest request,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<CloseSosResponse> CloseAsync(
             Guid requesterUserId,

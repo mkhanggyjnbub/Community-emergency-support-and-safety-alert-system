@@ -166,6 +166,7 @@ public sealed class DangerousRouteServiceTests
 
     // UT154-C01: an approved route detail retains its geometry and risk level.
     [TestMethod]
+    [TestCategory("UT154-C01")]
     public async Task GetDangerousRouteAsync_ApprovedRoute_MapsSafetyDetails()
     {
         var route = CreateRoute("approved");
@@ -183,6 +184,7 @@ public sealed class DangerousRouteServiceTests
 
     // UT154-C02: public detail excludes pending data while an explicit moderation read can include it.
     [TestMethod]
+    [TestCategory("UT154-C02")]
     public async Task GetDangerousRouteAsync_PendingRoute_RequiresModerationScope()
     {
         var pending = CreateRoute("pending");

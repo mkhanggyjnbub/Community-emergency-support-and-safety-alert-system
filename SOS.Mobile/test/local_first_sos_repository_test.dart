@@ -18,6 +18,76 @@ void main() {
     registerFallbackValue(StateError('fallback'));
   });
 
+  test(
+    'live location uses acknowledged server ID without changing the create outbox',
+    () async {
+      final request = _sos(serverSosId: 'server-1');
+      final harness = _Harness(sos: request, user: _user());
+      final capturedAt = DateTime.now().toUtc();
+      when(
+        () => harness.api.updateLocation(
+          'server-1',
+          latitude: 10.2,
+          longitude: 106.2,
+          accuracyM: 5,
+          capturedAt: capturedAt,
+        ),
+      ).thenAnswer((_) async {});
+      await harness.repository.updateLocation(
+        'sos-1',
+        latitude: 10.2,
+        longitude: 106.2,
+        accuracyM: 5,
+        capturedAt: capturedAt,
+      );
+      verify(
+        () => harness.api.updateLocation(
+          'server-1',
+          latitude: 10.2,
+          longitude: 106.2,
+          accuracyM: 5,
+          capturedAt: capturedAt,
+        ),
+      ).called(1);
+      expect(request.latitude, 10);
+      verifyNever(() => harness.dao.insertSosWithSyncQueue(any()));
+    },
+  );
+
+  test(
+    'live location rejects foreign users and SOS without acknowledgement',
+    () async {
+      for (final harness in [
+        _Harness(
+          sos: _sos(serverSosId: 'server-1'),
+          user: _user(id: 'other'),
+        ),
+        _Harness(sos: _sos(), user: _user()),
+        _Harness(sos: null, user: _user()),
+      ]) {
+        await expectLater(
+          harness.repository.updateLocation(
+            'sos-1',
+            latitude: 10.2,
+            longitude: 106.2,
+            accuracyM: 5,
+            capturedAt: DateTime.now(),
+          ),
+          throwsStateError,
+        );
+        verifyNever(
+          () => harness.api.updateLocation(
+            any(),
+            latitude: any(named: 'latitude'),
+            longitude: any(named: 'longitude'),
+            accuracyM: any(named: 'accuracyM'),
+            capturedAt: any(named: 'capturedAt'),
+          ),
+        );
+      }
+    },
+  );
+
   test('UT062-01 trySyncRequest marks a successful create', () async {
     final harness = _Harness(sos: _sos(), user: _user());
     harness.stubCreateClaim();

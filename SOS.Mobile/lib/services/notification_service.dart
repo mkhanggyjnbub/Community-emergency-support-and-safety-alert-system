@@ -10,8 +10,28 @@ class NotificationService {
   final FirebaseService _firebase;
   final NotificationApi _api;
 
-  Future<bool> start(ValueChanged<NotificationModel> onEmergency) =>
-      _firebase.start(registerToken: _api.registerPushToken, onEmergency: onEmergency);
+  Future<bool> start(
+    ValueChanged<NotificationModel> onNotification, {
+    required ValueChanged<NotificationModel> onTap,
+  }) => _firebase.start(
+    registerToken: _api.registerPushToken,
+    onNotification: onNotification,
+    onTap: onTap,
+  );
 
   Future<void> stop() => _firebase.stop();
+
+  Future<void> refreshRegistration() =>
+      _firebase.refreshRegistration(_api.registerPushToken);
+
+  bool showForegroundNotification(NotificationModel notification) =>
+      _firebase.showForegroundNotification(notification);
+
+  Future<void> signOut() async {
+    try {
+      await _api.unregisterPushToken();
+    } finally {
+      await _firebase.stop(deleteToken: true);
+    }
+  }
 }

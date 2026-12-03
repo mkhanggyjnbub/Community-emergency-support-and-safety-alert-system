@@ -29,7 +29,7 @@
   font-family:inherit;
   transition:background-color var(--t-hover),border-color var(--t-hover),color var(--t-hover),transform var(--t-hover) var(--ease-out),box-shadow var(--t-hover);
 }
-.app-shell button:not([role="tab"]):not(.map-search__icon-button):not(.map-search__clear):not(.modal-close):not(.profile-modal__close):not(.checkpoint-dialog__close):not(.map-detail-panel__close):not(.notification-compose__close):not(.supporter-picker__close):not(.safety-verification-card__close):not(.password-field button) {
+.app-shell button:not([role="tab"]):not(.map-search__icon-button):not(.map-search__clear):not(.mapboxgl-popup-close-button):not(.modal-close):not(.profile-modal__close):not(.checkpoint-dialog__close):not(.map-detail-panel__close):not(.notification-compose__close):not(.supporter-picker__close):not(.safety-verification-card__close):not(.password-field button) {
   min-height:44px;
   border-radius:12px;
   font-size:14px;

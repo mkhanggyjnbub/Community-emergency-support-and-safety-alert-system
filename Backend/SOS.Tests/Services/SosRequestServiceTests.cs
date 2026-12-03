@@ -948,6 +948,23 @@ public sealed class SosRequestServiceTests
             return Task.FromResult(Entity.SosRequestId == sosRequestId ? Entity : null);
         }
 
+        public Task<bool> TryUpdateLocationAsync(
+            Guid sosRequestId, Guid requesterUserId, Point location, decimal? accuracyM,
+            DateTime capturedAt, CancellationToken cancellationToken = default)
+        {
+            var updated = Entity.SosRequestId == sosRequestId &&
+                Entity.RequesterUserId == requesterUserId &&
+                Entity.Status is "pending" or "active" or "pending_confirmation" &&
+                (Entity.LastLocationCapturedAt ?? Entity.LocationCapturedAt) < capturedAt;
+            if (updated)
+            {
+                Entity.LastLocation = location;
+                Entity.LastLocationCapturedAt = capturedAt;
+                Entity.LocationAccuracyM = accuracyM;
+            }
+            return Task.FromResult(updated);
+        }
+
         public Task<(SosRequest Entity, bool Created)> AddIdempotentAsync(
             SosRequest entity,
             CancellationToken cancellationToken = default)

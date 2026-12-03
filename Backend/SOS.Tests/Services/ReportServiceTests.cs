@@ -469,6 +469,7 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT158-C01")]
     public async Task List_ReturnsAllStatusesByDefaultAndMapsLegacyTargets()
     {
         var rows = new[] {
@@ -499,6 +500,7 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT158-C02")]
     public async Task List_InvalidStatusOrTargetFilterRejected()
     {
         var service = Service();

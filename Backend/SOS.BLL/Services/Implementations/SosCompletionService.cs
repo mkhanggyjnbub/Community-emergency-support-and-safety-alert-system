@@ -302,7 +302,7 @@ public sealed class SosCompletionService(
                 await pushSender.SendEmergencyAsync(
                     tokens, notification.NotificationId, title, content,
                     "Community SOS", "System", notification.CreatedAt,
-                    type, cancellationToken);
+                    type, cancellationToken, notification.TargetType, notification.TargetId);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             { logger.LogWarning(exception, "Completion push notification {NotificationId} failed.", notification.NotificationId); }

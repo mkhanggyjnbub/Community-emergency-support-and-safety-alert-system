@@ -10,11 +10,19 @@ Firmware ESP32-S3 được chuyển từ sketch Arduino `sketch_aug23a`. Bản c
 | Network | `firmware/src/network/Connection.*` xử lý BLE và đọc lệnh SOS. |
 | Configuration | `firmware/src/config.h` tập trung GPIO, UUID và tham số thời gian. |
 
-Thiết bị rung 3 nhịp trước khi gửi `ACTIVE`. Nhấn nút lần nữa hoặc gửi `RESET` hủy rung đang chờ và gửi `RESET`. Nhịp rung chạy trên timer ESP32 để giữ thời gian khi mô hình đang suy luận. Sau khi ngắt kết nối, thiết bị quảng bá lại dưới tên `ESP32-SUPER-MINI`.
+Thiết bị rung 10 nhịp khi phát hiện té ngã bằng cảm biến, hoặc 3 nhịp khi nhấn nút hay nhận lệnh `TRIGGER`, trước khi gửi `ACTIVE`. Mỗi nhịp rung kéo dài 100 ms, nghỉ 1 giây giữa các nhịp; tổng thời gian rung và nghỉ là 10 giây cho té ngã và 2,3 giây cho nút/lệnh. Nhấn nút lần nữa hoặc gửi `RESET` hủy rung đang chờ và gửi `RESET`. Nhịp rung chạy trên timer ESP32 để giữ thời gian khi mô hình đang suy luận. Sau khi ngắt kết nối, thiết bị quảng bá lại dưới tên `ESP32-SUPER-MINI`.
 
 ## Build
 
-Mở `iot/firmware` trong VS Code với PlatformIO IDE hoặc chạy từ gốc repository. Cấu hình tham chiếu dùng ESP32-S3 DevKitC-1, pioarduino cho Arduino-ESP32 3.x và NimBLE-Arduino 2.5.2. Thư viện mô hình Edge Impulse 1.0.2 nằm trong `firmware/lib/`.
+Mở `iot/firmware` trong VS Code với PlatformIO IDE hoặc chạy từ gốc repository. Cấu hình tham chiếu dùng ESP32-S3 DevKitC-1, pioarduino cho Arduino-ESP32 3.x và NimBLE-Arduino 2.5.2. Firmware cần thư viện mô hình Edge Impulse `khangkieuhoang-project-1_inferencing` phiên bản 1.0.2 tại `firmware/lib/`. Đây là thư viện được xuất từ Edge Impulse, không được Git theo dõi.
+
+Nếu clone repository có đầy đủ lịch sử Git, khôi phục đúng bản thư viện đã dùng trước khi chạy build:
+
+```powershell
+git restore --source=286f29947d90f8083433cc08fe78a24e8bbeba4e --worktree -- iot/firmware/lib/khangkieuhoang-project-1_inferencing
+```
+
+Với shallow clone, tải bản xuất Arduino library 1.0.2 của dự án Edge Impulse `khangkieuhoang-project-1`, rồi giải nén vào `iot/firmware/lib/khangkieuhoang-project-1_inferencing/` sao cho thư mục có `library.properties` và `src/khangkieuhoang-project-1_inferencing.h`.
 
 ```powershell
 pio run -d iot/firmware

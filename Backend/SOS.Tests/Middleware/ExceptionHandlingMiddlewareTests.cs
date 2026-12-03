@@ -76,6 +76,7 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
+    [TestCategory("UT140-C01")]
     public async Task ValidationException_Returns400WithAllErrors()
     {
         var (status, body) = await RunAsync(new RequestValidationException(["a", "b"]));
@@ -182,6 +183,7 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
+    [TestCategory("UT140-C01")]
     public async Task UnexpectedException_Returns500WithGenericMessage()
     {
         var (status, body) = await RunAsync(new InvalidOperationException("secret db detail"));
