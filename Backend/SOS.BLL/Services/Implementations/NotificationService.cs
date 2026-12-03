@@ -334,22 +334,25 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
         Guid actorId, string loginType, Guid sessionId, RegisterPushTokenRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (actorId == Guid.Empty || sessionId == Guid.Empty || loginType != AuthConstants.UserLoginType)
-            throw new ForbiddenException("Push notification registration is available only to app users.");
+        if (actorId == Guid.Empty || sessionId == Guid.Empty ||
+            loginType is not (AuthConstants.UserLoginType or AuthConstants.StaffLoginType))
+            throw new ForbiddenException("A valid account session is required to register for push notifications.");
         var token = request.Token?.Trim() ?? string.Empty;
         if (token.Length is < 20 or > 4096)
             throw new RequestValidationException("The push notification token is invalid.");
         if (_loginDevices is null || !await _loginDevices.SetPushTokenAsync(
-                sessionId, actorId, false, token, UtcNow, cancellationToken))
+                sessionId, actorId, loginType == AuthConstants.StaffLoginType, token, UtcNow, cancellationToken))
             throw new KeyNotFoundException("The active login device was not found.");
     }
 
     public async Task UnregisterPushTokenAsync(Guid actorId, string loginType, Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        if (actorId == Guid.Empty || sessionId == Guid.Empty || loginType != AuthConstants.UserLoginType)
-            throw new ForbiddenException("Push token removal is available only to app users.");
-        if (_loginDevices is null || !await _loginDevices.ClearPushTokenAsync(sessionId, actorId, cancellationToken))
+        if (actorId == Guid.Empty || sessionId == Guid.Empty ||
+            loginType is not (AuthConstants.UserLoginType or AuthConstants.StaffLoginType))
+            throw new ForbiddenException("A valid account session is required to remove push notifications.");
+        if (_loginDevices is null || !await _loginDevices.ClearPushTokenAsync(
+                sessionId, actorId, loginType == AuthConstants.StaffLoginType, cancellationToken))
             throw new KeyNotFoundException("The active login device was not found.");
     }
 

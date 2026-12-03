@@ -1,0 +1,37 @@
+name: community_emergency_sos_staff
+description: Private staff mobile client for Community SOS.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  http: ^1.6.0
+  flutter_secure_storage: ^11.2.0
+  google_sign_in: ^7.2.0
+  signalr_netcore: ^1.4.4
+  firebase_core: ^4.15.0
+  firebase_messaging: ^16.7.0
+  flutter_local_notifications: ^23.0.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/SOS_Community.png
+  fonts:
+    - family: Be Vietnam Pro
+      fonts:
+        - asset: assets/fonts/be-vietnam-pro-regular.ttf
+        - asset: assets/fonts/be-vietnam-pro-semibold.ttf
+          weight: 600
+        - asset: assets/fonts/be-vietnam-pro-extrabold.ttf
+          weight: 800

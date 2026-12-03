@@ -136,7 +136,7 @@ public sealed class NotificationController : ControllerBase
     }
 
     [HttpPut("push-token")]
-    [Authorize(Roles = "Customer,Supporter")]
+    [Authorize(Roles = "Customer,Supporter,Administrator,Dispatcher,MapModerator")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> RegisterPushToken(
         [FromBody] RegisterPushTokenRequest request, CancellationToken cancellationToken)
@@ -149,7 +149,7 @@ public sealed class NotificationController : ControllerBase
     }
 
     [HttpDelete("push-token")]
-    [Authorize(Roles = "Customer,Supporter")]
+    [Authorize(Roles = "Customer,Supporter,Administrator,Dispatcher,MapModerator")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> UnregisterPushToken(CancellationToken cancellationToken)
     {
