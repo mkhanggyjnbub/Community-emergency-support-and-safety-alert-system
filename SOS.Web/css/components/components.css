@@ -23,6 +23,10 @@
 .navbar__content .navbar__auth { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:10px 18px; border-radius:99px; color:var(--surface); background:var(--primary); font-size:13px; font-weight:600; white-space:nowrap; transition:background var(--t-hover),transform var(--t-hover); }
 .navbar__content .navbar__auth:hover { background:var(--primary-hover); }
 .navbar__auth:active { transform:scale(.97); }
+.navbar__download { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:10px 16px; border-radius:99px; background:var(--surface-soft); font-size:13px; font-weight:600; white-space:nowrap; transition:background var(--t-hover); }
+.navbar__download svg { width:18px; height:18px; flex:none; }
+.navbar__download:hover { background:var(--surface-selected); }
+.navbar__download:focus-visible { outline:3px solid var(--primary); outline-offset:3px; }
 .navbar__menu-toggle { display:none; place-items:center; width:44px; height:44px; padding:10px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); cursor:pointer; transition:background var(--t-hover),border-color var(--t-hover),transform var(--t-hover); }
 .navbar__menu-toggle:hover { border-color:var(--control-border); background:var(--surface-soft); }
 .navbar__menu-toggle:active { transform:scale(.96); }

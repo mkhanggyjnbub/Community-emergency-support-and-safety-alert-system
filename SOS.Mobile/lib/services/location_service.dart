@@ -155,6 +155,10 @@ class LocationService {
     return Geolocator.getPositionStream(locationSettings: _sharingSettings());
   }
 
+  Stream<Position> watchSosPosition() => Geolocator.getPositionStream(
+    locationSettings: _sharingSettings(sos: true),
+  );
+
   Stream<Position> watchSupportAvailabilityPosition() {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return Geolocator.getPositionStream(
@@ -213,21 +217,23 @@ class LocationService {
     );
   }
 
-  LocationSettings _sharingSettings() {
+  LocationSettings _sharingSettings({bool sos = false}) {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return android.AndroidSettings(
         accuracy: LocationAccuracy.bestForNavigation,
         distanceFilter: 0,
         intervalDuration: const Duration(seconds: 5),
         forceLocationManager: true,
-        foregroundNotificationConfig:
-            const android.ForegroundNotificationConfig(
-              notificationTitle: 'Safety Circle location sharing',
-              notificationText:
-                  'Your live location is being shared with authorized circles.',
-              enableWakeLock: true,
-              setOngoing: true,
-            ),
+        foregroundNotificationConfig: android.ForegroundNotificationConfig(
+          notificationTitle: sos
+              ? 'SOS location sharing'
+              : 'Safety Circle location sharing',
+          notificationText: sos
+              ? 'Your location is being updated while SOS is active.'
+              : 'Your live location is being shared with authorized circles.',
+          enableWakeLock: true,
+          setOngoing: true,
+        ),
       );
     }
     if (defaultTargetPlatform == TargetPlatform.iOS) {

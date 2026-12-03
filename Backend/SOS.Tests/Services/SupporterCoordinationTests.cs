@@ -11,6 +11,7 @@ using SOS.BLL.Exceptions;
 using SOS.BLL.Services.Implementations;
 using SOS.BLL.Services.Interfaces;
 using SOS.DAL.Entities;
+using SOS.DAL.ExternalServices.Interfaces;
 using SOS.DAL.Repositories.Interfaces;
 using System.Linq.Expressions;
 namespace SOS.Tests.Services;
@@ -53,7 +54,8 @@ public sealed class SupporterCoordinationTests
         repo.Verify(r => r.LockSupporterAsync(supporter.AppUserId, It.IsAny<CancellationToken>()), Times.AtLeast(2));
     }
     private RescueRequest? currentRow;
-    private SupporterCoordinationService Service(CredibilityAccessPolicy? policy = null)
+    private SupporterCoordinationService Service(CredibilityAccessPolicy? policy = null,
+        INotificationRepository? pushNotifications = null, INotificationPushSender? pushSender = null)
     {
         var work = new Mock<IAuthUnitOfWork>();
         work.Setup(w=>w.ExecuteAsync(It.IsAny<string>(),It.IsAny<Func<CancellationToken,Task<SupportAssignment>>>(),It.IsAny<CancellationToken>())).Returns((string _,Func<CancellationToken,Task<SupportAssignment>> f,CancellationToken ct)=>f(ct));
@@ -72,7 +74,7 @@ public sealed class SupporterCoordinationTests
         repo.Setup(r=>r.SosAsync(sos.SosRequestId,It.IsAny<CancellationToken>())).ReturnsAsync(sos);
         users.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<AppUser,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(supporter);
         staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { Position="Dispatcher",Status="active" });
-        return new(repo.Object,new Mock<ISupporterSearchService>().Object,users.Object,staff.Object,work.Object,TimeProvider.System,new Mock<INotificationRealtimePublisher>().Object,Microsoft.Extensions.Logging.Abstractions.NullLogger<SupporterCoordinationService>.Instance, rescueService: rescueService, credibilityPolicy: policy);
+        return new(repo.Object,new Mock<ISupporterSearchService>().Object,users.Object,staff.Object,work.Object,TimeProvider.System,new Mock<INotificationRealtimePublisher>().Object,Microsoft.Extensions.Logging.Abstractions.NullLogger<SupporterCoordinationService>.Instance, rescueService: rescueService, credibilityPolicy: policy, notifications: pushNotifications, pushSender: pushSender);
     }
     [TestMethod]
     public async Task SearchFiltersRadiusExcludesOwnerAndOrdersNearestFirst()
@@ -97,6 +99,45 @@ public sealed class SupporterCoordinationTests
         var row=Row();repo.Setup(r=>r.ExistingAsync(sos.SosRequestId,supporter.AppUserId,It.IsAny<CancellationToken>())).ReturnsAsync(row);
         Assert.AreEqual(row.RescueRequestId,(await service.AssignAsync(actor,new(sos.SosRequestId,supporter.AppUserId,5),default)).AssignmentId);
         repo.Verify(r=>r.Add(It.IsAny<RescueRequest>()),Times.Once);
+    }
+
+    [TestMethod]
+    public async Task AssignAsync_PushesOnlyNewDispatcherInvitation()
+    {
+        var pushNotifications = new Mock<INotificationRepository>();
+        pushNotifications.Setup(item => item.GetActivePushTokensAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["registered-token"]);
+        var pushSender = new Mock<INotificationPushSender>();
+        pushSender.Setup(item => item.SendEmergencyAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<DateTime>(), It.IsAny<string>(), It.IsAny<CancellationToken>(),
+                It.IsAny<string?>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(new PushSendResult(1, 0, null));
+        repo.Setup(item => item.Add(It.IsAny<RescueRequest>())).Returns((RescueRequest row) =>
+            new Notification
+            {
+                NotificationId = Guid.CreateVersion7(), NotificationType = "support_assignment",
+                Title = "New support request", Content = "A Dispatcher has requested your help.",
+                TargetType = "sos_request", TargetId = row.SosRequestId, CreatedAt = row.AssignedAt
+            });
+        var service = Service(pushNotifications: pushNotifications.Object, pushSender: pushSender.Object);
+        var dispatcherId = Guid.CreateVersion7();
+
+        await service.AssignAsync(dispatcherId,
+            new AssignSupporterRequest(sos.SosRequestId, supporter.AppUserId, 5), default);
+        var existing = Row();
+        repo.Setup(item => item.ExistingAsync(sos.SosRequestId, supporter.AppUserId,
+            It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        await service.AssignAsync(dispatcherId,
+            new AssignSupporterRequest(sos.SosRequestId, supporter.AppUserId, 5), default);
+
+        pushSender.Verify(item => item.SendEmergencyAsync(
+            It.Is<IReadOnlyCollection<string>>(tokens => tokens.Contains("registered-token")),
+            It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            "Dispatcher", It.IsAny<DateTime>(), "support_assignment", It.IsAny<CancellationToken>(),
+            "sos_request", sos.SosRequestId), Times.Once);
     }
     [TestMethod]
     public async Task DispatcherCanAssignProbationRecoveryMissionWithoutReadyMode()

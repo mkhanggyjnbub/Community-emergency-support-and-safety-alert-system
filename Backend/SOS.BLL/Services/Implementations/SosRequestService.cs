@@ -326,6 +326,48 @@ public sealed class SosRequestService : ISosRequestService
         return result.Entity.ToCreateResponse(result.Created);
     }
 
+    public async Task UpdateLocationAsync(
+        Guid requesterUserId,
+        Guid sosRequestId,
+        UpdateSosLocationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var now = DateTimeOffset.UtcNow;
+        if (requesterUserId == Guid.Empty || sosRequestId == Guid.Empty ||
+            request.Latitude is not double latitude || !double.IsFinite(latitude) ||
+            latitude is < -90 or > 90 ||
+            request.Longitude is not double longitude || !double.IsFinite(longitude) ||
+            longitude is < -180 or > 180 || request.LocationAccuracyM < 0 ||
+            request.LocationCapturedAt is not DateTimeOffset capturedAt ||
+            capturedAt > now.AddMinutes(1) || capturedAt < now.AddMinutes(-5))
+            throw new ArgumentException("A recent, valid GPS location is required.");
+
+        var entity = await _sosRequestRepository.GetByRequestIdAsync(
+            sosRequestId, cancellationToken) ?? throw new KeyNotFoundException();
+        // Return the same response for missing SOS and SOS owned by another user.
+        if (entity.RequesterUserId != requesterUserId) throw new KeyNotFoundException();
+        if (!IsActiveMapRequest(entity))
+            throw new InvalidOperationException("This SOS is no longer active.");
+
+        var updated = await _sosRequestRepository.TryUpdateLocationAsync(
+            sosRequestId, requesterUserId,
+            new Point(longitude, latitude) { SRID = 4326 },
+            request.LocationAccuracyM, capturedAt.UtcDateTime, cancellationToken);
+        if (!updated || _realtime is null) return;
+        try
+        {
+            // Coordinates stay behind the existing authorized map endpoints.
+            await _realtime.PublishSosUpdatedAsync(sosRequestId, entity.Status, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(exception,
+                "SOS {SosRequestId} location was saved, but its realtime update could not be published.",
+                sosRequestId);
+        }
+    }
+
     public async Task<CloseSosResponse> CloseAsync(
         Guid requesterUserId,
         Guid sosRequestId,

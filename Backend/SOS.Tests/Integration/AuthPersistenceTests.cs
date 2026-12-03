@@ -104,6 +104,34 @@ public sealed class AuthPersistenceTests
     }
 
     [TestMethod]
+    public async Task SafetyCircleCodeLookup_MatchesLegacyCaseWithoutMatchingOtherCodes()
+    {
+        await Activate();
+        var context = Context();
+        var user = await context.AppUsers.SingleAsync();
+        user.ConnectionCode = "S-a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        await context.SaveChangesAsync();
+
+        var repository = new SafetyCircleRepository(Context());
+        var matched = await repository.GetActiveUserByConnectionCodeAsync(
+            "S-A1B2C3D4E5F60718293A4B5C6D7E8F90");
+        Assert.AreEqual(user.AppUserId, matched?.AppUserId);
+
+        user.ConnectionCode = "Sxabc";
+        await context.SaveChangesAsync();
+        Assert.IsNull(await repository.GetActiveUserByConnectionCodeAsync("S_ABC"));
+
+        user.ConnectionCode = "S_abc";
+        await context.SaveChangesAsync();
+        Assert.AreEqual(user.AppUserId,
+            (await repository.GetActiveUserByConnectionCodeAsync("S_ABC"))?.AppUserId);
+
+        user.Status = "suspended";
+        await context.SaveChangesAsync();
+        Assert.IsNull(await repository.GetActiveUserByConnectionCodeAsync("S_ABC"));
+    }
+
+    [TestMethod]
     public async Task ConcurrentRefresh_RotatesOnlyOnceWithoutAuthTokenWrites()
     {
         await Activate();

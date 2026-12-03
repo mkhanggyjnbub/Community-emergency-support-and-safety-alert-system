@@ -278,6 +278,7 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT151-C01")]
     public async Task GetHistoryAsync_ReturnsOnlyRepositoryPageWithMappedSosDetails()
     {
         var supporterId = Guid.CreateVersion7();
@@ -307,6 +308,9 @@ public sealed class RescueServiceTests
                         DangerLevel = "high",
                         Status = "resolved",
                         Location = new Point(106.7, 10.77) { SRID = 4326 },
+                        LocationCapturedAt = assignedAt.AddMinutes(-2),
+                        LastLocation = new Point(106.72, 10.79) { SRID = 4326 },
+                        LastLocationCapturedAt = assignedAt.AddMinutes(18),
                         TriggeredAt = assignedAt.AddMinutes(-2),
                         RequesterUser = new AppUser
                         {
@@ -335,11 +339,15 @@ public sealed class RescueServiceTests
         Assert.AreEqual(requesterId, item.RequesterUserId);
         Assert.AreEqual("Requester", item.RequesterName);
         Assert.AreEqual("completed", item.RescueStatus);
-        Assert.AreEqual(10.77, item.Latitude, 0.0001);
-        Assert.AreEqual(106.7, item.Longitude, 0.0001);
+        Assert.AreEqual(10.79, item.Latitude, 0.0001);
+        Assert.AreEqual(106.72, item.Longitude, 0.0001);
+        Assert.AreEqual(
+            assignedAt.AddMinutes(18),
+            item.LocationCapturedAt.UtcDateTime);
     }
 
     [TestMethod]
+    [TestCategory("UT151-C02")]
     public async Task GetHistoryAsync_InvalidPaginationIsRejectedBeforeDatabaseQuery()
     {
         var rescues = new Mock<IRescueRepository>();
@@ -1077,7 +1085,6 @@ public sealed class RescueServiceTests
                 It.IsAny<DateTime>(),
                 It.IsAny<DateTime>(),
                 false,
-                null,
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RescueReviewPersistenceResult(
@@ -1107,6 +1114,44 @@ public sealed class RescueServiceTests
         Assert.AreEqual("approved", result.RewardReviewStatus);
         Assert.AreEqual(5, result.AwardedPoints);
         rescues.VerifyAll();
+    }
+
+    [TestMethod]
+    public async Task GetReviewDetailAsync_ShowsZeroPointApprovalAndRequiresPairOverride()
+    {
+        var rescueId = Guid.CreateVersion7();
+        var rescue = CreatePendingReviewRescue(rescueId);
+        rescue.SupporterUser = new AppUser { AppUserId = rescue.SupporterUserId, FullName = "Supporter" };
+        rescue.SosRequest.Location = new NetTopologySuite.Geometries.Point(106.7, 10.8) { SRID = 4326 };
+        var priorApproval = new ApprovedRescueReward(
+            Guid.CreateVersion7(), rescue.SosRequest.RequesterUserId, "Requester", 0, DateTime.UtcNow.AddHours(-1));
+        var policy = CreateRewardPolicyData(rescue, samePairRewardsLast24Hours: 1)
+            with { RecentRewards = [priorApproval], LastSamePairRewardAt = priorApproval.ReviewedAt };
+        var rescues = new Mock<IRescueRepository>();
+        rescues.Setup(repository => repository.GetRewardPolicyDataAsync(
+                rescueId,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(policy);
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        var result = (await service.GetReviewDetailAsync(rescueId)).RewardPolicy!;
+
+        Assert.AreEqual(0, result.PointsAwardedToday);
+        Assert.AreEqual(1, result.SamePairRewardsLast24Hours);
+        Assert.AreEqual(1, result.SamePairRewardsLast30Days);
+        Assert.IsTrue(result.RequiresPairOverride);
+        var history = result.RecentRewards.Single();
+        Assert.AreEqual(priorApproval.RescueRequestId, history.RescueRequestId);
+        Assert.AreEqual(0, history.AwardedPoints);
     }
 
     [TestMethod]
@@ -1140,6 +1185,60 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
+    public async Task ReviewCompletionAsync_AllowsPairOverrideWithoutSeparateReason()
+    {
+        var dispatcherId = Guid.CreateVersion7();
+        var rescueId = Guid.CreateVersion7();
+        var rescue = CreatePendingReviewRescue(rescueId);
+        var rescues = new Mock<IRescueRepository>();
+        rescues.Setup(repository => repository.GetRewardPolicyDataAsync(
+                rescueId,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateRewardPolicyData(rescue, samePairRewardsLast24Hours: 1));
+        rescues.Setup(repository => repository.ReviewCompletionAsync(
+                rescueId,
+                dispatcherId,
+                true,
+                "Verified",
+                5,
+                50,
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                true,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RescueReviewPersistenceResult(
+                new RescueRequest
+                {
+                    RescueRequestId = rescueId,
+                    Status = "completed",
+                    RewardReviewStatus = "approved"
+                },
+                5,
+                true,
+                false));
+        var service = new RescueService(
+            rescues.Object,
+            Mock.Of<ISosRequestRepository>(),
+            Mock.Of<IUserRepository>(),
+            Mock.Of<INotificationRepository>(),
+            TimeProvider.System);
+
+        var result = await service.ReviewCompletionAsync(
+            dispatcherId,
+            rescueId,
+            new ReviewRescueCompletionRequest(true, "Verified", true));
+
+        Assert.IsTrue(result.PairLimitOverridden);
+        rescues.VerifyAll();
+    }
+
+    [TestMethod]
     public async Task ReviewCompletionAsync_AllowsAwardBeyondDailyReviewThreshold()
     {
         var dispatcherId = Guid.CreateVersion7();
@@ -1165,7 +1264,6 @@ public sealed class RescueServiceTests
                 It.IsAny<DateTime>(),
                 It.IsAny<DateTime>(),
                 false,
-                null,
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RescueReviewPersistenceResult(
@@ -1240,7 +1338,6 @@ public sealed class RescueServiceTests
                 It.IsAny<DateTime>(),
                 It.IsAny<DateTime>(),
                 false,
-                null,
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RescueReviewPersistenceResult(
@@ -1274,7 +1371,7 @@ public sealed class RescueServiceTests
         rescues.Verify(repository => repository.ReviewCompletionAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-            It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<DateTime>(),
+            It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<DateTime>(),
             It.IsAny<CancellationToken>()), Times.Never);
 
     private static RescueRequest CreatePendingReviewRescue(Guid rescueId)

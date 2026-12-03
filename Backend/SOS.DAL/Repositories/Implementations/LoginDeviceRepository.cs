@@ -16,18 +16,54 @@ public sealed class LoginDeviceRepository(SosDbContext dbContext)
     {
         var devices = await Entities.Where(d => (isStaff ? d.StaffId == ownerId : d.AppUserId == ownerId)
             && d.RevokedAt == null).ToListAsync(cancellationToken);
-        foreach (var device in devices) device.RevokedAt = now;
+        foreach (var device in devices)
+        {
+            device.RevokedAt = now;
+            device.PushToken = null;
+            device.PushTokenUpdatedAt = null;
+        }
     }
 
     public async Task<bool> SetPushTokenAsync(Guid sessionId, Guid ownerId, bool isStaff, string token,
         DateTime updatedAt, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
         var device = await Entities.FirstOrDefaultAsync(item => item.LoginDeviceId == sessionId &&
-            item.RevokedAt == null && (isStaff ? item.StaffId == ownerId : item.AppUserId == ownerId), cancellationToken);
+            item.RevokedAt == null && item.ExpiresAt > updatedAt &&
+            (isStaff ? item.StaffId == ownerId : item.AppUserId == ownerId), cancellationToken);
         if (device is null) return false;
+        // An FCM token identifies one app installation. Rebinding it must stop
+        // a previous account on that installation from receiving future pushes.
+        await Entities.Where(item => item.PushToken == token && item.LoginDeviceId != sessionId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.PushToken, (string?)null)
+                .SetProperty(item => item.PushTokenUpdatedAt, (DateTime?)null), cancellationToken);
         device.PushToken = token;
         device.PushTokenUpdatedAt = updatedAt;
         await DbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    public async Task<bool> ClearPushTokenAsync(Guid sessionId, Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        var device = await Entities.FirstOrDefaultAsync(item => item.LoginDeviceId == sessionId &&
+            item.AppUserId == ownerId && item.RevokedAt == null, cancellationToken);
+        if (device is null) return false;
+        device.PushToken = null;
+        device.PushTokenUpdatedAt = null;
+        await DbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task ClearInvalidPushTokensAsync(IReadOnlyCollection<string> tokens,
+        CancellationToken cancellationToken = default)
+    {
+        if (tokens.Count == 0) return;
+        await Entities.Where(item => item.PushToken != null && tokens.Contains(item.PushToken))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.PushToken, (string?)null)
+                .SetProperty(item => item.PushTokenUpdatedAt, (DateTime?)null), cancellationToken);
     }
 }

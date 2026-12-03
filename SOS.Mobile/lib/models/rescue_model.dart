@@ -1,6 +1,4 @@
 class RescueModel {
-  static const supportResponseWindow = Duration(seconds: 60);
-
   const RescueModel({
     required this.sosRequestId,
     required this.dangerLevel,
@@ -22,19 +20,6 @@ class RescueModel {
   final RescueDetail? detail;
 
   bool get isSupporting => rescueRequestId != null;
-
-  bool get isWaitingForSupport =>
-      !isSupporting && sosStatus.toLowerCase() == 'pending';
-
-  int supportWaitRemainingSeconds([DateTime? now]) {
-    if (!isWaitingForSupport) return 0;
-    final elapsedSeconds = (now ?? DateTime.now().toUtc())
-        .toUtc()
-        .difference(triggeredAt.toUtc())
-        .inSeconds
-        .clamp(0, supportResponseWindow.inSeconds);
-    return supportResponseWindow.inSeconds - elapsedSeconds;
-  }
 
   RescueModel copyWith({
     String? rescueRequestId,
@@ -153,7 +138,7 @@ class RescueDetail {
     message: item.message,
     latitude: item.latitude,
     longitude: item.longitude,
-    locationCapturedAt: item.triggeredAt,
+    locationCapturedAt: item.locationCapturedAt ?? item.triggeredAt,
     dangerLevel: item.dangerLevel,
     sosStatus: item.sosStatus,
     supportStatus: item.rescueStatus,
@@ -288,6 +273,7 @@ class RescueHistoryItem {
     required this.longitude,
     required this.triggeredAt,
     required this.assignedAt,
+    this.locationCapturedAt,
     this.requesterAvatarUrl,
     this.respondedAt,
     this.completedAt,
@@ -310,6 +296,7 @@ class RescueHistoryItem {
   final String rescueStatus;
   final double latitude;
   final double longitude;
+  final DateTime? locationCapturedAt;
   final DateTime triggeredAt;
   final DateTime assignedAt;
   final DateTime? respondedAt;
@@ -334,6 +321,7 @@ class RescueHistoryItem {
         rescueStatus: json['rescueStatus']! as String,
         latitude: (json['latitude']! as num).toDouble(),
         longitude: (json['longitude']! as num).toDouble(),
+        locationCapturedAt: _optionalUtcDate(json['locationCapturedAt']),
         triggeredAt: DateTime.parse(json['triggeredAt']! as String).toUtc(),
         assignedAt: DateTime.parse(json['assignedAt']! as String).toUtc(),
         respondedAt: _optionalUtcDate(json['respondedAt']),

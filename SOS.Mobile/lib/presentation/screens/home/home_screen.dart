@@ -1,13 +1,9 @@
 import '../../components/community_logo.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme.dart';
-import '../../../models/checkpoint_model.dart';
-import '../../../providers/map_provider.dart';
 import '../../components/main_bottom_navigation.dart';
-import '../../components/main_tabs.dart';
 import '../../components/notification_bell.dart';
 import '../evidence/evidence_management_screen.dart';
 
@@ -86,9 +82,6 @@ class HomeScreen extends StatelessWidget {
                       onCircle: () =>
                           Navigator.pushNamed(context, AppRoutes.safetyCircle),
                     ),
-                  const SizedBox(height: 12),
-                  if (!guestMode)
-                    _NearbyDangerCard(onTap: () => _openTab(context, 2)),
                 ],
               ),
             ),
@@ -99,15 +92,6 @@ class HomeScreen extends StatelessWidget {
           ? null
           : const MainBottomNavigation(selectedIndex: 0),
     );
-  }
-
-  static void _openTab(BuildContext context, int index) {
-    final tabs = MainTabScope.maybeOf(context);
-    if (tabs != null) {
-      tabs.select(index);
-      return;
-    }
-    Navigator.pushNamed(context, AppRoutes.map);
   }
 }
 
@@ -521,8 +505,8 @@ class _QuickActionsSection extends StatelessWidget {
               Expanded(
                 child: _QuickActionTile(
                   key: const ValueKey('quick-action-rescue'),
-                  title: 'Rescue',
-                  icon: Icons.volunteer_activism_rounded,
+                  title: 'Rescue Requests',
+                  icon: Icons.sos_rounded,
                   iconKey: const ValueKey('quick-action-rescue-icon'),
                   iconColor: const Color(0xFF1F3A14),
                   backgroundColor: const Color(0xFFF7FBF3),
@@ -620,166 +604,6 @@ class _QuickActionTile extends StatelessWidget {
       ),
     );
   }
-}
-
-abstract final class _DangerCardColors {
-  static const gradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0xFFFEF2F1), Color(0xFFFEEEEE)],
-  );
-  static const border = Color(0xFFFCE3E2);
-  static const iconBackground = Color(0xFFFEDFDF);
-  static const icon = Color(0xFFEE040B);
-  static const title = Color(0xFFF8272A);
-  static const arrow = Color(0xFFFB2531);
-  static const description = Color(0xFF808294);
-}
-
-class _NearbyDangerCard extends StatelessWidget {
-  const _NearbyDangerCard({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Consumer<MapProvider>(
-      builder: (context, map, _) {
-        final nearby = _nearestDanger(map);
-        final distance = nearby == null
-            ? null
-            : map.distanceFromCurrent(nearby.latitude, nearby.longitude);
-        final subtitle = switch ((map.viewStatus, nearby, distance)) {
-          (MapViewStatus.loading, _, _) => 'Updating nearby alerts',
-          (_, final checkpoint?, final metres?) =>
-            '${_formatDistance(metres)} away · ${_guidance(checkpoint.riskLevel)}',
-          (_, final checkpoint?, _) =>
-            '${checkpoint.name} · ${_guidance(checkpoint.riskLevel)}',
-          (MapViewStatus.error, _, _) => 'Open the map to reload nearby alerts',
-          _ => 'Open the map to view nearby alerts',
-        };
-
-        return Container(
-          key: const ValueKey('nearby-danger-card'),
-          decoration: BoxDecoration(
-            gradient: _DangerCardColors.gradient,
-            border: Border.all(color: _DangerCardColors.border),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(18),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-                child: Row(
-                  children: [
-                    Container(
-                      key: const ValueKey('nearby-danger-icon-background'),
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                        color: _DangerCardColors.iconBackground,
-                        borderRadius: BorderRadius.all(Radius.circular(13)),
-                      ),
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.warning_amber_rounded,
-                        key: ValueKey('nearby-danger-icon'),
-                        color: _DangerCardColors.icon,
-                        size: 27,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Danger area nearby',
-                            key: ValueKey('nearby-danger-title'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: _DangerCardColors.title,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              height: 1.2,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            subtitle,
-                            key: const ValueKey('nearby-danger-description'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: _DangerCardColors.description,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              height: 1.2,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      key: ValueKey('nearby-danger-arrow'),
-                      color: _DangerCardColors.arrow,
-                      size: 24,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  static CheckpointModel? _nearestDanger(MapProvider map) {
-    final candidates = map.checkpoints.where(
-      (checkpoint) =>
-          checkpoint.status.toLowerCase() == 'approved' &&
-          const {
-            'medium',
-            'high',
-            'critical',
-          }.contains(checkpoint.riskLevel.toLowerCase()),
-    );
-    CheckpointModel? nearest;
-    double? nearestDistance;
-    for (final checkpoint in candidates) {
-      final distance = map.distanceFromCurrent(
-        checkpoint.latitude,
-        checkpoint.longitude,
-      );
-      if (nearest == null ||
-          (distance != null &&
-              (nearestDistance == null || distance < nearestDistance))) {
-        nearest = checkpoint;
-        nearestDistance = distance;
-      }
-    }
-    return nearest;
-  }
-
-  static String _formatDistance(double metres) {
-    if (metres < 1000) return '${metres.round()} m';
-    return '${(metres / 1000).toStringAsFixed(1)} km';
-  }
-
-  static String _guidance(String riskLevel) =>
-      switch (riskLevel.toLowerCase()) {
-        'critical' || 'high' => 'Limit travel',
-        _ => 'Move with caution',
-      };
 }
 
 class _HomePanel extends StatelessWidget {

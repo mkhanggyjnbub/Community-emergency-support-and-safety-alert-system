@@ -503,6 +503,16 @@ class RemoteAuthRepository
             : 'Your account has been disabled.',
         statusCode: 403,
       ),
+      404 => const AppFailure(
+        FailureKind.server,
+        'The sign-in endpoint was not found (HTTP 404). Check that the latest app is installed and the backend is deployed.',
+        statusCode: 404,
+      ),
+      >= 300 && < 400 => AppFailure(
+        FailureKind.server,
+        'The sign-in server returned a redirect (HTTP ${error.statusCode}). Please contact support.',
+        statusCode: error.statusCode,
+      ),
       429 => AppFailure(
         FailureKind.server,
         'Too many attempts. Please wait before trying again.',
@@ -516,7 +526,7 @@ class RemoteAuthRepository
       ),
       _ => AppFailure(
         FailureKind.server,
-        'Unable to sign in. Please try again.',
+        'Unable to sign in (HTTP ${error.statusCode}). Please try again.',
         statusCode: error.statusCode,
       ),
     };

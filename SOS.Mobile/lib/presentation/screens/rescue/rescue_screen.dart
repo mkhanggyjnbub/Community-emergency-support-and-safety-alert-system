@@ -155,7 +155,7 @@ class _RescueScreenState extends State<RescueScreen> {
     return Scaffold(
       backgroundColor: AppPalette.ground,
       appBar: AppBar(
-        title: const Text('Rescue'),
+        title: const Text('Rescue Requests'),
         actions: const [NotificationBell()],
         flexibleSpace: const AppHeaderBackground(),
       ),
@@ -167,20 +167,13 @@ class _RescueScreenState extends State<RescueScreen> {
           children: [
             const _RescueIntro(),
             const SizedBox(height: 24),
-            if (!isSupporter)
-              const _InformationPanel(
-                icon: Icons.info_outline,
-                title: 'Supporter account required',
-                message:
-                    'This setting is available only for approved Supporter accounts.',
-              )
-            else
-              _AvailabilityPanel(
-                isAvailable: isAvailable,
-                isOnline: connectivity.isOnline,
-                isSaving: profile.isSaving,
-                onChanged: canChange ? _setAvailability : null,
-              ),
+            _AvailabilityPanel(
+              isAvailable: isAvailable,
+              isOnline: connectivity.isOnline,
+              isSaving: profile.isSaving,
+              isSupporter: isSupporter,
+              onChanged: isSupporter && canChange ? _setAvailability : null,
+            ),
             if (isSupporter &&
                 !isAvailable &&
                 availabilityAccess?.isAllowed != true) ...[
@@ -299,14 +292,17 @@ class _RescueScreenState extends State<RescueScreen> {
 
   Future<void> _viewRequestDetails(RescueModel request) async {
     var detail = request.detail;
-    if (detail == null) {
-      await context.read<RescueProvider>().load();
-      if (!mounted) return;
-      for (final item in context.read<RescueProvider>().requests) {
-        if (item.sosRequestId == request.sosRequestId) {
-          detail = item.detail;
-          break;
+    final rescueRequestId = request.rescueRequestId;
+    if (detail == null && rescueRequestId != null) {
+      try {
+        detail = await context.read<RescueProvider>().getDetail(
+          rescueRequestId,
+        );
+      } catch (_) {
+        if (mounted) {
+          _showMessage('Could not load the protected rescue details.');
         }
+        return;
       }
     }
     if (!mounted) return;
@@ -314,11 +310,15 @@ class _RescueScreenState extends State<RescueScreen> {
       _showMessage('Could not load the protected rescue details.');
       return;
     }
-    await Navigator.pushNamed(
+    final changed = await Navigator.pushNamed(
       context,
       AppRoutes.rescueRequestDetails,
       arguments: detail,
     );
+    if (changed == true && mounted) {
+      await context.read<RescueProvider>().load();
+      if (mounted) unawaited(context.read<RescueProvider>().loadHistory());
+    }
   }
 
   Future<void> _viewHistoryDetails(RescueHistoryItem item) async {
@@ -346,11 +346,7 @@ class _RescueIntro extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [AppPalette.primaryGradientStart, AppPalette.primarySoft],
-      ),
+      color: AppPalette.primarySoft,
       borderRadius: BorderRadius.circular(20),
       border: Border.all(color: AppPalette.border),
     ),
@@ -375,12 +371,12 @@ class _RescueIntro extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Support availability',
+                'Community SOS requests',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 4),
               const Text(
-                'Choose whether you are ready to receive community SOS requests.',
+                'Review nearby emergencies, accept a mission, and coordinate support.',
                 style: TextStyle(color: AppPalette.textMuted, height: 1.4),
               ),
             ],
@@ -735,7 +731,7 @@ class _RescueRequestSection extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'People needing help',
+                'Nearby requests',
                 style: Theme.of(
                   context,
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -817,168 +813,109 @@ class _RescueRequestRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final detail = request.detail;
-    return DecoratedBox(
+    return Material(
       key: ValueKey('rescue-request-${request.sosRequestId}'),
-      decoration: BoxDecoration(
-        color: Colors.white,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE3E8DF)),
+        side: const BorderSide(color: Color(0xFFE3E8DF)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 15, 12, 15),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: request.isSupporting && detail != null
+            ? onViewRequestDetails
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          detail?.requesterName ?? 'Nearby SOS request',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
+                  Expanded(
+                    child: Text(
+                      detail?.requesterName ?? 'Nearby SOS request',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(width: 8),
-                      _DangerLabel(level: request.dangerLevel),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 7),
+                  const SizedBox(width: 8),
+                  _DangerLabel(level: request.dangerLevel),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Text(
+                '${_relativeTime(request.triggeredAt)} · ${request.distanceBand}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  height: 1.35,
+                ),
+              ),
+              if (request.isSupporting) ...[
+                const SizedBox(height: 6),
+                if (detail == null)
+                  const Text(
+                    'Support accepted. Loading protected details…',
+                    style: TextStyle(
+                      color: Color(0xFF2E641F),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                else ...[
+                  if (detail.message.trim().isNotEmpty)
+                    Text(
+                      detail.message,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  const SizedBox(height: 5),
                   Text(
-                    '${_relativeTime(request.triggeredAt)} · ${request.distanceBand}',
+                    'Location updated ${_relativeTime(detail.locationCapturedAt)}',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                       height: 1.35,
                     ),
                   ),
-                  if (request.isWaitingForSupport) ...[
-                    const SizedBox(height: 7),
-                    _SupportWaitIndicator(request: request),
-                  ],
-                  if (request.isSupporting) ...[
-                    const SizedBox(height: 6),
-                    if (detail == null)
-                      const Text(
-                        'Support accepted. Loading protected details…',
-                        style: TextStyle(
-                          color: Color(0xFF2E641F),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      )
-                    else ...[
-                      if (detail.message.trim().isNotEmpty)
-                        Text(
-                          detail.message,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      const SizedBox(height: 5),
-                      Text(
-                        'Location updated ${_relativeTime(detail.locationCapturedAt)}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          height: 1.35,
-                        ),
-                      ),
-                    ],
-                  ],
                 ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            SizedBox(
-              height: 40,
-              child: request.isSupporting
-                  ? OutlinedButton(
-                      key: ValueKey('open-rescue-${request.sosRequestId}'),
-                      onPressed: onViewRequestDetails,
-                      child: const Text('View request details'),
-                    )
-                  : FilledButton(
-                      key: ValueKey('accept-rescue-${request.sosRequestId}'),
-                      onPressed: accepting || !canAccept ? null : onAccept,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF263D1B),
+              ],
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: request.isSupporting
+                    ? FilledButton.tonalIcon(
+                        key: ValueKey('open-rescue-${request.sosRequestId}'),
+                        onPressed: onViewRequestDetails,
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                        label: const Text('View details'),
+                      )
+                    : FilledButton.icon(
+                        key: ValueKey('accept-rescue-${request.sosRequestId}'),
+                        onPressed: accepting || !canAccept ? null : onAccept,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF263D1B),
+                        ),
+                        icon: accepting
+                            ? const SizedBox.square(
+                                dimension: 17,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.volunteer_activism_outlined),
+                        label: Text(
+                          accepting ? 'Accepting…' : 'Accept SOS request',
+                        ),
                       ),
-                      child: accepting
-                          ? const SizedBox.square(
-                              dimension: 17,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Text('Support'),
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SupportWaitIndicator extends StatefulWidget {
-  const _SupportWaitIndicator({required this.request});
-
-  final RescueModel request;
-
-  @override
-  State<_SupportWaitIndicator> createState() => _SupportWaitIndicatorState();
-}
-
-class _SupportWaitIndicatorState extends State<_SupportWaitIndicator> {
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final remaining = widget.request.supportWaitRemainingSeconds();
-    if (remaining > 0) {
-      return Text(
-        'Waiting for Supporter · 00:${remaining.toString().padLeft(2, '0')}',
-        key: ValueKey('support-wait-countdown-${widget.request.sosRequestId}'),
-        style: const TextStyle(
-          color: Color(0xFF6B7438),
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-        ),
-      );
-    }
-    return Row(
-      key: ValueKey('support-wait-warning-${widget.request.sosRequestId}'),
-      children: const [
-        Icon(Icons.warning_amber_rounded, size: 19, color: Color(0xFFB42318)),
-        SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            'No Supporter after 60 seconds',
-            style: TextStyle(
-              color: Color(0xFFB42318),
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -1104,12 +1041,14 @@ class _AvailabilityPanel extends StatelessWidget {
     required this.isAvailable,
     required this.isOnline,
     required this.isSaving,
+    required this.isSupporter,
     required this.onChanged,
   });
 
   final bool isAvailable;
   final bool isOnline;
   final bool isSaving;
+  final bool isSupporter;
   final ValueChanged<bool>? onChanged;
 
   @override
@@ -1129,7 +1068,7 @@ class _AvailabilityPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    isAvailable ? 'Ready to help' : 'Not receiving requests',
+                    'Ready to help',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -1141,12 +1080,18 @@ class _AvailabilityPanel extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2.5),
                   )
                 else
-                  Switch(value: isAvailable, onChanged: onChanged),
+                  Switch(
+                    key: const ValueKey('ready-to-help-toggle'),
+                    value: isAvailable,
+                    onChanged: onChanged,
+                  ),
               ],
             ),
             const SizedBox(height: 10),
             Text(
-              !isOnline
+              !isSupporter
+                  ? 'An approved Supporter account is required to receive SOS requests.'
+                  : !isOnline
                   ? 'Offline · Connect to the internet to change this setting.'
                   : isSaving
                   ? 'Saving to the server…'

@@ -42,6 +42,8 @@ public interface INotificationService
 
     Task RegisterPushTokenAsync(Guid actorId, string loginType, Guid sessionId,
         RegisterPushTokenRequest request, CancellationToken cancellationToken = default);
+    Task UnregisterPushTokenAsync(Guid actorId, string loginType, Guid sessionId,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
     Task ProcessDueScheduledNotificationsAsync(CancellationToken cancellationToken = default);
 

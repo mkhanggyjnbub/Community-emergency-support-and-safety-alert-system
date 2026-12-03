@@ -21,10 +21,13 @@ void main() {
 
     await tester.tap(find.text('Stop'));
     await tester.pumpAndSettle();
-    expect(find.text('Bạn có chắc muốn hủy SOS?'), findsOneWidget);
+    expect(
+      find.text('Are you sure you want to cancel this SOS?'),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.text('Tôi vô tình kích hoạt SOS'));
-    await tester.tap(find.text('Xác nhận hủy'));
+    await tester.tap(find.text('I activated SOS by accident'));
+    await tester.tap(find.text('Cancel SOS'));
     await tester.pumpAndSettle();
 
     expect(result?.code, 'accidental');
@@ -48,21 +51,21 @@ void main() {
 
     await tester.tap(find.text('Stop'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lý do khác'));
+    await tester.tap(find.text('Other reason'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Xác nhận hủy'));
+    await tester.tap(find.text('Cancel SOS'));
     await tester.pump();
-    expect(find.text('Vui lòng nhập lý do.'), findsOneWidget);
+    expect(find.text('Please enter a reason.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('sos-close-reason-detail')),
-      'Đã có người thân đến hỗ trợ',
+      'A family member has arrived to help',
     );
-    await tester.tap(find.text('Xác nhận hủy'));
+    await tester.tap(find.text('Cancel SOS'));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     expect(result?.code, 'other');
-    expect(result?.detail, 'Đã có người thân đến hỗ trợ');
+    expect(result?.detail, 'A family member has arrived to help');
   });
 }

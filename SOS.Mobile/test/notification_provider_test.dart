@@ -97,6 +97,22 @@ void main() {
     },
   );
 
+  test('SignalR and FCM delivery of one ID triggers presentation once', () {
+    final received = <NotificationModel>[];
+    final provider = NotificationProvider(
+      _FakeNotificationRepository(),
+      onRealtimeNotification: received.add,
+    );
+    addTearDown(provider.dispose);
+    final notification = _notification('same-id', 'sos_alert');
+
+    provider.receiveExternalNotification(notification);
+    provider.receiveExternalNotification(notification);
+
+    expect(received, hasLength(1));
+    expect(provider.notifications, hasLength(1));
+  });
+
   test('REST fallback retries an unread SOS completion confirmation', () async {
     final repository = _FakeNotificationRepository()
       ..notifications = [

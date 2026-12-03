@@ -17,6 +17,7 @@ namespace SOS.Tests.Services;
 public sealed class NotificationServiceTests
 {
     [TestMethod]
+    [TestCategory("UT043-01")]
     public async Task List_UsesAuthenticatedRecipientAndDoesNotMarkRead()
     {
         var actorId = Guid.NewGuid();
@@ -42,6 +43,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT043-02")]
     public async Task List_UsesStaffRecipientForStaffSession()
     {
         var staffId = Guid.NewGuid();
@@ -64,6 +66,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT043-03")]
     public async Task GetUserNotificationsAsync_WithUnsupportedLoginType_RejectsRequest()
     {
         var repository = new NotificationRepositoryStub();
@@ -75,6 +78,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT043-04")]
     public async Task GetUserNotificationsAsync_WithEmptyActorId_RejectsBeforeLookup()
     {
         var repository = new NotificationRepositoryStub();
@@ -87,6 +91,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT044-01")]
     public async Task Detail_OnlyMarksTheMatchedRecipientRead()
     {
         var actorId = Guid.NewGuid();
@@ -134,6 +139,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT044-02")]
     public async Task GetNotificationDetailAsync_WhenNotificationDoesNotExist_ReturnsNullWithoutSaving()
     {
         var repository = new NotificationRepositoryStub();
@@ -146,6 +152,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT044-03")]
     public async Task GetNotificationDetailAsync_WithEmptyNotificationId_RejectsBeforeLookup()
     {
         var repository = new NotificationRepositoryStub();
@@ -158,6 +165,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT044-04")]
     public async Task GetNotificationDetailAsync_ForDifferentRecipient_ReturnsNullWithoutSaving()
     {
         var notification = MakeNotification();
@@ -319,6 +327,57 @@ public sealed class NotificationServiceTests
         Assert.AreEqual(recipientId, repository.Added.NotificationRecipients.Single().AppUserId);
         Assert.AreEqual(1, repository.SaveCount);
         Assert.HasCount(0, publisher.UserPublishAttempts);
+    }
+
+    [TestMethod]
+    [TestCategory("BR200-01")]
+    [DataRow(-1, false)]
+    [DataRow(0, false)]
+    [DataRow(1, true)]
+    public async Task CreateManagedNotificationAsync_ScheduleMustBeStrictlyFuture(
+        int ticksFromNow, bool accepted)
+    {
+        var now = new DateTimeOffset(2026, 11, 3, 5, 0, 0, TimeSpan.Zero);
+        var staffId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub { TargetAppUserIds = [Guid.NewGuid()] };
+        var service = new NotificationService(
+            repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub
+            {
+                Staff =
+                [
+                    new Staff
+                    {
+                        StaffId = staffId, Position = "Administrator",
+                        Status = "active", FullName = "Admin"
+                    }
+                ]
+            },
+            new RealtimePublisherStub(), NullLogger<NotificationService>.Instance,
+            timeProvider: new FixedTimeProvider(now));
+        var request = new CreateNotificationRequest
+        {
+            Title = "Scheduled notice", Content = "Scheduled content",
+            TargetAudiences = ["customer"], RecipientScope = "all",
+            ScheduledAt = now.AddTicks(ticksFromNow).UtcDateTime
+        };
+
+        if (accepted)
+        {
+            var result = await service.CreateManagedNotificationAsync(staffId, request);
+            Assert.AreEqual(NotificationConstants.ScheduledStatus, result.LifecycleStatus);
+            Assert.IsNotNull(repository.Added);
+            Assert.AreEqual(request.ScheduledAt, repository.Added.ScheduledAt);
+            Assert.AreEqual(1, repository.SaveCount);
+        }
+        else
+        {
+            var error = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+                service.CreateManagedNotificationAsync(staffId, request));
+            CollectionAssert.Contains(error.Errors.ToArray(), "ScheduledAt must be in the future.");
+            Assert.IsNull(repository.Added);
+            Assert.AreEqual(0, repository.SaveCount);
+        }
     }
 
     [TestMethod]
@@ -748,6 +807,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT045-01")]
     public async Task SosAlert_NotifiesAcceptedSafetyCircleMembersOnce()
     {
         var requesterId = Guid.NewGuid();
@@ -803,6 +863,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT045-02")]
     public async Task SosAlert_NotifiesActiveSupportersAndDispatchers()
     {
         var requesterId = Guid.NewGuid();
@@ -864,6 +925,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT045-03")]
     public async Task NotifySosAsync_WithEmptyRequestId_RejectsWithoutCreatingNotification()
     {
         var repository = new NotificationRepositoryStub();
@@ -876,6 +938,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT045-04")]
     public async Task NotifySosAsync_WithNoEligibleAudience_DoesNotCreateNotification()
     {
         var repository = new NotificationRepositoryStub();
@@ -888,6 +951,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT045-05")]
     public async Task NotifySosAsync_WhenUserPublicationFails_PersistsAndLogsWarning()
     {
         var requesterId = Guid.NewGuid();
@@ -925,6 +989,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT045-06")]
     public async Task NotifySosAsync_WhenStaffPublicationFails_PersistsAndLogsWarning()
     {
         var dispatcherId = Guid.NewGuid();
@@ -961,6 +1026,7 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT045-07")]
     public async Task NotifySosAsync_WhenSaveFails_DoesNotPublish()
     {
         var requesterId = Guid.NewGuid();

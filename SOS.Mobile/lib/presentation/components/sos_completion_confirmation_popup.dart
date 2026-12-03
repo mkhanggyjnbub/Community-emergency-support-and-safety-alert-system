@@ -18,15 +18,21 @@ Future<void> showSosCompletionConfirmationPopup(
     String? imagePath,
   )
   onNeedsMoreSupport,
-}) => showDialog<void>(
-  context: context,
-  barrierDismissible: false,
-  builder: (_) => _SosCompletionDialog(
-    confirmation: confirmation,
-    onConfirmed: onConfirmed,
-    onNeedsMoreSupport: onNeedsMoreSupport,
-  ),
-);
+}) async {
+  if (!confirmation.isPending ||
+      !confirmation.expiresAt.isAfter(DateTime.now().toUtc())) {
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _SosCompletionDialog(
+      confirmation: confirmation,
+      onConfirmed: onConfirmed,
+      onNeedsMoreSupport: onNeedsMoreSupport,
+    ),
+  );
+}
 
 class _SosCompletionDialog extends StatefulWidget {
   const _SosCompletionDialog({
@@ -48,10 +54,13 @@ class _SosCompletionDialog extends StatefulWidget {
   State<_SosCompletionDialog> createState() => _SosCompletionDialogState();
 }
 
-class _SosCompletionDialogState extends State<_SosCompletionDialog> {
+class _SosCompletionDialogState extends State<_SosCompletionDialog>
+    with WidgetsBindingObserver {
   final _description = TextEditingController();
   final _photo = RescueCompletionPhotoService();
   Timer? _timer;
+  Timer? _expiryTimer;
+  bool _closing = false;
   String? _reason;
   String? _imagePath;
   String? _error;
@@ -68,21 +77,58 @@ class _SosCompletionDialogState extends State<_SosCompletionDialog> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _expiryTimer = Timer(_remaining, _closeDialog);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (!_ensureActive()) return;
+      setState(() {});
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _expiryTimer?.cancel();
     _description.dispose();
     super.dispose();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _ensureActive()) {
+      setState(() {});
+    }
+  }
+
+  bool _ensureActive() {
+    if (!mounted || _closing) return false;
+    if (_remaining == Duration.zero) {
+      _closeDialog();
+      return false;
+    }
+    return true;
+  }
+
+  void _closeDialog() {
+    if (!mounted || _closing) return;
+    _closing = true;
+    _timer?.cancel();
+    _expiryTimer?.cancel();
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    final navigator = Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      // Expiry must only dismiss this dialog, even with another route above it.
+      navigator.removeRoute(route);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final seconds = _remaining.inSeconds;
+    final seconds = (_remaining.inMilliseconds / 1000).ceil();
     final minutesText = (seconds ~/ 60).toString().padLeft(2, '0');
     final secondsText = (seconds % 60).toString().padLeft(2, '0');
     return AlertDialog(
@@ -192,7 +238,11 @@ class _SosCompletionDialogState extends State<_SosCompletionDialog> {
               TextButton(
                 onPressed: _busy
                     ? null
-                    : () => setState(() => _showContinueForm = true),
+                    : () {
+                        if (_ensureActive()) {
+                          setState(() => _showContinueForm = true);
+                        }
+                      },
                 child: const Text('I still need support'),
               ),
               FilledButton(
@@ -209,15 +259,16 @@ class _SosCompletionDialogState extends State<_SosCompletionDialog> {
   }
 
   Future<void> _confirm() async {
+    if (_busy || !_ensureActive()) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await widget.onConfirmed();
-      if (mounted) Navigator.pop(context);
+      _closeDialog();
     } catch (error) {
-      if (mounted) {
+      if (mounted && !_closing) {
         setState(() {
           _busy = false;
           _error = _message(error);
@@ -227,6 +278,7 @@ class _SosCompletionDialogState extends State<_SosCompletionDialog> {
   }
 
   Future<void> _submitContinuation() async {
+    if (_busy || !_ensureActive()) return;
     if (_reason == null) {
       setState(() => _error = 'Select a reason before continuing the SOS.');
       return;
@@ -241,9 +293,9 @@ class _SosCompletionDialogState extends State<_SosCompletionDialog> {
         _description.text.trim().isEmpty ? null : _description.text.trim(),
         _imagePath,
       );
-      if (mounted) Navigator.pop(context);
+      _closeDialog();
     } catch (error) {
-      if (mounted) {
+      if (mounted && !_closing) {
         setState(() {
           _busy = false;
           _error = _message(error);

@@ -1,7 +1,6 @@
 -- Community Emergency Support and Safety Alert System
 -- Production migration for Neon PostgreSQL
--- Source: SOS_DB_34_Bang_Mo_Ta_Hoan_Chinh.docx
---        SOS_DB_34_Table_Field_Length_Constraint_Specification_UUIDv7.docx
+-- Consolidated from the current DbContext and every legacy SQL migration in Database/.
 -- Run this file once against an empty Neon database.
 
 BEGIN;
@@ -51,11 +50,16 @@ CREATE TABLE app_user (
     app_user_id uuid PRIMARY KEY DEFAULT uuidv7(),
     connection_code varchar(100) NOT NULL UNIQUE,
     user_type varchar(30) NOT NULL CHECK (user_type IN ('Customer', 'Supporter')),
-    credibility_score integer NOT NULL DEFAULT 100 CHECK (credibility_score BETWEEN 0 AND 100),
+    credibility_score integer NOT NULL DEFAULT 100,
     date_of_birth date,
     gender varchar(20),
     address text,
-    supporter_status varchar(30) CHECK (supporter_status IN ('pending', 'active', 'suspended', 'inactive')),
+    province_code varchar(2),
+    commune_code varchar(5),
+    supporter_status varchar(30) CHECK (supporter_status IN (
+        'pending', 'active', 'probation', 'demotion_pending',
+        'suspended', 'inactive', 'demoted'
+    )),
     supporter_suspended_until timestamptz,
     is_available_for_support boolean NOT NULL DEFAULT false,
     support_location geometry(Point, 4326),
@@ -76,12 +80,23 @@ CREATE TABLE app_user (
     content_template text NOT NULL DEFAULT '',
     countdown_seconds integer NOT NULL DEFAULT 5 CHECK (countdown_seconds >= 0),
     auto_record_evidence boolean NOT NULL DEFAULT false,
-    notify_contacts boolean NOT NULL DEFAULT false,
+    notify_contacts boolean NOT NULL DEFAULT true,
     notify_safety_circle boolean NOT NULL DEFAULT false,
     use_contact_settings boolean NOT NULL DEFAULT true,
     sos_settings_updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_app_user_auth CHECK (password_hash IS NOT NULL OR google_sub IS NOT NULL),
-    CONSTRAINT ck_app_user_supporter_status CHECK (user_type = 'Supporter' OR supporter_status IS NULL),
+    CONSTRAINT ck_app_user_credibility_score CHECK (credibility_score BETWEEN 0 AND 100),
+    CONSTRAINT ck_app_user_address_codes CHECK (
+        (province_code IS NULL AND commune_code IS NULL)
+        OR (province_code ~ '^[0-9]{2}$' AND commune_code ~ '^[0-9]{5}$')
+    ),
+    CONSTRAINT ck_app_user_supporter_status CHECK (
+        (user_type = 'Supporter' AND supporter_status IN (
+            'pending', 'active', 'probation', 'demotion_pending',
+            'suspended', 'inactive'
+        ))
+        OR (user_type = 'Customer' AND (supporter_status IS NULL OR supporter_status = 'demoted'))
+    ),
     CONSTRAINT ck_app_user_support_availability CHECK (user_type = 'Supporter' OR is_available_for_support = false)
 );
 
@@ -117,12 +132,16 @@ CREATE TABLE auth_token (
     app_user_id uuid,
     staff_id uuid,
     context_id uuid,
-    purpose varchar(30) NOT NULL CHECK (purpose IN ('email_verification', 'password_reset', 'evidence_recovery', 'evidence_access_approval', 'otp')),
+    purpose varchar(30) NOT NULL,
     token_hash varchar(64) NOT NULL UNIQUE,
     expires_at timestamptz NOT NULL,
     used_at timestamptz,
     attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT auth_token_purpose_check CHECK (purpose IN (
+        'ACCESS_TOKEN', 'REFRESH_TOKEN', 'email_verification', 'password_reset',
+        'evidence_recovery', 'evidence_access_approval', 'otp'
+    )),
     CONSTRAINT ck_auth_token_owner CHECK ((app_user_id IS NOT NULL) <> (staff_id IS NOT NULL))
 );
 
@@ -139,6 +158,8 @@ CREATE TABLE login_device (
     expires_at timestamptz NOT NULL,
     revoked_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    push_token varchar(4096),
+    push_token_updated_at timestamptz,
     CONSTRAINT ck_login_device_owner CHECK ((app_user_id IS NOT NULL) <> (staff_id IS NOT NULL))
 );
 
@@ -177,6 +198,11 @@ CREATE TABLE public.supporter_registration (
     reviewed_at timestamptz,
     reviewed_by_staff_id uuid,
     rejection_reason text,
+    application_type varchar(30) NOT NULL DEFAULT 'initial',
+    demotion_event_id uuid,
+    support_points_at_submission integer,
+    credibility_score_at_submission integer,
+    review_note text,
 
     CONSTRAINT fk_supporter_registration_user
         FOREIGN KEY (app_user_id) REFERENCES public.app_user(app_user_id) ON DELETE RESTRICT,
@@ -196,7 +222,20 @@ CREATE TABLE public.supporter_registration (
                 AND rejection_reason IS NOT NULL AND char_length(btrim(rejection_reason)) BETWEEN 1 AND 1000)
         ),
     CONSTRAINT ck_supporter_registration_review_time
-        CHECK (reviewed_at IS NULL OR reviewed_at >= submitted_at)
+        CHECK (reviewed_at IS NULL OR reviewed_at >= submitted_at),
+    CONSTRAINT ck_supporter_registration_type
+        CHECK (application_type IN ('initial', 'reinstatement')),
+    CONSTRAINT ck_supporter_registration_demotion_event CHECK (
+        (application_type = 'initial' AND demotion_event_id IS NULL)
+        OR (application_type = 'reinstatement' AND demotion_event_id IS NOT NULL)
+    ),
+    CONSTRAINT ck_supporter_registration_point_snapshots CHECK (
+        (support_points_at_submission IS NULL OR support_points_at_submission BETWEEN 0 AND 100)
+        AND (credibility_score_at_submission IS NULL OR credibility_score_at_submission BETWEEN 0 AND 100)
+    ),
+    CONSTRAINT ck_supporter_registration_review_note CHECK (
+        review_note IS NULL OR char_length(btrim(review_note)) BETWEEN 1 AND 1000
+    )
 );
 
 -- Enforce the pending limit even when two requests arrive concurrently.
@@ -301,13 +340,23 @@ CREATE TABLE sos_request (
     location_captured_at timestamptz NOT NULL,
     location_accuracy_m numeric(10,2) CHECK (location_accuracy_m IS NULL OR location_accuracy_m >= 0),
     danger_level varchar(30) NOT NULL CHECK (danger_level IN ('low', 'medium', 'high', 'critical')),
-    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'pending_confirmation', 'resolved', 'cancelled', 'false_alarm')),
+    status varchar(30) NOT NULL DEFAULT 'pending',
     triggered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     closed_at timestamptz,
-    close_reason_code varchar(30) CHECK (close_reason_code IS NULL OR close_reason_code IN ('safe', 'accidental', 'other')),
-    close_reason_detail text CHECK (close_reason_code IS DISTINCT FROM 'other' OR NULLIF(btrim(close_reason_detail), '') IS NOT NULL),
+    close_reason_code varchar(30),
+    close_reason_detail text,
     last_location geometry(Point, 4326),
-    last_location_captured_at timestamptz
+    last_location_captured_at timestamptz,
+    CONSTRAINT sos_request_status_check CHECK (
+        status IN ('pending', 'active', 'pending_confirmation', 'resolved', 'cancelled', 'false_alarm')
+    ),
+    CONSTRAINT ck_sos_close_reason_code CHECK (
+        close_reason_code IS NULL OR close_reason_code IN ('safe', 'accidental', 'other')
+    ),
+    CONSTRAINT ck_sos_close_reason_detail CHECK (
+        close_reason_code IS DISTINCT FROM 'other'
+        OR NULLIF(btrim(close_reason_detail), '') IS NOT NULL
+    )
 );
 
 CREATE TABLE rescue_request (
@@ -316,7 +365,7 @@ CREATE TABLE rescue_request (
     supporter_user_id uuid NOT NULL,
     dispatcher_staff_id uuid,
     additional_rescue_request_id uuid,
-    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'en_route', 'arrived', 'reserved', 'pending_review', 'completed', 'rejected', 'declined', 'cancelled')),
+    status varchar(30) NOT NULL DEFAULT 'pending',
     assigned_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     responded_at timestamptz,
     completed_at timestamptz,
@@ -324,9 +373,18 @@ CREATE TABLE rescue_request (
     cancelled_at timestamptz,
     completion_image_url varchar(2048),
     completion_submitted_at timestamptz,
-    reward_review_status varchar(20) CHECK (reward_review_status IS NULL OR reward_review_status IN ('pending', 'approved', 'rejected')),
+    reward_review_status varchar(20),
     reviewed_at timestamptz,
     review_note text,
+    CONSTRAINT rescue_request_status_check CHECK (
+        status IN (
+            'pending', 'accepted', 'en_route', 'arrived', 'reserved',
+            'pending_review', 'completed', 'rejected', 'declined', 'cancelled'
+        )
+    ),
+    CONSTRAINT rescue_request_reward_review_status_check CHECK (
+        reward_review_status IS NULL OR reward_review_status IN ('pending', 'approved', 'rejected')
+    ),
     CONSTRAINT ck_rescue_cancellation_details CHECK (
         status <> 'cancelled'
         OR (NULLIF(btrim(cancel_reason), '') IS NOT NULL AND cancelled_at IS NOT NULL)
@@ -517,7 +575,7 @@ CREATE TABLE checkpoint (
     location geometry(Point, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
-    visibility varchar(20) NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
+    visibility varchar(20) NOT NULL DEFAULT 'public',
     expires_at timestamptz,
     client_request_id uuid,
     image_file_name varchar(255),
@@ -527,6 +585,7 @@ CREATE TABLE checkpoint (
     reviewed_by_staff_id uuid,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ck_checkpoint_visibility CHECK (visibility IN ('public', 'private')),
     CONSTRAINT ck_checkpoint_creator CHECK (created_by_app_user_id IS NOT NULL OR created_by_staff_id IS NOT NULL)
 );
 
@@ -537,7 +596,7 @@ CREATE TABLE dangerous_route (
     path_geometry geometry(LineString, 4326) NOT NULL,
     risk_level varchar(30) NOT NULL CHECK (risk_level IN ('unknown', 'low', 'medium', 'high', 'critical')),
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'archived')),
-    visibility varchar(20) NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
+    visibility varchar(20) NOT NULL DEFAULT 'public',
     expires_at timestamptz,
     image_file_name varchar(255),
     image_owner_id uuid,
@@ -546,6 +605,7 @@ CREATE TABLE dangerous_route (
     reviewed_by_staff_id uuid,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ck_route_visibility CHECK (visibility IN ('public', 'private')),
     CONSTRAINT ck_route_creator CHECK (created_by_app_user_id IS NOT NULL OR created_by_staff_id IS NOT NULL)
 );
 
@@ -580,7 +640,7 @@ CREATE TABLE comment (
     zone_id uuid,
     parent_comment_id uuid,
     content text NOT NULL,
-    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'published', 'hidden', 'deleted')),
+    status varchar(30) NOT NULL DEFAULT 'published' CHECK (status IN ('pending', 'published', 'hidden', 'deleted')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT ck_comment_target CHECK (num_nonnulls(checkpoint_id, route_id, zone_id) = 1)
@@ -595,14 +655,26 @@ CREATE TABLE report (
     comment_id uuid,
     reported_app_user_id uuid,
     reported_staff_id uuid,
+    sos_request_id uuid,
     reason text NOT NULL,
     status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewing', 'valid', 'invalid')),
     reviewed_by_staff_id uuid,
     review_note text,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     reviewed_at timestamptz,
-    CONSTRAINT ck_report_target CHECK (num_nonnulls(checkpoint_id, route_id, zone_id, comment_id, reported_app_user_id, reported_staff_id) = 1)
+    image_url text,
+    CONSTRAINT ck_report_target CHECK (
+        num_nonnulls(
+            checkpoint_id, route_id, zone_id, comment_id,
+            reported_app_user_id, reported_staff_id, sos_request_id
+        ) = 1
+    )
 );
+
+COMMENT ON COLUMN report.sos_request_id IS
+    'SOS target of this report; exactly one report target must be populated.';
+COMMENT ON COLUMN report.image_url IS
+    'Optional Cloudinary report image; null when no image is attached.';
 
 -- 6. Notifications
 CREATE TABLE notification (
@@ -616,7 +688,31 @@ CREATE TABLE notification (
     target_id uuid,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     expires_at timestamptz,
-    is_hidden_by_creator boolean NOT NULL DEFAULT false
+    lifecycle_status varchar(20) NOT NULL DEFAULT 'sent',
+    target_audiences text[] NOT NULL DEFAULT ARRAY[]::text[],
+    recipient_scope varchar(20) NOT NULL DEFAULT 'all',
+    province_code varchar(2),
+    commune_code varchar(5),
+    scheduled_at timestamptz,
+    processing_started_at timestamptz,
+    sent_at timestamptz,
+    failed_at timestamptz,
+    failure_reason varchar(1000),
+    delivery_attempts integer NOT NULL DEFAULT 0,
+    is_hidden_by_creator boolean NOT NULL DEFAULT false,
+    CONSTRAINT ck_notification_lifecycle_status CHECK (
+        lifecycle_status IN ('scheduled', 'processing', 'sent', 'failed')
+    ),
+    CONSTRAINT ck_notification_recipient_scope CHECK (recipient_scope IN ('all', 'by_location')),
+    CONSTRAINT ck_notification_location_scope CHECK (
+        (recipient_scope = 'all' AND province_code IS NULL AND commune_code IS NULL)
+        OR (recipient_scope = 'by_location' AND province_code ~ '^[0-9]{2}$'
+            AND (commune_code IS NULL OR commune_code ~ '^[0-9]{5}$'))
+    ),
+    CONSTRAINT ck_notification_schedule CHECK (
+        lifecycle_status <> 'scheduled' OR scheduled_at IS NOT NULL
+    ),
+    CONSTRAINT ck_notification_attempts CHECK (delivery_attempts >= 0)
 );
 
 CREATE TABLE notification_recipient (
@@ -624,10 +720,14 @@ CREATE TABLE notification_recipient (
     notification_id uuid NOT NULL,
     app_user_id uuid,
     staff_id uuid,
-    delivery_status varchar(30) NOT NULL DEFAULT 'pending' CHECK (delivery_status IN ('pending', 'delivered', 'failed')),
+    delivery_status varchar(30) NOT NULL DEFAULT 'pending',
     delivered_at timestamptz,
     read_at timestamptz,
     is_hidden boolean NOT NULL DEFAULT false,
+    last_error varchar(1000),
+    CONSTRAINT notification_recipient_delivery_status_check CHECK (
+        delivery_status IN ('pending', 'delivered', 'dispatched', 'failed')
+    ),
     CONSTRAINT ck_notification_recipient_owner CHECK ((app_user_id IS NOT NULL) <> (staff_id IS NOT NULL)),
     UNIQUE (notification_id, app_user_id),
     UNIQUE (notification_id, staff_id)
@@ -653,11 +753,62 @@ CREATE TABLE credibility_restriction_rule (
     min_score integer NOT NULL,
     max_score integer NOT NULL,
     action_code varchar(100) NOT NULL,
+    access_type varchar(20) NOT NULL DEFAULT 'ALLOW',
+    max_usage integer,
+    window_minutes integer,
     description text NOT NULL,
     is_active boolean NOT NULL DEFAULT true,
+    effective_from timestamptz NOT NULL DEFAULT clock_timestamp(),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_by_staff_id uuid NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    CHECK (min_score <= max_score)
+    version integer NOT NULL DEFAULT 1,
+    CHECK (min_score <= max_score),
+    CHECK (access_type IN ('ALLOW', 'LIMIT', 'REVIEW', 'LIMIT_REVIEW', 'BLOCK')),
+    CHECK (max_usage IS NULL OR max_usage > 0),
+    CHECK (window_minutes IS NULL OR window_minutes > 0),
+    CHECK (
+        (access_type IN ('LIMIT', 'LIMIT_REVIEW')
+            AND max_usage IS NOT NULL AND window_minutes IS NOT NULL)
+        OR (access_type NOT IN ('LIMIT', 'LIMIT_REVIEW')
+            AND max_usage IS NULL AND window_minutes IS NULL)
+    )
+);
+
+CREATE TABLE credibility_restriction_rule_history (
+    history_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    restriction_rule_id uuid NOT NULL,
+    updated_by_staff_id uuid NOT NULL,
+    previous_version integer NOT NULL,
+    new_version integer NOT NULL,
+    old_values jsonb NOT NULL,
+    new_values jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    notification_id uuid NOT NULL,
+    CONSTRAINT fk_restriction_history_notification
+        FOREIGN KEY (notification_id) REFERENCES notification(notification_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_restriction_history_rule
+        FOREIGN KEY (restriction_rule_id) REFERENCES credibility_restriction_rule(restriction_rule_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_restriction_history_staff
+        FOREIGN KEY (updated_by_staff_id) REFERENCES staff(staff_id) ON DELETE RESTRICT,
+    CONSTRAINT ck_restriction_history_version CHECK (
+        previous_version >= 1 AND new_version = previous_version + 1
+    )
+);
+
+CREATE TABLE feature_usage_event (
+    usage_event_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    user_id uuid NOT NULL,
+    feature_code varchar(100) NOT NULL,
+    request_id varchar(200) NOT NULL,
+    status varchar(20) NOT NULL DEFAULT 'reserved',
+    occurred_at timestamptz,
+    reservation_expires_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT fk_feature_usage_user
+        FOREIGN KEY (user_id) REFERENCES app_user(app_user_id) ON DELETE CASCADE,
+    CONSTRAINT ck_feature_usage_status CHECK (status IN ('reserved', 'completed')),
+    CONSTRAINT ck_feature_usage_expiry CHECK (reservation_expires_at >= created_at)
 );
 
 CREATE TABLE violation_behavior (
@@ -666,20 +817,31 @@ CREATE TABLE violation_behavior (
     behavior_name varchar(150) NOT NULL,
     description text NOT NULL,
     severity varchar(20) NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
-    is_active boolean NOT NULL DEFAULT true
+    is_active boolean NOT NULL DEFAULT true,
+    target_actor_type varchar(20) NOT NULL DEFAULT 'GENERAL',
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ck_violation_behavior_actor CHECK (
+        target_actor_type IN ('GENERAL', 'CUSTOMER', 'SUPPORTER')
+    )
 );
 
 CREATE TABLE penalty (
     penalty_id uuid PRIMARY KEY DEFAULT uuidv7(),
     behavior_id uuid NOT NULL,
     penalty_name varchar(150) NOT NULL,
-    credibility_deduction integer NOT NULL CHECK (credibility_deduction BETWEEN 0 AND 100),
+    credibility_deduction integer NOT NULL,
+    support_point_deduction integer NOT NULL DEFAULT 0 CHECK (support_point_deduction BETWEEN 0 AND 100),
     suspension_minutes integer NOT NULL CHECK (suspension_minutes >= 0),
     is_permanent_suspension boolean NOT NULL DEFAULT false,
     is_active boolean NOT NULL DEFAULT true,
     created_by_staff_id uuid NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    CHECK (NOT is_permanent_suspension OR suspension_minutes = 0)
+    CONSTRAINT uq_penalty_id_behavior UNIQUE (penalty_id, behavior_id),
+    CONSTRAINT ck_penalty_credibility_deduction CHECK (credibility_deduction BETWEEN 0 AND 100),
+    CONSTRAINT ck_penalty_permanent_suspension CHECK (
+        NOT is_permanent_suspension OR suspension_minutes = 0
+    )
 );
 
 CREATE TABLE violation_record (
@@ -689,8 +851,9 @@ CREATE TABLE violation_record (
     penalty_id uuid NOT NULL,
     source_report_id uuid,
     handled_by_staff_id uuid,
-    status varchar(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'valid', 'revoked')),
+    status varchar(30) NOT NULL DEFAULT 'valid' CHECK (status IN ('pending', 'valid', 'revoked')),
     applied_credibility_deduction integer NOT NULL CHECK (applied_credibility_deduction >= 0),
+    applied_support_point_deduction integer NOT NULL DEFAULT 0 CHECK (applied_support_point_deduction >= 0),
     applied_suspension_minutes integer NOT NULL CHECK (applied_suspension_minutes >= 0),
     applied_permanent_suspension boolean NOT NULL DEFAULT false,
     reason text NOT NULL,
@@ -715,8 +878,9 @@ CREATE TABLE credibility_check_in (
     user_id uuid NOT NULL REFERENCES app_user(app_user_id) ON DELETE CASCADE,
     check_in_date date NOT NULL,
     streak_days integer NOT NULL CHECK (streak_days > 0),
-    reward_points integer NOT NULL DEFAULT 0 CHECK (reward_points BETWEEN 0 AND 10),
+    reward_points integer NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ck_credibility_check_in_reward_points CHECK (reward_points BETWEEN 0 AND 10),
     CONSTRAINT ux_credibility_check_in_user_date UNIQUE (user_id, check_in_date)
 );
 
@@ -726,7 +890,13 @@ CREATE TABLE supporter_performance (
     cancelled_rescues integer NOT NULL DEFAULT 0 CHECK (cancelled_rescues >= 0),
     average_response_seconds numeric(12,2) CHECK (average_response_seconds IS NULL OR average_response_seconds >= 0),
     current_support_points integer NOT NULL DEFAULT 0 CHECK (current_support_points BETWEEN 0 AND 100),
-    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    lifecycle_data jsonb NOT NULL DEFAULT '{"version":1,"events":[],"summary":{}}'::jsonb,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ck_supporter_lifecycle_shape CHECK (
+        jsonb_typeof(lifecycle_data) = 'object'
+        AND jsonb_typeof(lifecycle_data -> 'events') = 'array'
+        AND jsonb_typeof(lifecycle_data -> 'summary') = 'object'
+    )
 );
 
 CREATE TABLE support_point_history (
@@ -823,13 +993,16 @@ CREATE TABLE ai_analysis_result (
     zone_id uuid,
     comment_id uuid,
     report_id uuid REFERENCES report(report_id) ON DELETE CASCADE,
-    analysis_type varchar(30) NOT NULL CHECK (analysis_type IN ('spam_detection', 'danger_assessment', 'content_moderation', 'report_moderation')),
+    analysis_type varchar(30) NOT NULL,
     result_payload jsonb NOT NULL,
     confidence_score numeric(5,4) CHECK (confidence_score IS NULL OR confidence_score BETWEEN 0 AND 1),
     model_version varchar(100) NOT NULL,
     review_status varchar(30) NOT NULL DEFAULT 'unreviewed' CHECK (review_status IN ('unreviewed', 'accepted', 'rejected')),
     reviewed_by_staff_id uuid,
-    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT ai_analysis_result_analysis_type_check CHECK (
+        analysis_type IN ('spam_detection', 'danger_assessment', 'content_moderation', 'report_moderation')
+    )
 );
 
 CREATE TABLE system_activity_log (
@@ -893,6 +1066,7 @@ ALTER TABLE report ADD CONSTRAINT fk_report_comment FOREIGN KEY (comment_id) REF
 ALTER TABLE report ADD CONSTRAINT fk_reported_user FOREIGN KEY (reported_app_user_id) REFERENCES app_user(app_user_id) ON DELETE SET NULL;
 ALTER TABLE report ADD CONSTRAINT fk_reported_staff FOREIGN KEY (reported_staff_id) REFERENCES staff(staff_id) ON DELETE SET NULL;
 ALTER TABLE report ADD CONSTRAINT fk_report_reviewer FOREIGN KEY (reviewed_by_staff_id) REFERENCES staff(staff_id) ON DELETE SET NULL;
+ALTER TABLE report ADD CONSTRAINT fk_report_sos FOREIGN KEY (sos_request_id) REFERENCES sos_request(sos_request_id) ON DELETE CASCADE;
 ALTER TABLE notification ADD CONSTRAINT fk_notification_app_creator FOREIGN KEY (created_by_app_user_id) REFERENCES app_user(app_user_id) ON DELETE SET NULL;
 ALTER TABLE notification ADD CONSTRAINT fk_notification_staff_creator FOREIGN KEY (created_by_staff_id) REFERENCES staff(staff_id) ON DELETE SET NULL;
 ALTER TABLE notification_recipient ADD CONSTRAINT fk_recipient_notification FOREIGN KEY (notification_id) REFERENCES notification(notification_id) ON DELETE CASCADE;
@@ -905,7 +1079,7 @@ ALTER TABLE penalty ADD CONSTRAINT fk_penalty_behavior FOREIGN KEY (behavior_id)
 ALTER TABLE penalty ADD CONSTRAINT fk_penalty_creator FOREIGN KEY (created_by_staff_id) REFERENCES staff(staff_id) ON DELETE RESTRICT;
 ALTER TABLE violation_record ADD CONSTRAINT fk_violation_user FOREIGN KEY (user_id) REFERENCES app_user(app_user_id) ON DELETE RESTRICT;
 ALTER TABLE violation_record ADD CONSTRAINT fk_violation_behavior FOREIGN KEY (behavior_id) REFERENCES violation_behavior(behavior_id) ON DELETE RESTRICT;
-ALTER TABLE violation_record ADD CONSTRAINT fk_violation_penalty FOREIGN KEY (penalty_id) REFERENCES penalty(penalty_id) ON DELETE RESTRICT;
+ALTER TABLE violation_record ADD CONSTRAINT fk_violation_penalty_behavior FOREIGN KEY (penalty_id, behavior_id) REFERENCES penalty(penalty_id, behavior_id) ON DELETE RESTRICT;
 ALTER TABLE violation_record ADD CONSTRAINT fk_violation_report FOREIGN KEY (source_report_id) REFERENCES report(report_id) ON DELETE SET NULL;
 ALTER TABLE violation_record ADD CONSTRAINT fk_violation_handler FOREIGN KEY (handled_by_staff_id) REFERENCES staff(staff_id) ON DELETE RESTRICT;
 ALTER TABLE credibility_history ADD CONSTRAINT fk_cred_history_user FOREIGN KEY (user_id) REFERENCES app_user(app_user_id) ON DELETE RESTRICT;
@@ -933,9 +1107,79 @@ ALTER TABLE system_activity_log ADD CONSTRAINT fk_activity_app_actor FOREIGN KEY
 ALTER TABLE system_activity_log ADD CONSTRAINT fk_activity_staff_actor FOREIGN KEY (actor_staff_id) REFERENCES staff(staff_id) ON DELETE SET NULL;
 
 -- Production indexes
+-- EF relationship/query indexes retained alongside the hand-tuned production indexes below.
+CREATE INDEX "IX_additional_rescue_request_requesting_supporter_user_id" ON additional_rescue_request (requesting_supporter_user_id);
+CREATE INDEX "IX_ai_analysis_result_checkpoint_id" ON ai_analysis_result (checkpoint_id);
+CREATE INDEX "IX_ai_analysis_result_comment_id" ON ai_analysis_result (comment_id);
+CREATE INDEX "IX_ai_analysis_result_reviewed_by_staff_id" ON ai_analysis_result (reviewed_by_staff_id);
+CREATE INDEX "IX_ai_analysis_result_route_id" ON ai_analysis_result (route_id);
+CREATE INDEX "IX_ai_analysis_result_target_app_user_id" ON ai_analysis_result (target_app_user_id);
+CREATE INDEX "IX_ai_analysis_result_target_staff_id" ON ai_analysis_result (target_staff_id);
+CREATE INDEX "IX_ai_analysis_result_zone_id" ON ai_analysis_result (zone_id);
+CREATE INDEX "IX_auth_token_app_user_id" ON auth_token (app_user_id);
+CREATE INDEX "IX_auth_token_staff_id" ON auth_token (staff_id);
+CREATE INDEX "IX_checkpoint_created_by_app_user_id" ON checkpoint (created_by_app_user_id);
+CREATE INDEX "IX_checkpoint_created_by_staff_id" ON checkpoint (created_by_staff_id);
+CREATE INDEX "IX_checkpoint_reviewed_by_staff_id" ON checkpoint (reviewed_by_staff_id);
+CREATE INDEX "IX_comment_author_user_id" ON comment (author_user_id);
+CREATE INDEX ix_comment_checkpoint_published ON comment (checkpoint_id, status, created_at DESC)
+    WHERE checkpoint_id IS NOT NULL AND status = 'published';
+CREATE INDEX "IX_comment_parent_comment_id" ON comment (parent_comment_id);
+CREATE INDEX ix_comment_route_published ON comment (route_id, status, created_at DESC)
+    WHERE route_id IS NOT NULL AND status = 'published';
+CREATE INDEX ix_comment_zone_published ON comment (zone_id, status, created_at DESC)
+    WHERE zone_id IS NOT NULL AND status = 'published';
+CREATE INDEX "IX_contact_linked_user_id" ON contact (linked_user_id);
+CREATE INDEX "IX_credibility_history_rule_id" ON credibility_history (rule_id);
+CREATE INDEX "IX_credibility_history_violation_record_id" ON credibility_history (violation_record_id);
+CREATE INDEX "IX_credibility_restriction_rule_updated_by_staff_id" ON credibility_restriction_rule (updated_by_staff_id);
+CREATE INDEX "IX_credibility_rule_created_by_staff_id" ON credibility_rule (created_by_staff_id);
+CREATE INDEX "IX_danger_zone_created_by_staff_id" ON danger_zone (created_by_staff_id);
+CREATE INDEX "IX_danger_zone_checkpoint_checkpoint_id" ON danger_zone_checkpoint (checkpoint_id);
+CREATE INDEX "IX_dangerous_route_created_by_app_user_id" ON dangerous_route (created_by_app_user_id);
+CREATE INDEX "IX_dangerous_route_created_by_staff_id" ON dangerous_route (created_by_staff_id);
+CREATE INDEX "IX_dangerous_route_reviewed_by_staff_id" ON dangerous_route (reviewed_by_staff_id);
+CREATE INDEX "IX_ekyc_verification_reviewed_by_staff_id" ON ekyc_verification (reviewed_by_staff_id);
+CREATE INDEX "IX_evidence_access_audit_log_evidence_access_grant_id" ON evidence_access_audit_log (evidence_access_grant_id);
+CREATE INDEX "IX_notification_created_by_app_user_id" ON notification (created_by_app_user_id);
+CREATE INDEX "IX_notification_created_by_staff_id" ON notification (created_by_staff_id);
+CREATE INDEX "IX_penalty_created_by_staff_id" ON penalty (created_by_staff_id);
+CREATE INDEX "IX_point_restore_request_credibility_history_id" ON point_restore_request (credibility_history_id);
+CREATE INDEX "IX_point_restore_request_requester_user_id" ON point_restore_request (requester_user_id);
+CREATE INDEX "IX_point_restore_request_reviewed_by_staff_id" ON point_restore_request (reviewed_by_staff_id);
+CREATE INDEX "IX_point_restore_request_support_point_history_id" ON point_restore_request (support_point_history_id);
+CREATE INDEX "IX_report_checkpoint_id" ON report (checkpoint_id);
+CREATE INDEX ix_report_comment_status ON report (comment_id, status, reporter_user_id)
+    WHERE comment_id IS NOT NULL;
+CREATE INDEX "IX_report_reported_app_user_id" ON report (reported_app_user_id);
+CREATE INDEX "IX_report_reported_staff_id" ON report (reported_staff_id);
+CREATE INDEX "IX_report_reporter_user_id" ON report (reporter_user_id);
+CREATE INDEX "IX_report_reviewed_by_staff_id" ON report (reviewed_by_staff_id);
+CREATE INDEX "IX_report_route_id" ON report (route_id);
+CREATE INDEX "IX_report_zone_id" ON report (zone_id);
+CREATE INDEX "IX_rescue_request_additional_rescue_request_id" ON rescue_request (additional_rescue_request_id);
+CREATE INDEX "IX_rescue_request_dispatcher_staff_id" ON rescue_request (dispatcher_staff_id);
+CREATE INDEX "IX_sos_completion_confirmation_initiated_by_rescue_request_id" ON sos_completion_confirmation (initiated_by_rescue_request_id);
+CREATE INDEX "IX_sos_extension_device_owner_user_id" ON sos_extension_device (owner_user_id);
+CREATE INDEX "IX_sos_request_extension_device_id" ON sos_request (extension_device_id);
+CREATE INDEX "IX_sos_request_shortcut_id" ON sos_request (shortcut_id);
+CREATE INDEX "IX_staff_created_by_staff_id" ON staff (created_by_staff_id);
+CREATE INDEX "IX_support_point_history_performed_by_staff_id" ON support_point_history (performed_by_staff_id);
+CREATE INDEX "IX_supporter_registration_reviewed_by_staff_id" ON supporter_registration (reviewed_by_staff_id);
+CREATE INDEX "IX_system_activity_log_actor_app_user_id" ON system_activity_log (actor_app_user_id);
+CREATE INDEX "IX_system_activity_log_actor_staff_id" ON system_activity_log (actor_staff_id);
+CREATE INDEX "IX_violation_record_behavior_id" ON violation_record (behavior_id);
+CREATE INDEX "IX_violation_record_handled_by_staff_id" ON violation_record (handled_by_staff_id);
+CREATE INDEX "IX_violation_record_penalty_id_behavior_id" ON violation_record (penalty_id, behavior_id);
+CREATE INDEX "IX_violation_record_source_report_id" ON violation_record (source_report_id);
+
+CREATE INDEX ix_app_user_address_codes
+    ON app_user (province_code, commune_code, user_type, status);
 CREATE INDEX ix_auth_token_active_expiry ON auth_token (expires_at) WHERE used_at IS NULL;
 CREATE INDEX ix_login_device_user ON login_device (app_user_id) WHERE revoked_at IS NULL;
 CREATE INDEX ix_login_device_staff ON login_device (staff_id) WHERE revoked_at IS NULL;
+CREATE INDEX ix_login_device_active_push ON login_device (app_user_id)
+    WHERE push_token IS NOT NULL AND revoked_at IS NULL;
 CREATE INDEX ix_supporter_presence_online ON supporter_presence (supporter_user_id, last_heartbeat_at DESC) WHERE disconnected_at IS NULL;
 CREATE UNIQUE INDEX ux_supporter_presence_connection ON supporter_presence (connection_id);
 CREATE INDEX ix_ekyc_user_status ON ekyc_verification (app_user_id, status);
@@ -993,9 +1237,33 @@ CREATE INDEX ix_comment_checkpoint ON comment (checkpoint_id, created_at DESC);
 CREATE INDEX ix_comment_route ON comment (route_id, created_at DESC);
 CREATE INDEX ix_comment_zone ON comment (zone_id, created_at DESC);
 CREATE INDEX ix_report_status ON report (status, created_at);
+CREATE INDEX ix_report_sos ON report (sos_request_id, created_at DESC, report_id DESC)
+    WHERE sos_request_id IS NOT NULL;
 CREATE INDEX ix_notification_expiry ON notification (expires_at);
+CREATE INDEX ix_notification_scheduled_due ON notification (lifecycle_status, scheduled_at)
+    WHERE lifecycle_status = 'scheduled';
+CREATE INDEX ix_notification_created_by_staff
+    ON notification (created_by_staff_id, created_at DESC)
+    WHERE created_by_staff_id IS NOT NULL;
+CREATE INDEX ix_notification_created_visible
+    ON notification (created_by_staff_id, created_at DESC)
+    WHERE created_by_staff_id IS NOT NULL AND is_hidden_by_creator = false;
 CREATE INDEX ix_recipient_app_unread ON notification_recipient (app_user_id) WHERE read_at IS NULL AND is_hidden = false;
 CREATE INDEX ix_recipient_staff_unread ON notification_recipient (staff_id) WHERE read_at IS NULL AND is_hidden = false;
+CREATE UNIQUE INDEX uq_credibility_restriction_rule_scope
+    ON credibility_restriction_rule (action_code, min_score, max_score);
+CREATE INDEX ix_credibility_restriction_rule_effective
+    ON credibility_restriction_rule (action_code, is_active, effective_from);
+CREATE UNIQUE INDEX uq_credibility_restriction_history_version
+    ON credibility_restriction_rule_history (restriction_rule_id, new_version);
+CREATE INDEX "IX_credibility_restriction_rule_history_notification_id"
+    ON credibility_restriction_rule_history (notification_id);
+CREATE INDEX "IX_credibility_restriction_rule_history_updated_by_staff_id"
+    ON credibility_restriction_rule_history (updated_by_staff_id);
+CREATE UNIQUE INDEX uq_feature_usage_request
+    ON feature_usage_event (user_id, feature_code, request_id);
+CREATE INDEX ix_feature_usage_sliding_window
+    ON feature_usage_event (user_id, feature_code, occurred_at);
 CREATE INDEX ix_violation_user_status ON violation_record (user_id, status);
 CREATE UNIQUE INDEX ux_penalty_one_active_per_behavior
     ON penalty (behavior_id)
@@ -1011,6 +1279,8 @@ CREATE UNIQUE INDEX ux_support_history_rescue_event
     ON support_point_history (rescue_request_id, event_type)
     WHERE event_type = 'rescue_reward';
 CREATE INDEX ix_restore_request_status ON point_restore_request (status, created_at);
+CREATE INDEX ix_supporter_registration_type_status_submitted
+    ON supporter_registration (application_type, status, submitted_at DESC);
 CREATE UNIQUE INDEX ux_restore_request_pending_cred_history
     ON point_restore_request(requester_user_id, credibility_history_id)
     WHERE status = 'pending' AND credibility_history_id IS NOT NULL;
@@ -1069,6 +1339,7 @@ CREATE TRIGGER trg_comment_updated_at BEFORE UPDATE ON comment FOR EACH ROW EXEC
 CREATE TRIGGER trg_evidence_password_updated_at BEFORE UPDATE ON evidence_password FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER trg_cred_rule_updated_at BEFORE UPDATE ON credibility_rule FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER trg_cred_restriction_updated_at BEFORE UPDATE ON credibility_restriction_rule FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+CREATE TRIGGER trg_violation_behavior_updated_at BEFORE UPDATE ON violation_behavior FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER trg_penalty_updated_at BEFORE UPDATE ON penalty FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER trg_performance_updated_at BEFORE UPDATE ON supporter_performance FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 

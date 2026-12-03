@@ -133,47 +133,48 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
 
         var supporterId = rescue.SupporterUserId;
         var requesterId = rescue.SosRequest.RequesterUserId;
-        var supporterRewards = await DbContext.SupportPointHistories.AsNoTracking()
-            .Include(history => history.RescueRequest!)
-                .ThenInclude(assignment => assignment.SosRequest)
-                    .ThenInclude(sos => sos.RequesterUser)
+        var pointAwards = DbContext.SupportPointHistories.AsNoTracking()
             .Where(history => history.SupporterUserId == supporterId &&
                 history.EventType == SupportPointEventTypes.RescueReward &&
-                history.PointDelta > 0 &&
-                history.RescueRequestId != null &&
-                history.CreatedAt >= historyWindowStart)
-            .OrderByDescending(history => history.CreatedAt)
-            .ThenByDescending(history => history.SupportPointHistoryId)
+                history.PointDelta > 0 && history.RescueRequestId != null);
+        var supporterRewards = await ApprovedRewardsSince(supporterId, historyWindowStart)
+            .OrderByDescending(assignment => assignment.ReviewedAt)
+            .ThenByDescending(assignment => assignment.RescueRequestId)
+            .Select(assignment => new ApprovedRescueReward(
+                assignment.RescueRequestId,
+                assignment.SosRequest.RequesterUserId,
+                assignment.SosRequest.RequesterUser.FullName,
+                pointAwards.Where(history => history.RescueRequestId == assignment.RescueRequestId)
+                    .Sum(history => history.PointDelta),
+                assignment.ReviewedAt!.Value))
             .ToListAsync(cancellationToken);
         var samePairRewards = supporterRewards
-            .Where(history => history.RescueRequest!.SosRequest.RequesterUserId == requesterId)
+            .Where(approval => approval.RequesterUserId == requesterId)
             .ToArray();
-        var reciprocalRewards = await DbContext.SupportPointHistories.AsNoTracking()
-            .CountAsync(history => history.SupporterUserId == requesterId &&
-                history.EventType == SupportPointEventTypes.RescueReward &&
-                history.PointDelta > 0 &&
-                history.RescueRequestId != null &&
-                history.CreatedAt >= historyWindowStart &&
-                history.RescueRequest!.SosRequest.RequesterUserId == supporterId,
+        var reciprocalRewards = await ApprovedRewardsSince(requesterId, historyWindowStart)
+            .CountAsync(assignment => assignment.SosRequest.RequesterUserId == supporterId,
                 cancellationToken);
-        var pointsAwardedToday = supporterRewards
+        var pointsAwardedToday = await pointAwards
             .Where(history => history.CreatedAt >= dayStart && history.CreatedAt < dayEnd)
-            .Sum(history => history.PointDelta);
+            .SumAsync(history => history.PointDelta, cancellationToken);
 
         return new RescueRewardPolicyData(
             rescue,
             pointsAwardedToday,
-            samePairRewards.Count(history => history.CreatedAt >= pairWindowStart),
-            samePairRewards.FirstOrDefault()?.CreatedAt,
+            samePairRewards.Count(approval => approval.ReviewedAt >= pairWindowStart),
+            samePairRewards.FirstOrDefault()?.ReviewedAt,
             samePairRewards.Length,
             reciprocalRewards,
             supporterRewards.Count,
-            supporterRewards.Select(history =>
-                    history.RescueRequest!.SosRequest.RequesterUserId)
+            supporterRewards.Select(approval => approval.RequesterUserId)
                 .Distinct()
                 .Count(),
             supporterRewards.Take(10).ToArray());
     }
+
+    private IQueryable<RescueRequest> ApprovedRewardsSince(Guid supporterId, DateTime cutoff) =>
+        Entities.AsNoTracking().Where(assignment => assignment.SupporterUserId == supporterId &&
+            assignment.RewardReviewStatus == "approved" && assignment.ReviewedAt >= cutoff);
 
     public async Task<RescueReviewPersistenceResult?> ReviewCompletionAsync(
         Guid rescueRequestId,
@@ -186,7 +187,6 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
         DateTime dayStart,
         DateTime dayEnd,
         bool overridePairLimit,
-        string? overrideReason,
         DateTime reviewedAt,
         CancellationToken cancellationToken = default)
     {
@@ -215,17 +215,12 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
             string? supporterLifecycleChangeType = null;
             if (approved)
             {
-                pairRewardExists = await DbContext.SupportPointHistories.AnyAsync(history =>
-                    history.SupporterUserId == rescue.SupporterUserId &&
-                    history.EventType == SupportPointEventTypes.RescueReward &&
-                    history.PointDelta > 0 &&
-                    history.CreatedAt >= pairWindowStart &&
-                    history.RescueRequestId != null &&
-                    history.RescueRequest!.SosRequest.RequesterUserId == rescue.SosRequest.RequesterUserId,
-                    cancellationToken);
+                pairRewardExists = await ApprovedRewardsSince(rescue.SupporterUserId, pairWindowStart)
+                    .AnyAsync(assignment => assignment.SosRequest.RequesterUserId == rescue.SosRequest.RequesterUserId,
+                        cancellationToken);
                 if (pairRewardExists && !overridePairLimit)
                     throw new InvalidOperationException(
-                        "This Customer-Supporter pair already received a rescue reward in the last 24 hours.");
+                        "This Customer-Supporter pair already had a rescue reward approved in the last 24 hours.");
             }
 
             rescue.DispatcherStaffId = dispatcherStaffId;
@@ -266,7 +261,7 @@ public sealed class RescueRepository : GenericRepository<RescueRequest>, IRescue
                         BalanceAfter = performance.CurrentSupportPoints,
                         EventType = SupportPointEventTypes.RescueReward,
                         Reason = pairRewardExists && overridePairLimit
-                            ? $"Dispatcher approved rescue completion evidence with a 24-hour pair exception: {overrideReason}"
+                            ? "Dispatcher approved rescue completion evidence with a 24-hour pair exception."
                             : "Dispatcher approved rescue completion evidence.",
                         PerformedByStaffId = dispatcherStaffId,
                         IdempotencyKey = $"rescue-completion:{rescue.RescueRequestId:N}",

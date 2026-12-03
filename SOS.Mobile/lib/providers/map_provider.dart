@@ -668,6 +668,11 @@ class MapProvider extends ChangeNotifier {
       _realtimeLifecycleHandlersAdded = true;
     }
     if (_realtimeConnected) return Future<void>.value();
+    if (!_sosRealtimeHandlersAdded) {
+      realtime.onSosStatus((_) => unawaited(refreshActiveSos()));
+      realtime.onRescueUpdate((_) => unawaited(refreshActiveSos()));
+      _sosRealtimeHandlersAdded = true;
+    }
     if (!_checkpointHandlerAdded) {
       realtime.onCheckpointChanged(_handleCheckpointChanged);
       _checkpointHandlerAdded = true;
@@ -710,6 +715,7 @@ class MapProvider extends ChangeNotifier {
     _realtimeConnected = true;
     circleRealtimeConnected = true;
     _notify();
+    unawaited(refreshActiveSos());
     unawaited(refreshCircleLocations());
     unawaited(refreshCheckpoints());
     unawaited(refreshDangerousRoutes());
@@ -927,26 +933,58 @@ class MapProvider extends ChangeNotifier {
     }
   }
 
+  bool _sosRealtimeHandlersAdded = false;
+  bool _sosRefreshQueued = false;
+  int _sosSessionRevision = 0;
+  String? _directionsSosRequestId;
+
   Future<void> refreshActiveSos() async {
     final repository = _sosRepository;
-    if (repository == null || _sosRefreshInFlight) return;
+    if (repository == null || _disposed) return;
+    if (_sosRefreshInFlight) {
+      _sosRefreshQueued = true;
+      return;
+    }
+    final revision = _sosSessionRevision;
     _sosRefreshInFlight = true;
     try {
       final requests = await repository.getVisibleActiveRequests();
-      if (_disposed) return;
+      if (_disposed || revision != _sosSessionRevision) return;
       activeSosRequests = requests;
+      final target = requests
+          .where((item) => item.id == _directionsSosRequestId)
+          .firstOrNull;
+      final destination = _directionsDestination;
+      if (_directionsOpen &&
+          target != null &&
+          destination != null &&
+          (target.latitude != destination.latitude ||
+              target.longitude != destination.longitude)) {
+        _directionsDestination = RouteCoordinate(
+          latitude: target.latitude,
+          longitude: target.longitude,
+        );
+        if (_directionsOrigin != null) unawaited(calculateDirections());
+      }
       activeSosError = null;
       _notify();
     } catch (_) {
       if (_disposed) return;
+      if (revision != _sosSessionRevision) return;
       activeSosError = 'Unable to update the SOS location. Please try again.';
       _notify();
     } finally {
       _sosRefreshInFlight = false;
+      if (_sosRefreshQueued && !_disposed) {
+        _sosRefreshQueued = false;
+        unawaited(refreshActiveSos());
+      }
     }
   }
 
   void clearActiveSos() {
+    _sosSessionRevision++;
+    _sosRefreshQueued = false;
     activeSosRequests = const [];
     activeSosError = null;
     _notify();
@@ -1051,6 +1089,7 @@ class MapProvider extends ChangeNotifier {
     _directionsRerouteTimer = null;
     _lastDirectionsRouteOrigin = null;
     _lastDirectionsRerouteAt = null;
+    _directionsSosRequestId = location.sosRequestId;
     _directionsOpen = true;
     _directionsDestination = RouteCoordinate(
       latitude: location.latitude,
@@ -1342,6 +1381,7 @@ class MapProvider extends ChangeNotifier {
     _lastDirectionsRerouteAt = null;
     _directionsOrigin = null;
     _directionsDestination = null;
+    _directionsSosRequestId = null;
     _directionsOriginLabel = 'Your location';
     _directionsDestinationLabel = 'Destination';
     _directionsPlan = null;

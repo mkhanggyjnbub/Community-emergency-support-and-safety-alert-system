@@ -67,10 +67,11 @@ val checkReleaseKey by tasks.registering {
 
 android {
     namespace = "com.example.community_emergency_sos"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -118,6 +119,10 @@ android {
                 if (wanRelease) "@xml/wan_network_security_config" else "@xml/release_network_security_config"
         }
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {

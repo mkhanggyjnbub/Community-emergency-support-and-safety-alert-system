@@ -211,6 +211,7 @@ public sealed class PenaltyServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT160-C01")]
     public async Task UpdateAsync_WhenPenaltyHasHistory_CreatesNewVersionAndPreservesOldValues()
     {
         var penalty = Penalty();
@@ -270,6 +271,7 @@ public sealed class PenaltyServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT160-C02")]
     public async Task DeleteAsync_WhenPenaltyHasViolationRecords_DeactivatesAndPreservesPenalty()
     {
         var penalty = Penalty();
@@ -289,6 +291,7 @@ public sealed class PenaltyServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT160-C03")]
     public async Task DeleteAsync_WhenPenaltyHasNoHistory_HardDeletesPenalty()
     {
         var penalty = Penalty();

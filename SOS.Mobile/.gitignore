@@ -51,3 +51,5 @@ app.*.map.json
 
 /key.properties
 /config/google_auth.android.local.json
+# Widget Preview related
+.widget_preview/

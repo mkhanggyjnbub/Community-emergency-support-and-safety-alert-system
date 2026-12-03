@@ -17,7 +17,7 @@ Device integrations are represented by dedicated services for GPS, Firebase Clou
 
 ### Emergency push notifications
 
-Foreground emergency alerts work through SignalR. For background/terminated
+Foreground alerts work through SignalR and FCM. For background/terminated
 delivery, provision Firebase client files locally: place `google-services.json`
 in `android/app/` and add `GoogleService-Info.plist` to the iOS Runner target.
 Both files are intentionally ignored by Git. Android applies the Google Services
@@ -25,11 +25,49 @@ plugin only when its local file exists, so contributors without Firebase access
 can still build the app. The authenticated app registers its current FCM token
 with `PUT /api/notifications/push-token`.
 
-The backend FCM HTTP v1 adapter reads `FirebaseMessaging:ProjectId` and
-`FirebaseMessaging:ServiceAccountPath`. Keep the service-account JSON outside
-the repository and provide these settings through deployment configuration or
-user secrets. An accepted FCM request is recorded only as dispatch acceptance;
-it is not treated as proof that a device received the alert.
+For Android heads-up alerts, register an Android app in the same Firebase
+project with package name `com.example.community_emergency_sos`, download its
+`google-services.json` to `android/app/`, and rebuild the app. Sign in as a
+Customer or Supporter and allow notifications when Android asks (Android 13+).
+The app creates the high-importance `emergency_alerts` channel at launch.
+FCM messages with a notification type show a system notification while the app is open
+and while it is in the background. Android users can change channel importance
+in system settings; a heads-up banner depends on those settings and device
+state. If the channel was previously created with lower importance, clear app
+data or reinstall for development, or change its importance in Android settings.
+
+The backend uses Firebase Admin SDK with Application Default Credentials. Set
+`GOOGLE_APPLICATION_CREDENTIALS` to the service-account JSON path on the API
+host and `FirebaseMessaging__ProjectId` to the project ID in
+`google-services.json`. Keep the private key outside this repository and never
+put it in the mobile app. For a PowerShell development session:
+
+```powershell
+$env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\secure\sos-service-account.json'
+$env:FirebaseMessaging__ProjectId = 'sos-notification-6d51b'
+```
+
+The Android package in the local `google-services.json` is
+`com.example.community_emergency_sos`, matching `android/app/build.gradle.kts`.
+Production builds must supply their own ignored Firebase client file. Enable
+the Firebase Cloud Messaging API (HTTP v1) in the same Firebase project.
+An accepted FCM request is dispatch acceptance, not proof of device receipt.
+Use the same Firebase project ID on the backend and Android client. To verify
+end to end, trigger an emergency notification for a signed-in device, then
+repeat with the app in the foreground, background, and closed. Check that the
+device receives a heads-up banner and that the notification appears in the tray.
+
+For an end-to-end check, sign in on two Android devices using the same Supporter
+account and verify both receive a Dispatcher emergency announcement. Then send
+an SOS from another account, request additional support, and invite the
+Supporter from Dispatcher. Repeat with the Supporter app open, in the
+background, and normally closed. Tap each notification: the app refreshes the
+server notification and SOS state before opening Rescue or the notification
+inbox. Sign out on one device and confirm that it no longer receives account
+pushes while the other device still does. Also verify token rotation and
+switching accounts on one phone. Force-stopping the Android app in system
+settings is a separate OS state and can prevent delivery until it is opened.
+
 
 ### Android phone over USB or LAN
 
@@ -79,6 +117,50 @@ retain the previous `10.0.2.2` default; configure a reachable backend for deploy
 The default on an iOS simulator is `localhost`. Override another environment
 with `--dart-define=API_BASE_URL=...` and
 `--dart-define=SIGNALR_HUB_URL=...`.
+
+## Backend on Render
+
+`config/render.json` selects the public Render backend for both REST and SignalR:
+
+| Setting | Value |
+| --- | --- |
+| `API_CONNECTION` | `wan` |
+| `API_BASE_URL` | `https://sos-api-4v5z.onrender.com/api` |
+| `SIGNALR_HUB_URL` | `https://sos-api-4v5z.onrender.com/hubs/safety-alerts` |
+
+Run these commands from `SOS.Mobile/`:
+
+```powershell
+# Local backend, using the existing debug USB forwarding.
+flutter run
+
+# Render backend (select the Android device when prompted).
+flutter run --dart-define-from-file=config/render.json
+
+# Release APK using the existing local release signing settings.
+flutter build apk --release --dart-define-from-file=config/render.json
+```
+
+The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. Use the
+team's pinned Flutter/JDK toolchain and configure `android/key.properties` as
+described in [TEAM_WAN_BUILD.md](tools/TEAM_WAN_BUILD.md). For a verified distribution
+build with the existing certificate check and metadata, use the existing workflow:
+
+```powershell
+.\tools\build_wan_release_apk.ps1 -ApiBaseUrl 'https://sos-api-4v5z.onrender.com/api' -SignalRHubUrl 'https://sos-api-4v5z.onrender.com/hubs/safety-alerts' -BuildNumber 7
+```
+
+Choose a build number higher than the version being replaced. Native Android
+already has `android.permission.INTERNET` in the main manifest and does not need
+browser CORS configuration. The WAN release uses the existing HTTPS-only network
+configuration. Once installed, it needs Internet access to Render; it does not
+need a local backend, USB forwarding, or deployment of the app to Render.
+
+Keep `/api` in the REST URL and `/hubs/safety-alerts` in the hub URL. This project's
+WAN validation requires **both** endpoints; passing only `API_BASE_URL` is
+insufficient. The existing `ApiConfig`, REST client and SignalR service read the
+profile via compile-time defines. Change the profile and rebuild when the backend
+URL changes. The file contains public configuration only; do not add credentials.
 
 ## View Map
 

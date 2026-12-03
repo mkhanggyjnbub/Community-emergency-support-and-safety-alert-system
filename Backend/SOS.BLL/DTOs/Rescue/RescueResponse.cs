@@ -77,6 +77,7 @@ public sealed record RescueHistoryItemResponse(
     string RescueStatus,
     double Latitude,
     double Longitude,
+    DateTimeOffset LocationCapturedAt,
     DateTimeOffset TriggeredAt,
     DateTimeOffset AssignedAt,
     DateTimeOffset? RespondedAt,
@@ -165,8 +166,7 @@ public sealed record RescueRewardPolicyAssessmentResponse(
 public sealed record ReviewRescueCompletionRequest(
     bool Approved,
     string? Note,
-    bool OverridePairLimit = false,
-    string? OverrideReason = null);
+    bool OverridePairLimit = false);
 
 public sealed record ReviewRescueCompletionResponse(
     Guid RescueRequestId,
