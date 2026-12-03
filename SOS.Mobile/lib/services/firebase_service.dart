@@ -30,6 +30,7 @@ class FirebaseService {
   final Set<String> _handledTapIds = {};
   final Set<String> _shownNotificationIds = {};
   bool _localInitialized = false;
+  bool _notificationsAuthorized = false;
   bool _localLaunchConsumed = false;
   int _generation = 0;
 
@@ -43,14 +44,10 @@ class FirebaseService {
     final generation = ++_generation;
     try {
       if (Firebase.apps.isEmpty) await initialize();
-      final permission = await messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-      if (permission.authorizationStatus == AuthorizationStatus.denied) {
-        return false;
-      }
+      final permission = await messaging.getNotificationSettings();
+      _notificationsAuthorized =
+          permission.authorizationStatus == AuthorizationStatus.authorized ||
+          permission.authorizationStatus == AuthorizationStatus.provisional;
       await messaging.setForegroundNotificationPresentationOptions(
         alert: false,
         badge: true,
@@ -112,7 +109,7 @@ class FirebaseService {
           if (notification != null) _handleTap(notification, onTap);
         }
       }
-      return tokenRegistered;
+      return tokenRegistered && _notificationsAuthorized;
     } catch (error) {
       debugPrint('Firebase messaging is unavailable: $error');
       return false;
@@ -175,7 +172,12 @@ class FirebaseService {
 
   /// SignalR and FCM can report the same saved notification in either order.
   bool showForegroundNotification(NotificationModel notification) {
-    if (kIsWeb || !Platform.isAndroid || !_localInitialized) return false;
+    if (kIsWeb ||
+        !Platform.isAndroid ||
+        !_localInitialized ||
+        !_notificationsAuthorized) {
+      return false;
+    }
     if (_shownNotificationIds.add(notification.id)) {
       unawaited(_showAndroidNotification(notification));
     }
@@ -238,6 +240,10 @@ class FirebaseService {
     if (_messaging == null || _messageSubscription == null) return;
     final generation = _generation;
     try {
+      final permission = await messaging.getNotificationSettings();
+      _notificationsAuthorized =
+          permission.authorizationStatus == AuthorizationStatus.authorized ||
+          permission.authorizationStatus == AuthorizationStatus.provisional;
       final token = await messaging.getToken();
       if (generation == _generation && token != null && token.isNotEmpty) {
         await registerToken(token);
@@ -257,6 +263,7 @@ class FirebaseService {
     _tokenSubscription = null;
     _handledTapIds.clear();
     _shownNotificationIds.clear();
+    _notificationsAuthorized = false;
     if (deleteToken && _messaging != null) {
       try {
         await _messaging!.deleteToken();

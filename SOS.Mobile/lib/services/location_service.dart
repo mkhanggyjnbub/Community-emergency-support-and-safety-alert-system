@@ -131,6 +131,12 @@ class LocationService {
       );
     }
 
+    if (permission == LocationPermission.denied) {
+      throw const LocationPermissionSettingsRequired(
+        'Location access was denied. Open app settings and allow location access.',
+      );
+    }
+
     if (permission == LocationPermission.whileInUse &&
         defaultTargetPlatform == TargetPlatform.android) {
       throw const LocationPermissionSettingsRequired(

@@ -12,16 +12,19 @@ class NotificationProvider extends ChangeNotifier {
     this.repository, {
     SignalRService? realtime,
     ValueChanged<NotificationModel>? onRealtimeNotification,
+    ValueChanged<NotificationModel>? onSyncedNotification,
     Duration reconnectDelay = const Duration(seconds: 5),
     Duration syncInterval = const Duration(seconds: 15),
   }) : _realtime = realtime,
        _onRealtimeNotification = onRealtimeNotification,
+       _onSyncedNotification = onSyncedNotification,
        _reconnectDelay = reconnectDelay,
        _syncInterval = syncInterval;
 
   final NotificationRepository repository;
   final SignalRService? _realtime;
   final ValueChanged<NotificationModel>? _onRealtimeNotification;
+  final ValueChanged<NotificationModel>? _onSyncedNotification;
   final Duration _reconnectDelay;
   final Duration _syncInterval;
   List<NotificationModel> notifications = const [];
@@ -128,7 +131,9 @@ class NotificationProvider extends ChangeNotifier {
         loading = false;
         notifyListeners();
         for (final notification in newlyDiscovered) {
-          _onRealtimeNotification?.call(notification);
+          (_onSyncedNotification ?? _onRealtimeNotification)?.call(
+            notification,
+          );
         }
       }
     }
