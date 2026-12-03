@@ -1,17 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
-import 'staff_api.dart';
+import '../config/google_auth_config.dart';
+import '../models/staff_api_error.dart';
 
-class StaffGoogleSignIn {
-  static const serverClientId = String.fromEnvironment(
-    'GOOGLE_SERVER_CLIENT_ID',
-    defaultValue: '298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com',
-  );
-  static const _iosClientId = String.fromEnvironment('GOOGLE_IOS_CLIENT_ID');
+class GoogleSignInService {
   static Future<void>? _initialization;
 
-  Future<String?> authenticate() async {
+  Future<String> authenticate() async {
     if (kIsWeb ||
         ![
           TargetPlatform.android,
@@ -21,7 +17,7 @@ class StaffGoogleSignIn {
         'Google sign-in is available on Android and iOS.',
       );
     }
-    if (serverClientId.isEmpty) {
+    if (GoogleAuthConfig.serverClientId.isEmpty) {
       throw const StaffApiError(
         'The Google Web client ID has not been configured.',
       );
@@ -30,11 +26,11 @@ class StaffGoogleSignIn {
     final google = GoogleSignIn.instance;
     try {
       final initialization = _initialization ??= google.initialize(
-        serverClientId: serverClientId,
+        serverClientId: GoogleAuthConfig.serverClientId,
         clientId:
             defaultTargetPlatform == TargetPlatform.iOS &&
-                _iosClientId.isNotEmpty
-            ? _iosClientId
+                GoogleAuthConfig.iosClientId.isNotEmpty
+            ? GoogleAuthConfig.iosClientId
             : null,
       );
       try {
@@ -51,8 +47,14 @@ class StaffGoogleSignIn {
       }
       return token;
     } on GoogleSignInException catch (error) {
-      if (error.code == GoogleSignInExceptionCode.canceled) return null;
+      if (kDebugMode) {
+        debugPrint('Staff Google sign-in returned ${error.code.name}.');
+      }
       throw StaffApiError(switch (error.code) {
+        GoogleSignInExceptionCode.canceled
+            when defaultTargetPlatform == TargetPlatform.android =>
+          'Google sign-in did not complete. If you selected an account, check the Staff app package and SHA-1 in Google Cloud.',
+        GoogleSignInExceptionCode.canceled => 'Google sign-in was canceled.',
         GoogleSignInExceptionCode.clientConfigurationError => 'Check the OAuth configuration for this Staff app and its app signature.',
         GoogleSignInExceptionCode.providerConfigurationError =>
           'Google sign-in services are unavailable on this device.',

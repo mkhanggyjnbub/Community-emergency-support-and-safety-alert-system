@@ -1,15 +1,25 @@
 import 'dart:convert';
 
-import 'package:community_emergency_sos_staff/main.dart';
-import 'package:community_emergency_sos_staff/staff_api.dart';
-import 'package:community_emergency_sos_staff/staff_inbox_screen.dart';
-import 'package:community_emergency_sos_staff/staff_login_screen.dart';
-import 'package:community_emergency_sos_staff/staff_workspace.dart';
+import 'package:community_emergency_sos_staff/app/app.dart';
+import 'package:community_emergency_sos_staff/data/remote/api_client.dart';
+import 'package:community_emergency_sos_staff/data/remote/auth_api.dart';
+import 'package:community_emergency_sos_staff/data/remote/notification_api.dart';
+import 'package:community_emergency_sos_staff/data/repositories/auth_repository.dart';
+import 'package:community_emergency_sos_staff/data/repositories/notification_repository.dart';
+import 'package:community_emergency_sos_staff/data/repositories/session_repository.dart';
+import 'package:community_emergency_sos_staff/models/staff_session.dart';
+import 'package:community_emergency_sos_staff/presentation/screens/auth/staff_login_screen.dart';
+import 'package:community_emergency_sos_staff/presentation/screens/notifications/staff_inbox_screen.dart';
+import 'package:community_emergency_sos_staff/providers/notification_provider.dart';
+import 'package:community_emergency_sos_staff/providers/session_provider.dart';
+import 'package:community_emergency_sos_staff/services/notification_service.dart';
+import 'package:community_emergency_sos_staff/services/signalr_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -73,10 +83,47 @@ void main() {
     tester,
   ) async {
     const id = '27f2050e-6729-4688-9b36-1b45678e801b';
+    const storedSession = StaffSession(
+      id: 'staff',
+      name: 'Staff member',
+      role: 'Dispatcher',
+      accessToken: 'staff-expired',
+      refreshToken: 'staff-refresh',
+    );
+    FlutterSecureStorage.setMockInitialValues({
+      'staff_session': jsonEncode(storedSession.toJson()),
+    });
     var detailReads = 0;
-    final api = StaffApi(
+    var refreshes = 0;
+    final client = ApiClient(
       client: MockClient((request) async {
-        expect(request.headers['Authorization'], 'Bearer staff-access');
+        final authorization = request.headers['Authorization'];
+        if (request.url.path == '/api/auth/refresh') {
+          refreshes++;
+          expect(jsonDecode(request.body), {'refreshToken': 'staff-refresh'});
+          return http.Response(
+            jsonEncode({
+              'data': {...storedSession.toJson(), 'token': 'staff-access'},
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/api/auth/session') {
+          if (authorization == 'Bearer staff-expired') {
+            return http.Response('', 401);
+          }
+          expect(authorization, 'Bearer staff-access');
+          return http.Response(
+            jsonEncode({
+              'data': {'userId': 'staff', 'loginType': 'STAFF'},
+            }),
+            200,
+          );
+        }
+        expect(authorization, 'Bearer staff-access');
+        if (request.url.path == '/api/auth/logout') {
+          return http.Response('', 204);
+        }
         final detail = request.url.path.endsWith('/$id');
         if (detail) detailReads++;
         final item = {
@@ -91,39 +138,53 @@ void main() {
         return http.Response(jsonEncode(detail ? item : [item]), 200);
       }),
     );
-    final workspace = StaffWorkspace(api: api)
-      ..session = const StaffSession(
-        id: 'staff',
-        name: 'Staff member',
-        role: 'Dispatcher',
-        accessToken: 'staff-access',
-        refreshToken: 'staff-refresh',
-      );
-    addTearDown(workspace.dispose);
-    await workspace.reload();
+    final storage = SessionRepository();
+    final session = SessionProvider(storage, AuthRepository(AuthApi(client)));
+    await session.restore();
+    expect(refreshes, 1);
+    expect((await storage.read())?.accessToken, 'staff-access');
+    final notifications = NotificationProvider(
+      NotificationRepository(NotificationApi(client)),
+      session,
+      NotificationService(),
+      _StubSignalR(),
+    );
+    addTearDown(() {
+      notifications.dispose();
+      session.dispose();
+      client.close();
+    });
+    await notifications.reload();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ListenableBuilder(
-          listenable: workspace,
-          builder: (context, _) => StaffInboxScreen(workspace: workspace),
-        ),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: session),
+          ChangeNotifierProvider.value(value: notifications),
+        ],
+        child: const MaterialApp(home: StaffInboxScreen()),
       ),
     );
     expect(find.text('Notifications'), findsOneWidget);
     expect(find.text('Shift reminder'), findsOneWidget);
-    expect(workspace.notifications.single.isRead, isFalse);
+    expect(notifications.notifications.single.isRead, isFalse);
 
-    workspace.openNotification.value = id;
+    notifications.openNotification.value = id;
     await tester.pumpAndSettle();
     expect(find.text('Report to the dispatch desk at 08:30.'), findsOneWidget);
     expect(detailReads, 1);
-    expect(workspace.notifications.single.isRead, isTrue);
+    expect(notifications.notifications.single.isRead, isTrue);
+
+    await session.signOut();
+    await tester.pumpAndSettle();
+    expect(find.text('Report to the dispatch desk at 08:30.'), findsNothing);
+    expect(notifications.notifications, isEmpty);
+    expect(await storage.read(), isNull);
   });
 
   test(
     'sign-in uses the staff account domain and mobile installation',
     () async {
-      final api = StaffApi(
+      final client = ApiClient(
         client: MockClient((request) async {
           expect(request.url.path, '/api/auth/login');
           expect(request.method, 'POST');
@@ -146,8 +207,8 @@ void main() {
           );
         }),
       );
-      addTearDown(api.close);
-      final session = await api.login(
+      addTearDown(client.close);
+      final session = await AuthRepository(AuthApi(client)).login(
         email: 'staff@example.test',
         password: 'test-password',
         platform: 'android',
@@ -182,7 +243,7 @@ void main() {
   test(
     'Google sign-in sends the ID token in the Staff account domain',
     () async {
-      final api = StaffApi(
+      final client = ApiClient(
         client: MockClient((request) async {
           expect(request.url.path, '/api/auth/google');
           expect(request.method, 'POST');
@@ -209,8 +270,8 @@ void main() {
           );
         }),
       );
-      addTearDown(api.close);
-      final session = await api.loginWithGoogle(
+      addTearDown(client.close);
+      final session = await AuthRepository(AuthApi(client)).loginWithGoogle(
         idToken: 'test-google-id-token',
         existingPassword: 'test-existing-password',
         platform: 'android',
@@ -219,4 +280,18 @@ void main() {
       expect(session.accessToken, 'staff-access');
     },
   );
+}
+
+class _StubSignalR extends Fake implements SignalRService {
+  @override
+  Future<void> connect({
+    required Future<String> Function() accessToken,
+    required void Function(String?) onNotification,
+    required void Function() onReconnected,
+  }) async {
+    expect(await accessToken(), 'staff-access');
+  }
+
+  @override
+  Future<void> stop() async {}
 }

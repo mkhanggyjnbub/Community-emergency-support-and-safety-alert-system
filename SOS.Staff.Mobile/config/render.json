@@ -1,0 +1,6 @@
+{
+  "API_CONNECTION": "wan",
+  "API_BASE_URL": "https://sos-api-4v5z.onrender.com/api",
+  "SIGNALR_HUB_URL": "https://sos-api-4v5z.onrender.com/hubs/safety-alerts",
+  "GOOGLE_SERVER_CLIENT_ID": "298779364598-g8f61n45qqd3aej4p9j79c6lqd9tvsmh.apps.googleusercontent.com"
+}
