@@ -76,6 +76,29 @@ void main() {
     },
   );
 
+  test('REST sync does not use the foreground presentation callback', () async {
+    final repository = _FakeNotificationRepository();
+    final foreground = <String>[];
+    final synced = <String>[];
+    final provider = NotificationProvider(
+      repository,
+      onRealtimeNotification: (item) => foreground.add(item.id),
+      onSyncedNotification: (item) => synced.add(item.id),
+    );
+    addTearDown(provider.dispose);
+
+    await provider.load();
+    repository.notifications = [_notification('screen-off', 'emergency')];
+    await provider.load();
+    expect(foreground, isEmpty);
+    expect(synced, ['screen-off']);
+
+    provider.receiveExternalNotification(
+      _notification('screen-on', 'emergency'),
+    );
+    expect(foreground, ['screen-on']);
+  });
+
   test(
     'REST fallback does not emit an item already received by SignalR',
     () async {
