@@ -7,12 +7,14 @@ class StaffLoginScreen extends StatefulWidget {
     required this.signInWithGoogle,
     this.signingIn = false,
     this.error,
+    this.googleFeedback,
   });
 
   final Future<void> Function(String email, String password) signIn;
   final Future<void> Function(String existingPassword) signInWithGoogle;
   final bool signingIn;
   final String? error;
+  final String? googleFeedback;
 
   @override
   State<StaffLoginScreen> createState() => _StaffLoginScreenState();
@@ -313,6 +315,21 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                               ],
                             ),
                           ),
+                          if (widget.googleFeedback case final feedback?)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  feedback,
+                                  key: const ValueKey('staff-google-feedback'),
+                                  style: const TextStyle(
+                                    color: _muted,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ),
                           OutlinedButton.icon(
                             onPressed: widget.signingIn ? null : _submitGoogle,
                             style: OutlinedButton.styleFrom(

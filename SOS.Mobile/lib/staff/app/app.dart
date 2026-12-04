@@ -106,6 +106,7 @@ class _StaffHome extends StatelessWidget {
       signInWithGoogle: auth.signInWithGoogle,
       signingIn: auth.signingIn,
       error: auth.error,
+      googleFeedback: auth.googleFeedback,
     );
   }
 }
