@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-
 import 'package:provider/provider.dart';
 
 import '../../../models/staff_api_error.dart';
@@ -17,6 +16,7 @@ class StaffInboxScreen extends StatefulWidget {
 }
 
 class _StaffInboxScreenState extends State<StaffInboxScreen> {
+  static final _previewWhitespace = RegExp(r'\s+');
   late final NotificationProvider _notifications;
   bool _detailOpen = false;
 
@@ -185,6 +185,10 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final item = notifications.notifications[index];
+                          final preview = item.body.trim().replaceAll(
+                            _previewWhitespace,
+                            ' ',
+                          );
                           return Card(
                             color: item.isRead
                                 ? Colors.white
@@ -212,7 +216,7 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
                               ),
                               title: Text(
                                 item.title,
-                                maxLines: 2,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontWeight: item.isRead
@@ -223,15 +227,17 @@ class _StaffInboxScreenState extends State<StaffInboxScreen> {
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (item.body.isNotEmpty)
+                                  if (preview.isNotEmpty)
                                     Text(
-                                      item.body,
-                                      maxLines: 2,
+                                      preview,
+                                      maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   const SizedBox(height: 4),
                                   Text(
                                     '${item.sender} · ${_formatDate(context, item.receivedAt)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: Theme.of(
                                       context,
                                     ).textTheme.bodySmall,
