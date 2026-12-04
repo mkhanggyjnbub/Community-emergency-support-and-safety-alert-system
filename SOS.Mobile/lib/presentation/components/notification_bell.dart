@@ -47,14 +47,8 @@ class NotificationBell extends StatelessWidget {
           }
         }
       }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Notification settings are unavailable right now.'),
-          ),
-        );
-      }
+    } catch (error) {
+      debugPrint('Unable to check notification settings: $error');
     }
     if (context.mounted) Navigator.pushNamed(context, AppRoutes.notifications);
   }
