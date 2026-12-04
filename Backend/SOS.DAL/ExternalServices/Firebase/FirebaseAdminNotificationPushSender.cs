@@ -19,6 +19,52 @@ public sealed class FirebaseAdminNotificationPushSender(
     private const int MaxAttempts = 3;
     private static readonly object AppLock = new();
 
+    public async Task SendStaffNotificationAsync(IReadOnlyList<string> tokens, Guid notificationId,
+        CancellationToken cancellationToken = default)
+    {
+        var messaging = GetMessaging();
+        var invalidTokens = new List<string>();
+        foreach (var batch in tokens.Chunk(BatchSize))
+        {
+            var response = await messaging.SendEachForMulticastAsync(new MulticastMessage
+            {
+                Tokens = batch,
+                Notification = new FirebaseAdmin.Messaging.Notification
+                {
+                    Title = "Community SOS Staff",
+                    Body = "You have a new notification."
+                },
+                Data = new Dictionary<string, string> { ["staffNotificationId"] = notificationId.ToString() },
+                Android = new AndroidConfig
+                {
+                    Priority = Priority.High,
+                    Notification = new AndroidNotification
+                    {
+                        ChannelId = "staff_notifications",
+                        Priority = NotificationPriority.HIGH,
+                        Visibility = NotificationVisibility.PRIVATE,
+                        Icon = "ic_stat_notification",
+                        Tag = notificationId.ToString()
+                    }
+                },
+                Apns = new ApnsConfig { Aps = new Aps { Sound = "default" } }
+            }, cancellationToken);
+
+            for (var index = 0; index < batch.Length; index++)
+            {
+                if (response.Responses[index].Exception?.MessagingErrorCode is
+                    MessagingErrorCode.Unregistered or MessagingErrorCode.SenderIdMismatch)
+                    invalidTokens.Add(batch[index]);
+            }
+            if (response.FailureCount > 0)
+                logger.LogWarning("Staff push notification {NotificationId} failed for {Count} installation(s).",
+                    notificationId, response.FailureCount);
+        }
+
+        if (invalidTokens.Count > 0)
+            await devices.ClearInvalidPushTokensAsync(invalidTokens, cancellationToken);
+    }
+
     public Task SendDeviceLoginApprovalAsync(string token, Guid requestId, DateTime createdAt, CancellationToken cancellationToken) =>
         GetMessaging().SendAsync(new Message
         {

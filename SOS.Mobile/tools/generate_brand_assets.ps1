@@ -24,13 +24,13 @@ try {
     Copy-Item -LiteralPath (Join-Path $mobile 'assets/images/SOS_Community.png') -Destination (Join-Path $web 'assets/images/SOS_Community.png')
     foreach ($root in @($mobile,$web)) { Export-Logo (Join-Path $root 'assets/images/SOS_Community.jpg') 1280 $true 1 $true }
     foreach ($density in @{ mdpi=48; hdpi=72; xhdpi=96; xxhdpi=144; xxxhdpi=192 }.GetEnumerator()) {
-        Export-Logo (Join-Path $mobile "android/app/src/main/res/mipmap-$($density.Key)/ic_launcher.png") $density.Value
+        Export-Logo (Join-Path $mobile "android/app/src/user/res/mipmap-$($density.Key)/ic_launcher.png") $density.Value
     }
     # Adaptive foreground safe zone: entire original artwork inside the central 66/108 region.
-    Export-Logo (Join-Path $mobile 'android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png') 432 $false 0.60
-    Export-Logo (Join-Path $mobile 'android/app/src/main/res/drawable-mdpi/brand_splash.png') 144
-    Export-Logo (Join-Path $mobile 'android/app/src/main/res/drawable-xhdpi/brand_splash.png') 288
-    Export-Logo (Join-Path $mobile 'android/app/src/main/res/drawable-xxxhdpi/brand_splash.png') 576
+    Export-Logo (Join-Path $mobile 'android/app/src/user/res/drawable-nodpi/ic_launcher_foreground.png') 432 $false 0.60
+    Export-Logo (Join-Path $mobile 'android/app/src/user/res/drawable-mdpi/brand_splash.png') 144
+    Export-Logo (Join-Path $mobile 'android/app/src/user/res/drawable-xhdpi/brand_splash.png') 288
+    Export-Logo (Join-Path $mobile 'android/app/src/user/res/drawable-xxxhdpi/brand_splash.png') 576
     $catalog = Join-Path $mobile 'ios/Runner/Assets.xcassets/AppIcon.appiconset'
     $icons = Get-Content -LiteralPath (Join-Path $catalog 'Contents.json') -Raw | ConvertFrom-Json
     foreach ($icon in $icons.images) {

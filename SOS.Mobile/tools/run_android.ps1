@@ -118,7 +118,7 @@ if ($Connection -eq 'USB') {
 
 $apiUrl = "http://${backendHost}:$Port/api"
 $hubUrl = "http://${backendHost}:$Port/hubs/safety-alerts"
-$flutterArguments = @('run', '-d', $DeviceId, "--dart-define=API_BASE_URL=$apiUrl", "--dart-define=SIGNALR_HUB_URL=$hubUrl")
+$flutterArguments = @('run', '-d', $DeviceId, '--flavor', 'user', "--dart-define=API_BASE_URL=$apiUrl", "--dart-define=SIGNALR_HUB_URL=$hubUrl")
 Write-Output "Connection: $Connection | Device: $DeviceId"
 Write-Output "API: $apiUrl"
 Write-Output "SignalR: $hubUrl"

@@ -38,6 +38,7 @@ public sealed class LoginDeviceRepository(SosDbContext dbContext)
         await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
         var device = await Entities.FirstOrDefaultAsync(item => item.LoginDeviceId == sessionId &&
             item.RevokedAt == null && item.ExpiresAt > updatedAt &&
+            (!isStaff || item.Platform == "android" || item.Platform == "ios") &&
             (isStaff ? item.StaffId == ownerId : item.AppUserId == ownerId), cancellationToken);
         if (device is null) return false;
         // An FCM token identifies one app installation. Rebinding it must stop
@@ -53,11 +54,21 @@ public sealed class LoginDeviceRepository(SosDbContext dbContext)
         return true;
     }
 
-    public async Task<bool> ClearPushTokenAsync(Guid sessionId, Guid ownerId,
+    public async Task<IReadOnlyList<string>> GetActiveStaffPushTokensAsync(Guid staffId, DateTime at,
+        CancellationToken cancellationToken = default) =>
+        await Entities.AsNoTracking()
+            .Where(device => device.StaffId == staffId && device.Staff!.Status == "active"
+                && device.RevokedAt == null && device.ExpiresAt > at && device.PushToken != null
+                && (device.Platform == "android" || device.Platform == "ios"))
+            .Select(device => device.PushToken!)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+    public async Task<bool> ClearPushTokenAsync(Guid sessionId, Guid ownerId, bool isStaff,
         CancellationToken cancellationToken = default)
     {
         var device = await Entities.FirstOrDefaultAsync(item => item.LoginDeviceId == sessionId &&
-            item.AppUserId == ownerId && item.RevokedAt == null, cancellationToken);
+            (isStaff ? item.StaffId == ownerId : item.AppUserId == ownerId) && item.RevokedAt == null, cancellationToken);
         if (device is null) return false;
         device.PushToken = null;
         device.PushTokenUpdatedAt = null;

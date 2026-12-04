@@ -8,7 +8,7 @@ Hệ thống hỗ trợ khẩn cấp cộng đồng và cảnh báo an toàn, đ
 Community-Emergency-SOS-System/
 ├── Backend/       ASP.NET Core Web API theo N-Layer Architecture
 ├── SOS.Web/       Web client HTML, CSS và JavaScript ES6+
-├── SOS.Mobile/    Ứng dụng Flutter cho Android và iOS
+├── SOS.Mobile/    Project Flutter chung cho User và Staff trên Android
 ├── Database/      Script, sơ đồ và tài liệu cơ sở dữ liệu
 ├── Documents/     Tài liệu dự án và mô tả kiến trúc
 ├── .gitignore
@@ -47,13 +47,15 @@ Web hiện có cấu trúc page, reusable component, REST client và SignalR cli
 
 ### Mobile
 
-`SOS.Mobile` là một Flutter project duy nhất, package `community_emergency_sos`, sử dụng Provider, Repository Pattern, REST, SQLite, SignalR, Firebase Cloud Messaging và GPS.
+`SOS.Mobile` là project Flutter dùng chung cho hai APK Android `user` và `staff`.
+Hai app dùng Provider, Repository Pattern, REST, SignalR và Firebase Cloud Messaging.
+User dùng thêm SQLite, đồng bộ ngoại tuyến và GPS. Staff quản lý phiên và hộp thư thông báo trong `lib/staff/`.
 
 ```text
 Screen → Provider → Repository → REST API / SQLite → Sync Service → SOS.API
 ```
 
-Mobile hiện là architecture skeleton. Firebase platform configuration, database schema, permissions và feature logic sẽ được bổ sung ở giai đoạn triển khai.
+Xem [cấu hình build Mobile](SOS.Mobile/README.md#build-user-or-staff-for-android) cho các flavor và cách ký APK.
 
 ## Yêu cầu môi trường
 
@@ -83,7 +85,8 @@ cd SOS.Mobile
 flutter pub get
 flutter analyze
 flutter test
-flutter run
+flutter run --flavor user --dart-define-from-file=config/render.json
+flutter run --flavor staff --dart-define-from-file=config/render.json
 ```
 
 ## Quy trình Git
