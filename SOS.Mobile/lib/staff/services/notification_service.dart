@@ -5,10 +5,12 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class NotificationService {
   static const title = 'Community SOS Staff';
   static const body = 'You have a new notification.';
+  static const _permissionAskedKey = 'staff_notification_permission_asked';
   static final _channel = AndroidNotificationChannel(
     'staff_notifications',
     'Staff notifications',
@@ -29,18 +31,54 @@ class NotificationService {
   bool _localReady = false;
   int _generation = 0;
 
+  bool get _supportsSystemNotifications =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  AndroidFlutterLocalNotificationsPlugin? get _android => _local
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
+
+  IOSFlutterLocalNotificationsPlugin? get _apple => _local
+      .resolvePlatformSpecificImplementation<
+        IOSFlutterLocalNotificationsPlugin
+      >();
+
+  Future<void> requestPermissionOnce() async {
+    if (!_supportsSystemNotifications) return;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (preferences.getBool(_permissionAskedKey) == true) return;
+      final enabled = await _notificationsEnabled();
+      final recorded = await preferences.setBool(_permissionAskedKey, true);
+      if (enabled || !recorded) return;
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await _android?.requestNotificationsPermission();
+      } else {
+        await _apple?.requestPermissions(alert: true, badge: true, sound: true);
+      }
+    } catch (_) {
+      // Staff can sign in and read the inbox if permission is unavailable.
+    }
+  }
+
+  Future<bool> _notificationsEnabled() async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return await _android?.areNotificationsEnabled() == true;
+    }
+    final settings = await _apple?.checkPermissions();
+    return settings?.isEnabled == true ||
+        settings?.isProvisionalEnabled == true;
+  }
+
   Future<void> start({
     required Future<void> Function(String) registerToken,
     required VoidCallback onReceived,
     required ValueChanged<String> onOpen,
   }) async {
-    if (kIsWeb ||
-        ![
-          TargetPlatform.android,
-          TargetPlatform.iOS,
-        ].contains(defaultTargetPlatform)) {
-      return;
-    }
+    if (!_supportsSystemNotifications) return;
     final generation = ++_generation;
     void open(String? id) {
       if (generation == _generation && id != null && _tappedIds.add(id)) {
@@ -62,33 +100,15 @@ class NotificationService {
       );
       if (generation != _generation) return;
       _localReady = true;
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        final android = _local
-            .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin
-            >();
-        await android?.createNotificationChannel(_channel);
-        final allowed = await android?.requestNotificationsPermission();
-        if (generation != _generation) return;
-        _permission = allowed ?? false;
-      } else {
-        final apple = _local
-            .resolvePlatformSpecificImplementation<
-              IOSFlutterLocalNotificationsPlugin
-            >();
-        final allowed = await apple?.requestPermissions(
-          alert: true,
-          badge: true,
-          sound: true,
-        );
-        if (generation != _generation) return;
-        _permission = allowed ?? false;
-      }
+      await _android?.createNotificationChannel(_channel);
+      final enabled = await _notificationsEnabled();
+      if (generation != _generation) return;
+      _permission = enabled;
       final launch = await _local.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp == true) {
         open(launch?.notificationResponse?.payload);
       }
-      if (!_permission || generation != _generation) return;
+      if (generation != _generation) return;
     } catch (_) {
       // The inbox remains usable if the platform denies notification setup.
       return;
@@ -106,7 +126,11 @@ class NotificationService {
       _messaging = messaging;
 
       Future<void> register(String token) async {
-        if (generation != _generation || token == _registeredToken) return;
+        if (generation != _generation ||
+            !_permission ||
+            token == _registeredToken) {
+          return;
+        }
         try {
           await registerToken(token);
           if (generation == _generation) _registeredToken = token;
@@ -147,10 +171,15 @@ class NotificationService {
       message.data['staffNotificationId'] as String?;
 
   Future<void> refreshRegistration() async {
-    final messaging = _messaging;
-    final register = _registerToken;
-    if (messaging == null || register == null) return;
+    if (!_localReady) return;
+    final generation = _generation;
     try {
+      final enabled = await _notificationsEnabled();
+      if (generation != _generation) return;
+      _permission = enabled;
+      final messaging = _messaging;
+      final register = _registerToken;
+      if (!enabled || messaging == null || register == null) return;
       if (defaultTargetPlatform == TargetPlatform.iOS &&
           await messaging.getAPNSToken() == null) {
         return;
