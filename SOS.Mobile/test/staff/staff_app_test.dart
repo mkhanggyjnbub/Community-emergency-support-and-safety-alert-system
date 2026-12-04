@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:community_emergency_sos/main.dart' as entrypoint;
@@ -15,16 +16,21 @@ import 'package:community_emergency_sos/staff/providers/notification_provider.da
 import 'package:community_emergency_sos/staff/providers/session_provider.dart';
 import 'package:community_emergency_sos/staff/services/notification_service.dart';
 import 'package:community_emergency_sos/staff/services/signalr_service.dart';
-import 'package:flutter/services.dart' show appFlavor;
+import 'package:flutter/services.dart' show MethodChannel, appFlavor;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+  });
 
   testWidgets('staff form fits a small phone and validates credentials', (
     tester,
@@ -89,6 +95,8 @@ void main() {
     tester,
   ) async {
     const id = '27f2050e-6729-4688-9b36-1b45678e801b';
+    const preview =
+        'Your shift begins soon. Please bring your radio to dispatch.';
     const storedSession = StaffSession(
       id: 'staff',
       name: 'Staff member',
@@ -135,7 +143,8 @@ void main() {
         final item = {
           'notificationId': id,
           'title': 'Shift reminder',
-          'summary': 'Your shift begins soon.',
+          'summary':
+              'Your shift begins soon.\nPlease bring your radio to dispatch.',
           'senderName': 'Dispatch',
           'createdAt': '2026-12-03T08:00:00Z',
           'isRead': detailReads > 0,
@@ -172,6 +181,9 @@ void main() {
     );
     expect(find.text('Notifications'), findsOneWidget);
     expect(find.text('Shift reminder'), findsOneWidget);
+    final previewText = tester.widget<Text>(find.text(preview));
+    expect(previewText.maxLines, 1);
+    expect(previewText.overflow, TextOverflow.ellipsis);
     expect(notifications.notifications.single.isRead, isFalse);
 
     notifications.openNotification.value = id;
@@ -285,6 +297,47 @@ void main() {
       );
       expect(session.accessToken, 'staff-access');
     },
+  );
+
+  testWidgets(
+    'asks before login and remembers a denied notification permission',
+    (tester) async {
+      AndroidFlutterLocalNotificationsPlugin.registerWith();
+      const channel = MethodChannel(
+        'dexterous.com/flutter/local_notifications',
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final decision = Completer<bool>();
+      var requests = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'areNotificationsEnabled':
+            return false;
+          case 'requestNotificationsPermission':
+            requests++;
+            return decision.future;
+          default:
+            return null;
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(const StaffApp());
+      await tester.pump();
+      expect(requests, 1);
+      expect(find.text('Staff Login'), findsNothing);
+
+      decision.complete(false);
+      await tester.pumpAndSettle();
+      expect(find.text('Staff Login'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(const StaffApp());
+      await tester.pumpAndSettle();
+      expect(find.text('Staff Login'), findsOneWidget);
+      expect(requests, 1);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
 }
 
