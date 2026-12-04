@@ -5,6 +5,7 @@ param(
     [int]$BuildNumber = 2,
     [string]$ExpectedSigningSha1,
     [switch]$DryRun,
+    [switch]$Isolated,
     [ValidateSet('USB', 'WAN')]
     [string]$Connection = 'USB',
     [string]$ApiBaseUrl,
@@ -23,13 +24,16 @@ $applicationId = if ($isStaff) { 'com.example.community_emergency_sos_staff' } e
 $artifactName = if ($isStaff) { 'community-sos-staff' } else { 'community-sos' }
 if (!$PSBoundParameters.ContainsKey('ExpectedSigningSha1')) {
     $ExpectedSigningSha1 = if ($isStaff) {
-        '27:A0:7D:D9:7E:61:A7:09:AC:B5:84:EA:60:03:A9:67:15:5A:2C:EE'
+        '98:4B:0C:AF:07:1A:1C:AA:E9:57:EB:C3:7E:E5:BB:52:F5:0F:07:5A'
     } else {
         'A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB'
     }
 }
 if ($PSBoundParameters.ContainsKey('App') -and !$PSBoundParameters.ContainsKey('Connection')) {
     $Connection = 'WAN'
+}
+if ($isStaff -and $Connection -eq 'WAN' -and !$PSBoundParameters.ContainsKey('Isolated')) {
+    $Isolated = $true
 }
 if ($Connection -eq 'WAN') {
     if ($PSBoundParameters.ContainsKey('App') -and
@@ -51,11 +55,14 @@ if ($Connection -eq 'WAN') {
         throw 'GoogleServerClientId must be a Web OAuth client ID.'
     }
 }
+if ($Connection -eq 'WAN') {
+    . (Join-Path $PSScriptRoot 'wan_build_environment.ps1')
+    $FlutterPath = Resolve-WanFlutterPath -MobileRoot $mobileRoot -FlutterPath $FlutterPath -Explicit:($PSBoundParameters.ContainsKey('FlutterPath'))
+}
 $flutterCommand = Get-Command $FlutterPath -ErrorAction SilentlyContinue
 if (!$flutterCommand) { throw 'Flutter was not found. Add Flutter/bin to PATH.' }
 $wanEnvironment = $null
 if ($Connection -eq 'WAN') {
-    . (Join-Path $PSScriptRoot 'wan_build_environment.ps1')
     $wanEnvironment = Get-WanBuildEnvironment -MobileRoot $mobileRoot -FlutterPath $flutterCommand.Source
     if (!$GoogleServerClientId) { $GoogleServerClientId = $wanEnvironment.GoogleServerClientId }
     $wanEnvironment.GoogleServerClientId = $GoogleServerClientId
@@ -79,7 +86,22 @@ Write-Output "Expected signing certificate SHA-1: $ExpectedSigningSha1"
 if ($GoogleServerClientId) { Write-Output "Google Web client ID: $GoogleServerClientId" }
 if ($DryRun) {
     Write-Output ('Flutter arguments: ' + ($arguments -join ' '))
+    if ($Isolated) { Write-Output 'Isolated mode: build a fresh source copy and preserve the original lockfile.' }
     Write-Output 'Dry run: no build, installation, or USB configuration performed.'
+    return
+}
+if ($Isolated) {
+    . (Join-Path $PSScriptRoot 'isolated_release_workspace.ps1')
+    $isolatedArguments = @{
+        App = $App; Connection = $Connection; Port = $Port; BuildNumber = $BuildNumber
+        ExpectedSigningSha1 = $ExpectedSigningSha1; FlutterPath = $flutterCommand.Source
+    }
+    if ($Connection -eq 'WAN') {
+        $isolatedArguments.ApiBaseUrl = $ApiBaseUrl
+        $isolatedArguments.SignalRHubUrl = $SignalRHubUrl
+    }
+    if ($GoogleServerClientId) { $isolatedArguments.GoogleServerClientId = $GoogleServerClientId }
+    Invoke-IsolatedRelease -MobileRoot $mobileRoot -BuildArguments $isolatedArguments
     return
 }
 if (!$isStaff -and !(Test-Path -LiteralPath (Join-Path $mobileRoot 'android/key.properties'))) {

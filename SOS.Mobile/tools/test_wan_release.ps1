@@ -33,5 +33,10 @@ foreach ($app in @('user', 'staff')) {
         $output -notmatch [regex]::Escape("--dart-define=SIGNALR_HUB_URL=$($render.SIGNALR_HUB_URL)")) {
         throw "Expected the $app flavor and Render configuration."
     }
+    if (($output -match 'Isolated mode:') -ne ($app -eq 'staff')) {
+        throw 'Only Staff WAN builds should default to an isolated workspace.'
+    }
 }
-Write-Output 'PASS: User and Staff dry runs select distinct flavors and the shared Render profile.'
+$strictOutput = (& $releaseBuilder -App staff -Isolated:$false -DryRun) -join "`n"
+if ($strictOutput -match 'Isolated mode:') { throw 'An explicit isolation opt-out was ignored.' }
+Write-Output 'PASS: User and Staff select distinct flavors, the shared Render profile, Staff isolation by default and explicit opt-out.'

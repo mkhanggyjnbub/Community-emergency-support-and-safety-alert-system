@@ -17,9 +17,11 @@ class AuthProvider extends ChangeNotifier {
   bool _disposed = false;
   bool _signingIn = false;
   String? _error;
+  String? _googleFeedback;
 
   bool get signingIn => _signingIn;
   String? get error => _error ?? _session.error;
+  String? get googleFeedback => _googleFeedback;
 
   String get _platform => switch (defaultTargetPlatform) {
     TargetPlatform.android => 'android',
@@ -39,6 +41,11 @@ class AuthProvider extends ChangeNotifier {
   Future<void> signInWithGoogle(String existingPassword) => _signIn(() async {
     final token = await _google.authenticate();
     if (_disposed) return null;
+    if (token == null) {
+      _googleFeedback =
+          'Google sign-in was canceled or did not complete. Please try again.';
+      return null;
+    }
     return _repository.loginWithGoogle(
       idToken: token,
       platform: _platform,
@@ -53,6 +60,7 @@ class AuthProvider extends ChangeNotifier {
     }
     _signingIn = true;
     _error = null;
+    _googleFeedback = null;
     _session.dismissError();
     notifyListeners();
     try {
