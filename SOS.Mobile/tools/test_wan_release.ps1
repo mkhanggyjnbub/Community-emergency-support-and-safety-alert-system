@@ -21,3 +21,17 @@ $output = @(& $builder -ApiBaseUrl $validApi -SignalRHubUrl $validHub -DryRun)
 if (($output -join "`n") -notmatch 'API_CONNECTION=wan') { throw 'WAN mode was not passed to Flutter.' }
 if (($output -join "`n") -notmatch 'Dry run: no build') { throw 'DryRun did not reach validation completion.' }
 Write-Output 'PASS: seven invalid WAN configurations rejected; HTTPS dry run includes WAN mode.'
+
+$releaseBuilder = Join-Path $PSScriptRoot 'build_release_apk.ps1'
+$renderPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'config/render.json'
+$render = Get-Content -LiteralPath $renderPath -Raw | ConvertFrom-Json
+foreach ($app in @('user', 'staff')) {
+    $output = (& $releaseBuilder -App $app -DryRun) -join "`n"
+    if ($output -notmatch "--flavor $app " -or
+        $output -notmatch 'API_CONNECTION=wan' -or
+        $output -notmatch [regex]::Escape("--dart-define=API_BASE_URL=$($render.API_BASE_URL)") -or
+        $output -notmatch [regex]::Escape("--dart-define=SIGNALR_HUB_URL=$($render.SIGNALR_HUB_URL)")) {
+        throw "Expected the $app flavor and Render configuration."
+    }
+}
+Write-Output 'PASS: User and Staff dry runs select distinct flavors and the shared Render profile.'

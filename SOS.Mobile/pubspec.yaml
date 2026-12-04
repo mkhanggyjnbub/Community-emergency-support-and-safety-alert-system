@@ -89,11 +89,19 @@ flutter:
     - assets/icons/
     - assets/files/
     - assets/audio/
+    - assets/staff/SOS_Community.png
 
   fonts:
     - family: DM Sans
       fonts:
         - asset: assets/fonts/DMSans-Variable.ttf
+    - family: Be Vietnam Pro
+      fonts:
+        - asset: assets/staff/fonts/be-vietnam-pro-regular.ttf
+        - asset: assets/staff/fonts/be-vietnam-pro-semibold.ttf
+          weight: 600
+        - asset: assets/staff/fonts/be-vietnam-pro-extrabold.ttf
+          weight: 800
 
   # To add assets to your application, add an assets section, like this:
   # assets:

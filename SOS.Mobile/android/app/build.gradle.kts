@@ -1,3 +1,6 @@
+import com.google.gms.googleservices.GoogleServicesPlugin
+import com.google.gms.googleservices.GoogleServicesTask
+import groovy.json.JsonSlurper
 import java.io.IOException
 import java.util.Properties
 import java.util.Base64
@@ -9,15 +12,37 @@ plugins {
     id("org.jetbrains.kotlin.android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    id("com.google.gms.google-services") apply false
 }
 
+val userApplicationId = "com.example.community_emergency_sos"
+val staffApplicationId = "com.example.community_emergency_sos_staff"
 // Firebase client configuration is environment-specific and ignored by Git.
-// Keep ordinary builds working until google-services.json is provisioned.
-if (file("google-services.json").isFile) {
+val legacyFirebase = file("google-services.json")
+val flavorFirebase = fileTree("src") { include("**/google-services.json") }
+if (legacyFirebase.isFile || !flavorFirebase.isEmpty) {
     apply(plugin = "com.google.gms.google-services")
+    extensions.configure<GoogleServicesPlugin.GoogleServicesPluginConfig> {
+        missingGoogleServicesStrategy = GoogleServicesPlugin.MissingGoogleServicesStrategy.WARN
+    }
+    // A legacy root file may contain only the User registration.
+    val legacySupportsStaff = legacyFirebase.isFile && runCatching {
+        val config = JsonSlurper().parse(legacyFirebase) as Map<*, *>
+        (config["client"] as List<*>).any { client ->
+            val clientInfo = (client as Map<*, *>)["client_info"] as? Map<*, *>
+            val androidInfo = clientInfo?.get("android_client_info") as? Map<*, *>
+            androidInfo?.get("package_name") == staffApplicationId
+        }
+    }.getOrDefault(false)
+    if (legacyFirebase.isFile && !legacySupportsStaff) {
+        tasks.withType<GoogleServicesTask>().matching { it.name.startsWith("processStaff") }.configureEach {
+            googleServicesJsonFiles.set(googleServicesJsonFiles.get().filterNot { it == legacyFirebase })
+        }
+    }
 }
 
 val releaseKeyFile = rootProject.file("key.properties")
+val staffReleaseKeyFile = rootProject.file("staff-key.properties")
 // Flutter encodes both --dart-define and --dart-define-from-file here.
 val dartDefines = (project.findProperty("dart-defines") as? String).orEmpty()
     .split(',').filter { it.isNotBlank() }.associate {
@@ -47,16 +72,23 @@ val checkReleaseConnection by tasks.registering {
         }
     }
 }
-val releaseKeys = Properties().apply {
-    if (releaseKeyFile.isFile) releaseKeyFile.inputStream().use { load(it) }
+fun readSigningKeys(settings: File) = Properties().apply {
+    if (settings.isFile) settings.inputStream().use { load(it) }
 }
 
-val hasReleaseKeySettings = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all {
-    val value = releaseKeys.getProperty(it)
+fun hasSigningSettings(keys: Properties) = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all {
+    val value = keys.getProperty(it)
     !value.isNullOrBlank() && !value.startsWith("REPLACE_WITH_")
 }
+
+val releaseKeys = readSigningKeys(releaseKeyFile)
+val hasReleaseKeySettings = hasSigningSettings(releaseKeys)
 val releaseStoreFile = if (hasReleaseKeySettings) rootProject.file(releaseKeys.getProperty("storeFile")) else null
 val hasReleaseKeystore = releaseStoreFile?.isFile == true
+val staffReleaseKeys = readSigningKeys(staffReleaseKeyFile)
+val staffReleaseStoreFile = if (hasSigningSettings(staffReleaseKeys)) {
+    rootProject.file(staffReleaseKeys.getProperty("storeFile"))
+} else null
 
 val checkReleaseKey by tasks.registering {
     doLast {
@@ -65,8 +97,16 @@ val checkReleaseKey by tasks.registering {
     }
 }
 
+val checkStaffReleaseKey by tasks.registering {
+    doLast {
+        check(!staffReleaseKeyFile.isFile || staffReleaseStoreFile?.isFile == true) {
+            "Configure valid Staff signing settings and storeFile in android/staff-key.properties."
+        }
+    }
+}
+
 android {
-    namespace = "com.example.community_emergency_sos"
+    namespace = userApplicationId
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
@@ -78,7 +118,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.community_emergency_sos"
+        applicationId = userApplicationId
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -87,7 +127,32 @@ android {
         versionName = flutter.versionName
     }
 
+    flavorDimensions += "app"
+    productFlavors {
+        create("user") {
+            dimension = "app"
+            applicationId = userApplicationId
+            manifestPlaceholders["appLabel"] = "community_emergency_sos"
+            manifestPlaceholders["launcherActivity"] = "$userApplicationId.MainActivity"
+            manifestPlaceholders["notificationChannel"] = "emergency_alerts"
+        }
+        create("staff") {
+            dimension = "app"
+            applicationId = staffApplicationId
+            manifestPlaceholders["appLabel"] = "Community SOS Staff"
+            manifestPlaceholders["launcherActivity"] = "$staffApplicationId.MainActivity"
+            manifestPlaceholders["notificationChannel"] = "staff_notifications"
+        }
+    }
+
     signingConfigs {
+        val defaultDebug = getByName("debug")
+        create("staffDebug") {
+            storeFile = defaultDebug.storeFile
+            storePassword = defaultDebug.storePassword
+            keyAlias = defaultDebug.keyAlias
+            keyPassword = defaultDebug.keyPassword
+        }
         getByName("debug") {
             val requestedKeystore = dartDefines["ANDROID_DEBUG_KEYSTORE"]
             val sharedDebugKeystore = rootProject.file(requestedKeystore ?: "debug.keystore")
@@ -110,6 +175,14 @@ android {
                 storeFile = releaseStoreFile
             }
         }
+        if (staffReleaseStoreFile?.isFile == true) {
+            create("staffRelease") {
+                keyAlias = staffReleaseKeys.getProperty("keyAlias")
+                keyPassword = staffReleaseKeys.getProperty("keyPassword")
+                storePassword = staffReleaseKeys.getProperty("storePassword")
+                storeFile = staffReleaseStoreFile
+            }
+        }
     }
 
     buildTypes {
@@ -121,12 +194,22 @@ android {
     }
 }
 
+androidComponents.onVariants(androidComponents.selector().withFlavor("app" to "staff")) { variant ->
+    val config = if (variant.buildType == "release") {
+        android.signingConfigs.findByName("staffRelease")
+    } else null
+    variant.signingConfig.setConfig(config ?: android.signingConfigs.getByName("staffDebug"))
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+tasks.matching { it.name == "preUserReleaseBuild" }.configureEach {
     dependsOn(checkReleaseKey, checkReleaseConnection)
+}
+tasks.matching { it.name == "preStaffReleaseBuild" }.configureEach {
+    dependsOn(checkStaffReleaseKey, checkReleaseConnection)
 }
 
 kotlin {
@@ -180,6 +263,6 @@ val forwardDebugBackend by tasks.registering {
     }
 }
 
-tasks.matching { it.name == "assembleDebug" }.configureEach {
+tasks.matching { it.name == "assembleUserDebug" }.configureEach {
     finalizedBy(forwardDebugBackend)
 }
