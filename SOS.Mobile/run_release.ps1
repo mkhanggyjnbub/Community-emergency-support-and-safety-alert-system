@@ -45,7 +45,7 @@ try {
 
     $apiUrl = "http://127.0.0.1:$Port/api"
     $hubUrl = "http://127.0.0.1:$Port/hubs/safety-alerts"
-    $flutterArguments = @('run', '--release', '-d', $DeviceId,
+    $flutterArguments = @('run', '--release', '-d', $DeviceId, '--flavor', 'user',
         "--dart-define=API_BASE_URL=$apiUrl", "--dart-define=SIGNALR_HUB_URL=$hubUrl")
     Write-Output "Device: $DeviceId"
     Write-Output "API: $apiUrl"
