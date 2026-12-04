@@ -89,6 +89,21 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "community_emergency_sos/notification_settings")
             .setMethodCallHandler { call, result ->
+                val notificationManager = getSystemService(NotificationManager::class.java)
+                when (call.method) {
+                    "areAppNotificationsEnabled" -> {
+                        result.success(Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
+                            notificationManager.areNotificationsEnabled())
+                        return@setMethodCallHandler
+                    }
+                    "isEmergencyChannelEnabled" -> {
+                        result.success(Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                            (notificationManager.getNotificationChannel(EMERGENCY_CHANNEL_ID)?.importance ?:
+                                NotificationManager.IMPORTANCE_NONE) !=
+                                NotificationManager.IMPORTANCE_NONE)
+                        return@setMethodCallHandler
+                    }
+                }
                 if (call.method != "openChannelSettings" && call.method != "openAppSettings") {
                     result.notImplemented()
                     return@setMethodCallHandler

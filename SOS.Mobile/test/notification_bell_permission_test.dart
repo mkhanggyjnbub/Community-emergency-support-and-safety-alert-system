@@ -5,6 +5,7 @@ import 'package:community_emergency_sos/presentation/components/notification_bel
 import 'package:community_emergency_sos/providers/notification_provider.dart';
 import 'package:community_emergency_sos/services/notification_permission_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -40,6 +41,43 @@ void main() {
     expect(permission.openSettingsCount, 1);
     expect(find.text('Inbox'), findsOneWidget);
   });
+
+  testWidgets('settings check failure still opens inbox without error toast', (
+    tester,
+  ) async {
+    final provider = NotificationProvider(_EmptyNotificationRepository());
+    addTearDown(provider.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(
+              actions: [
+                NotificationBell(
+                  permissionService: _FailingPermissionService(),
+                ),
+              ],
+            ),
+          ),
+          routes: {
+            AppRoutes.notifications: (_) => const Scaffold(body: Text('Inbox')),
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Inbox'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+}
+
+class _FailingPermissionService extends NotificationPermissionService {
+  @override
+  Future<bool> shouldGuide() async =>
+      throw PlatformException(code: 'unavailable');
 }
 
 class _FakePermissionService extends NotificationPermissionService {
