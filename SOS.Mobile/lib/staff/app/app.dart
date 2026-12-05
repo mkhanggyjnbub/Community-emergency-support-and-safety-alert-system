@@ -28,6 +28,7 @@ class StaffApp extends StatefulWidget {
 
 class _StaffAppState extends State<StaffApp> with WidgetsBindingObserver {
   final _client = ApiClient();
+  final _notificationService = NotificationService();
   late final SessionProvider _session;
   late final AuthProvider _auth;
   late final NotificationProvider _notifications;
@@ -42,11 +43,18 @@ class _StaffAppState extends State<StaffApp> with WidgetsBindingObserver {
     _notifications = NotificationProvider(
       NotificationRepository(NotificationApi(_client)),
       _session,
-      NotificationService(),
+      _notificationService,
       SignalRService(ApiConfig.signalRHubUrl(ApiConfig.baseUrl)),
     );
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_session.restore());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_start());
+    });
+  }
+
+  Future<void> _start() async {
+    await _notificationService.requestPermissionOnce();
+    if (mounted) await _session.restore();
   }
 
   @override
