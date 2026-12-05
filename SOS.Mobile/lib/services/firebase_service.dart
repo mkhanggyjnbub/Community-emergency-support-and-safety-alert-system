@@ -44,10 +44,6 @@ class FirebaseService {
     final generation = ++_generation;
     try {
       if (Firebase.apps.isEmpty) await initialize();
-      final permission = await messaging.getNotificationSettings();
-      _notificationsAuthorized =
-          permission.authorizationStatus == AuthorizationStatus.authorized ||
-          permission.authorizationStatus == AuthorizationStatus.provisional;
       await messaging.setForegroundNotificationPresentationOptions(
         alert: false,
         badge: true,
@@ -56,6 +52,17 @@ class FirebaseService {
       if (!kIsWeb && Platform.isAndroid) {
         await _initializeLocalNotifications(onTap);
       }
+      var permission = await messaging.getNotificationSettings();
+      if (permission.authorizationStatus == AuthorizationStatus.notDetermined) {
+        permission = await messaging.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
+      _notificationsAuthorized =
+          permission.authorizationStatus == AuthorizationStatus.authorized ||
+          permission.authorizationStatus == AuthorizationStatus.provisional;
       if (generation != _generation) return false;
 
       await _messageSubscription?.cancel();

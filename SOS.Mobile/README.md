@@ -105,6 +105,11 @@ Foreground alerts work through SignalR and FCM. For background/terminated
 delivery, place each Android Firebase app's `google-services.json` in
 `android/app/src/user/` or `android/app/src/staff/` as appropriate. On iOS,
 add `GoogleService-Info.plist` to the Runner target. Git ignores these files.
+The User and Staff Android packages are different Firebase registrations:
+`com.example.community_emergency_sos` and
+`com.example.community_emergency_sos_staff`. A User-only root
+`android/app/google-services.json` cannot configure Staff push. Release builds
+validate that each flavor has a matching Firebase registration.
 The authenticated app registers its current FCM token
 with `PUT /api/notifications/push-token`.
 
@@ -112,6 +117,8 @@ For Android heads-up alerts, register an Android app in the same Firebase
 project with package name `com.example.community_emergency_sos`, download its
 `google-services.json` to `android/app/src/user/`, and rebuild the app. Sign in as a
 Customer or Supporter and allow notifications when Android asks (Android 13+).
+The User app requests this permission when notification delivery starts after
+sign-in; if it was denied earlier, enable it in Android app settings.
 The app creates the high-importance `emergency_alerts` channel at launch.
 SOS notifications are marked visible on the Android lock screen. On the phone,
 allow notifications for this app and allow lock-screen notifications for the
@@ -121,8 +128,8 @@ it in system settings or reinstall the app to test the default settings.
 High importance can show a heads-up alert, but Android and the device's
 lock-screen, Do Not Disturb and battery settings decide whether the display
 wakes. A powered-off phone cannot receive FCM.
-FCM messages with a notification type show a system notification while the app is open
-and while it is in the background. Android users can change channel importance
+FCM messages with a notification type show a system notification while the app is in
+the background; the app displays a local notification while it is open. Android users can change channel importance
 in system settings; a heads-up banner depends on those settings and device
 state. If the channel was previously created with lower importance, clear app
 data or reinstall for development, or change its importance in Android settings.
