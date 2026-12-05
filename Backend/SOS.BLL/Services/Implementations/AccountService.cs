@@ -146,37 +146,43 @@ public sealed class AccountService(
     {
         profileValidator.ValidateAndThrow(request);
         var type = AccountRules.Type(accountType);
+        if (type == "staff")
+        {
+            var errors = new List<string>();
+            AccountRules.Contact(request.Email, request.PhoneNumber, errors);
+            if (errors.Count > 0) throw new RequestValidationException(errors);
+        }
+
         var detail = await GetAccountDetailAsync(code, type, cancellationToken);
         if (detail is null) return false;
-        return await WriteAsync($"auth:email-write|auth:owner:{detail.Id:N}", async ct =>
+        var fullName = request.FullName.Trim();
+        var ownerKey = $"auth:owner:{detail.Id:N}";
+        return await WriteAsync(type == "staff" ? $"auth:email-write|{ownerKey}" : ownerKey, async ct =>
         {
-            var email = request.Email.Trim().ToLowerInvariant();
-            var phone = NormalizePhone(request.PhoneNumber);
-            await EnsureUniqueAsync(type, email, phone, detail.Id, ct);
             var now = time.GetUtcNow().UtcDateTime;
-            bool emailChanged;
             if (type == "user")
             {
-                var user = await _userRepository.FirstOrDefaultAsync(u => u.ConnectionCode == code, ct);
+                var user = await _userRepository.FirstOrDefaultAsync(u => u.AppUserId == detail.Id && u.ConnectionCode == code, ct);
                 if (user is null) return false;
-                emailChanged = !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase);
-                if (emailChanged && !string.IsNullOrEmpty(user.GoogleSub))
-                    throw new RequestValidationException("A Google-linked email cannot be changed through account management.");
-                user.FullName = request.FullName.Trim(); user.Email = email; user.PhoneNumber = phone;
-                user.DateOfBirth = request.DateOfBirth; user.Gender = request.Gender; user.Address = request.Address; user.UpdatedAt = now;
-                if (emailChanged) user.EmailVerifiedAt = null;
+                user.FullName = fullName;
+                user.UpdatedAt = now;
+                return true;
             }
-            else
+
+            var email = request.Email!.Trim().ToLowerInvariant();
+            var phone = NormalizePhone(request.PhoneNumber);
+            await EnsureUniqueAsync(type, email, phone, detail.Id, ct);
+            var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffId == detail.Id && s.StaffCode == code, ct);
+            if (staff is null) return false;
+            var emailChanged = !string.Equals(staff.Email, email, StringComparison.OrdinalIgnoreCase);
+            if (emailChanged && !string.IsNullOrEmpty(staff.GoogleSub))
+                throw new RequestValidationException("A Google-linked email cannot be changed through account management.");
+            staff.FullName = fullName; staff.Email = email; staff.PhoneNumber = phone; staff.UpdatedAt = now;
+            if (emailChanged)
             {
-                var staff = await _staffRepository.FirstOrDefaultAsync(s => s.StaffCode == code, ct);
-                if (staff is null) return false;
-                emailChanged = !string.Equals(staff.Email, email, StringComparison.OrdinalIgnoreCase);
-                if (emailChanged && !string.IsNullOrEmpty(staff.GoogleSub))
-                    throw new RequestValidationException("A Google-linked email cannot be changed through account management.");
-                staff.FullName = request.FullName.Trim(); staff.Email = email; staff.PhoneNumber = phone; staff.UpdatedAt = now;
-                if (emailChanged) staff.EmailVerifiedAt = null;
+                staff.EmailVerifiedAt = null;
+                await RevokeAsync(detail.Id, type, now, ct);
             }
-            if (emailChanged) await RevokeAsync(detail.Id, type, now, ct);
             return true;
         }, cancellationToken);
     }

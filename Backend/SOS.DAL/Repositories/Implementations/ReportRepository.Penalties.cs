@@ -97,6 +97,19 @@ public sealed partial class ReportRepository
         return new(ReportStatusWriteOutcome.Updated, report, applied);
     }
 
+    private async Task HideReportedContentAsync(string targetType, Guid targetId, DateTime now, CancellationToken cancellationToken)
+    {
+        // Account and SOS reports do not change public content visibility.
+        if (targetType == "checkpoint")
+            await _dbContext.Checkpoints.Where(c => c.CheckpointId == targetId && c.Status == "approved").ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
+        else if (targetType == "dangerous_route")
+            await _dbContext.DangerousRoutes.Where(c => c.RouteId == targetId && c.Status == "approved").ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
+        else if (targetType == "danger_zone")
+            await _dbContext.DangerZones.Where(c => c.ZoneId == targetId && c.Status == "approved").ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "archived").SetProperty(c => c.UpdatedAt, now), cancellationToken);
+        else if (targetType == "comment")
+            await _dbContext.Comments.Where(c => c.CommentId == targetId && c.Status == "published").ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "hidden").SetProperty(c => c.UpdatedAt, now), cancellationToken);
+    }
+
     private async Task<ReportPenaltyData> ApplyCredibilityAsync(Report report, Guid? reviewerStaffId,
         string reviewNote, DateTime reviewedAt, Guid? behaviorId, Guid? penaltyId, int? expectedDeduction,
         CancellationToken cancellationToken)

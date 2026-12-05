@@ -27,16 +27,23 @@ test('drilldown renders untrusted reason as text', () => {
   const body = document.createElement('tbody'); renderSubjectReports(body, [{ ...detail.report, reason: '<img src=x>' }], vi.fn());
   expect(body.querySelector('img')).toBeNull(); expect(body.textContent).toContain('<img src=x>');
 });
-test('review submission uses the snapshot and reloads data only after success', async () => {
-  reportService.getDetail.mockResolvedValue(detail); reportService.updateStatus.mockResolvedValue({ status: 'valid' });
+test('staff can conclude an assessed report using the current snapshot', async () => {
+  const pending = { ...detail.report, status: 'pending', reviewedAt: null };
+  reportService.getDetail.mockResolvedValue({
+    ...detail, report: pending,
+    aiAnalysis: { matchScore: 100, confidence: 0.9, explanation: 'The record supports the allegation.', recommendation: 'review' },
+  });
+  reportService.updateStatus.mockResolvedValue({ status: 'valid' });
   const saved = vi.fn(); const dialog = openReportDetail('r1', saved);
   await vi.waitFor(() => expect(dialog.querySelector('form')).not.toBeNull());
+  expect(dialog.querySelector('.report-ai-note').textContent).toContain('Authorized staff make the final decision.');
+  expect(reportService.updateStatus).not.toHaveBeenCalled();
   dialog.querySelector('textarea').value = 'Verified evidence';
   dialog.querySelector('[data-next-status=valid]').click();
   await vi.waitFor(() => expect(document.querySelector('.account-promotion-dialog')).not.toBeNull());
   document.querySelector('.account-promotion-dialog .btn-primary').click();
   await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
-  expect(reportService.updateStatus).toHaveBeenCalledWith(detail.report, 'valid', 'Verified evidence');
+  expect(reportService.updateStatus).toHaveBeenCalledWith(pending, 'valid', 'Verified evidence');
   expect(dialog.querySelector('img')).toBeNull();
 });
 test('staff can reopen an AI-rejected report from the detail panel', async () => {
@@ -55,7 +62,7 @@ test('staff can reopen an AI-rejected report from the detail panel', async () =>
     expect(box).not.toBeNull();
     return box;
   });
-  expect(aiNote.textContent).toContain('AI automatically rejected this report');
+  expect(aiNote.textContent).toContain('Authorized staff make the final decision.');
   expect(aiNote.textContent).toContain('Insufficient match');
   expect(aiNote.textContent).toContain('49.9%');
   expect(dialog.querySelector('[data-next-status=valid]')).toBeNull();
