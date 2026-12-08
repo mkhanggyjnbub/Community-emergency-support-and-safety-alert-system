@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('opens comments after the initial widget build', (tester) async {
+  // Chức năng: xem bình luận trên bản đồ. Arrange: widget có provider và repository rỗng.
+  // Act: dựng widget rồi hoàn tất frame đầu. Assert: mở đúng đối tượng một lần, không lỗi và sẵn sàng hiển thị.
+  testWidgets('[UT107-32] ViewComments_InitialWidgetBuild_LoadsTargetOnceWithoutError', (tester) async {
     final repository = _CommentRepository();
     final provider = CommentProvider(repository);
     addTearDown(provider.dispose);

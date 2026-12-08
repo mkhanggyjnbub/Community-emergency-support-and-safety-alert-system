@@ -1,3 +1,20 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "current rescue requests use the supporter rescue endpoint": "[UT572-01] ListRescues_CurrentRescueRequestsUseTheSupporterRescueEndpoint_CurrentRescueRequestsUseTheSupporterRescueEndpoint",
+  "pending Dispatcher assignments stay in the review queue instead of the general rescue list": "[UT572-02] ListRescues_PendingDispatcherAssignmentsStayInTheReviewQueueInsteadOfTheGeneralRescueList_PendingDispatcherAssignmentsStayInTheReviewQueueInsteadOfTheGeneralRescueList",
+  "Supporter reviews and responds to Dispatcher assignments": "[UT579-01] ViewAndRespondToSupportAssignments_SupporterReviewsAndRespondsToDispatcherAssignments_SupporterReviewsAndRespondsToDispatcherAssignments",
+  "rescue history sends pagination and normalizes its response": "[UT570-01] GetHistory_RescueHistorySendsPaginationAndNormalizesItsResponse_RescueHistorySendsPaginationAndNormalizesItsResponse",
+  "accepting support posts to the SOS accept endpoint": "[UT566-01] AcceptRescue_Endpoint_AcceptEndpoint",
+  "protected rescue details use the assignment-scoped endpoint": "[UT569-01] GetDetail_ProtectedRescueDetailsUseTheAssignmentScopedEndpoint_ProtectedRescueDetailsUseTheAssignmentScopedEndpoint",
+  "cancelling an accepted rescue sends its required reason": "[UT567-02] CancelRescue_CancellingAnAcceptedRescueSendsItsRequiredReason_CancellingAnAcceptedRescueSendsItsRequiredReason",
+  "cancelling a rescue requires a reason before making a request": "[UT567-01] CancelRescue_AReasonBeforeMakingARequest_RequiresAReasonBeforeMakingARequest",
+  "requesting reinforcement sends a reason and requested supporter count": "[UT568-01] CreateAdditionalRequest_RequestingReinforcementSendsAReasonAndRequestedSupporterCount_RequestingReinforcementSendsAReasonAndRequestedSupporterCount",
+  "submitting rescue completion sends image evidence as multipart form data": "[UT573-01] SubmitCompletion_SubmittingRescueCompletionSendsImageEvidenceAsMultipartFormData_SubmittingRescueCompletionSendsImageEvidenceAsMultipartFormData",
+  "dispatcher reward queue and decisions use staff-scoped endpoints": "[UT571-03] GetPendingReviews_DispatcherRewardQueueAndDecisionsUseStaffScopedEndpoints_DispatcherRewardQueueAndDecisionsUseStaffScopedEndpoints",
+  "dispatcher can record an approved pair-limit exception": "[UT571-01] GetPendingReviews_DispatcherCanRecordAnApprovedPairLimitException_DispatcherCanRecordAnApprovedPairLimitException",
+  "dispatcher rejection requires a reason before making a request": "[UT571-02] GetPendingReviews_AReasonBeforeMakingARequest_RequiresAReasonBeforeMakingARequest"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -20,7 +37,7 @@ globalThis.window = {
 const { rescueService } = await import("../js/services/rescueService.js");
 const { supportAssignmentService } = await import("../js/services/supportAssignmentService.js");
 
-test("current rescue requests use the supporter rescue endpoint", async () => {
+test(reportCaseTitle("current rescue requests use the supporter rescue endpoint", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -42,7 +59,7 @@ test("current rescue requests use the supporter rescue endpoint", async () => {
   assert.equal(request.options.headers.Authorization, "Bearer test-token");
 });
 
-test("pending Dispatcher assignments stay in the review queue instead of the general rescue list", async () => {
+test(reportCaseTitle("pending Dispatcher assignments stay in the review queue instead of the general rescue list", reportTitles), async () => {
   globalThis.fetch = async () => new Response(JSON.stringify([
     { sosRequestId: "sos-1", sosStatus: "active", rescueRequestId: "assignment-1", supportStatus: "pending" },
     { sosRequestId: "sos-2", sosStatus: "active", rescueRequestId: "rescue-2", supportStatus: "accepted" },
@@ -53,7 +70,7 @@ test("pending Dispatcher assignments stay in the review queue instead of the gen
   assert.deepEqual(result.map((item) => item.sosRequestId), ["sos-2"]);
 });
 
-test("Supporter reviews and responds to Dispatcher assignments", async () => {
+test(reportCaseTitle("Supporter reviews and responds to Dispatcher assignments", reportTitles), async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -84,7 +101,7 @@ test("Supporter reviews and responds to Dispatcher assignments", async () => {
   assert.deepEqual(JSON.parse(requests[1].options.body), { accept: true });
 });
 
-test("rescue history sends pagination and normalizes its response", async () => {
+test(reportCaseTitle("rescue history sends pagination and normalizes its response", reportTitles), async () => {
   let requestedUrl;
   globalThis.fetch = async (url) => {
     requestedUrl = url;
@@ -97,7 +114,7 @@ test("rescue history sends pagination and normalizes its response", async () => 
   assert.deepEqual(result, { items: [], totalCount: 25, page: 2, pageSize: 20, totalPages: 2 });
 });
 
-test("accepting support posts to the SOS accept endpoint", async () => {
+test(reportCaseTitle("accepting support posts to the SOS accept endpoint", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -116,7 +133,7 @@ test("accepting support posts to the SOS accept endpoint", async () => {
   assert.equal(result.status, "accepted");
 });
 
-test("protected rescue details use the assignment-scoped endpoint", async () => {
+test(reportCaseTitle("protected rescue details use the assignment-scoped endpoint", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -134,7 +151,7 @@ test("protected rescue details use the assignment-scoped endpoint", async () => 
   assert.equal(result.requesterName, "Nguyen An");
 });
 
-test("cancelling an accepted rescue sends its required reason", async () => {
+test(reportCaseTitle("cancelling an accepted rescue sends its required reason", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -155,7 +172,7 @@ test("cancelling an accepted rescue sends its required reason", async () => {
   assert.equal(result.status, "cancelled");
 });
 
-test("cancelling a rescue requires a reason before making a request", async () => {
+test(reportCaseTitle("cancelling a rescue requires a reason before making a request", reportTitles), async () => {
   let called = false;
   globalThis.fetch = async () => { called = true; return new Response(); };
 
@@ -166,7 +183,7 @@ test("cancelling a rescue requires a reason before making a request", async () =
   assert.equal(called, false);
 });
 
-test("requesting reinforcement sends a reason and requested supporter count", async () => {
+test(reportCaseTitle("requesting reinforcement sends a reason and requested supporter count", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -198,7 +215,7 @@ test("requesting reinforcement sends a reason and requested supporter count", as
   assert.equal(result.dispatcherRecipientCount, 1);
 });
 
-test("submitting rescue completion sends image evidence as multipart form data", async () => {
+test(reportCaseTitle("submitting rescue completion sends image evidence as multipart form data", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -220,7 +237,7 @@ test("submitting rescue completion sends image evidence as multipart form data",
   assert.equal(result.status, "reserved");
 });
 
-test("dispatcher reward queue and decisions use staff-scoped endpoints", async () => {
+test(reportCaseTitle("dispatcher reward queue and decisions use staff-scoped endpoints", reportTitles), async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -249,7 +266,7 @@ test("dispatcher reward queue and decisions use staff-scoped endpoints", async (
   assert.equal(decision.awardedPoints, 5);
 });
 
-test("dispatcher can record an approved pair-limit exception", async () => {
+test(reportCaseTitle("dispatcher can record an approved pair-limit exception", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -270,7 +287,7 @@ test("dispatcher can record an approved pair-limit exception", async () => {
   assert.equal(result.pairLimitOverridden, true);
 });
 
-test("dispatcher rejection requires a reason before making a request", async () => {
+test(reportCaseTitle("dispatcher rejection requires a reason before making a request", reportTitles), async () => {
   let called = false;
   globalThis.fetch = async () => { called = true; return new Response(); };
   await assert.rejects(
@@ -280,7 +297,7 @@ test("dispatcher rejection requires a reason before making a request", async () 
   assert.equal(called, false);
 });
 
-test("rescue page exposes mode, current requests, and accepted history controls", async () => {
+test(reportCaseTitle("rescue page exposes mode, current requests, and accepted history controls", reportTitles), async () => {
   const html = await readFile(new URL("../pages/rescue/rescue-management.html", import.meta.url), "utf8");
   const page = await readFile(new URL("../js/pages/rescueManagementPage.js", import.meta.url), "utf8");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
@@ -359,7 +376,7 @@ test("rescue page exposes mode, current requests, and accepted history controls"
   assert.doesNotMatch(detailPage, /innerHTML/);
 });
 
-test("rescue detail builds a map directions URL for the exact SOS location", async () => {
+test(reportCaseTitle("rescue detail builds a map directions URL for the exact SOS location", reportTitles), async () => {
   const { directionsUrl } = await import("../js/pages/rescueDetailPage.js");
   const url = new URL(directionsUrl({
     requesterName: "Nguyen An",

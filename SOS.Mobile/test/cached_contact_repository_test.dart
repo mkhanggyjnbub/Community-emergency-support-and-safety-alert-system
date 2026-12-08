@@ -6,6 +6,23 @@ import 'package:community_emergency_sos/models/contact_settings.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "[UT065-01] SettingContact_MatchingRevision_NormalizesAndSaves": "[UT065-01] SaveSettings_MatchingRevision_NormalizesAndSaves",
+  "[UT065-02] SettingContact_StaleRevision_RejectsWithoutCommit": "[UT065-02] SaveSettings_StaleRevision_RejectsWithoutCommit",
+  "[UT065-06] SettingContact_OwnerSwitch_SeparatesLocalSettings": "[UT402-01] GetSettings_OwnerSwitch_SeparatesLocalSettings",
+  "[UT065-07] SettingContact_SessionChangesDuringRead_RejectsPrivateResult": "[UT402-02] GetSettings_SessionChangesDuringRead_RejectsPrivateResult",
+  "[UT065-03] SettingContact_DuplicateContactIds_RejectsMutation": "[UT065-03] SaveSettings_DuplicateContactIds_RejectsMutation",
+  "[UT065-04] SettingContact_StaleContactId_RejectsMutation": "[UT065-04] SaveSettings_StaleContactId_RejectsMutation",
+  "[UT065-05] SettingContact_SmsAtMaximumLength_AcceptsValue": "[UT065-05] SaveSettings_SmsAtMaximumLength_AcceptsValue",
+  "[UT066-01] AddContact_ValidTrimmedInput_CreatesContact": "[UT066-01] CreateContact_ValidTrimmedInput_CreatesContact",
+  "[UT066-02] AddContact_EmptyName_RejectsInput": "[UT066-02] CreateContact_EmptyName_RejectsInput",
+  "[UT066-03] AddContact_InvalidPhone_RejectsInput": "[UT066-03] CreateContact_InvalidPhone_RejectsInput",
+  "[UT066-04] AddContact_DuplicatePhone_RejectsInput": "[UT066-04] CreateContact_DuplicatePhone_RejectsInput",
+  "[UT066-05] AddContact_NameAtMaximumLength_AcceptsValue": "[UT066-05] CreateContact_NameAtMaximumLength_AcceptsValue"
+};
+
 
 void main() {
   const user = UserModel(
@@ -22,8 +39,10 @@ void main() {
     registerFallbackValue(const ContactSettings([], '', null));
   });
 
+  // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra phiên bản thiết lập khớp và liên hệ hợp lệ; kết quả mong đợi: chuẩn hóa tên và lưu thiết lập mới.
+  // Arrange: chuẩn bị phiên bản thiết lập khớp và liên hệ hợp lệ; Act: gọi saveSettings; Assert: chuẩn hóa tên và lưu thiết lập mới.
   test(
-    'UT065-01 saveSettings validates and saves a matching revision',
+    reportCaseTitle('[UT065-01] SettingContact_MatchingRevision_NormalizesAndSaves', reportTitles),
     () async {
       final current = ContactSettings([_contact()], 'Old message', revision);
       final harness = _Harness(current);
@@ -50,8 +69,10 @@ void main() {
     },
   );
 
+  // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra phiên bản yêu cầu cũ hơn dữ liệu hiện tại; kết quả mong đợi: báo xung đột và không ghi thay đổi.
+  // Arrange: chuẩn bị phiên bản yêu cầu cũ hơn dữ liệu hiện tại; Act: gọi saveSettings; Assert: báo xung đột và không ghi thay đổi.
   test(
-    'UT065-02 saveSettings rejects a stale revision without changes',
+    reportCaseTitle('[UT065-02] SettingContact_StaleRevision_RejectsWithoutCommit', reportTitles),
     () async {
       final current = ContactSettings([_contact()], 'Old message', revision);
       final harness = _Harness(current);
@@ -75,7 +96,9 @@ void main() {
     },
   );
 
-  test('BR081-01 loads local settings only for the signed-in owner', () async {
+  // Chức năng UC-4.2 Setting Contact. Business Rule BR-081. Mục đích: kiểm tra hai người dùng có thiết lập khác nhau; kết quả mong đợi: mỗi người chỉ nhận dữ liệu của mình.
+  // Arrange: chuẩn bị hai người dùng có thiết lập khác nhau; Act: gọi getSettings; Assert: mỗi người chỉ nhận dữ liệu của mình.
+  test(reportCaseTitle('[UT065-06] SettingContact_OwnerSwitch_SeparatesLocalSettings', reportTitles), () async {
     final dao = _ContactDaoMock();
     final other = UserModel(
       id: 'user-2',
@@ -101,8 +124,10 @@ void main() {
     verifyNoMoreInteractions(dao);
   });
 
+  // Chức năng UC-4.2 Setting Contact. Business Rule BR-081. Mục đích: kiểm tra phiên đăng nhập thay đổi trong lúc đọc dữ liệu; kết quả mong đợi: báo chưa xác thực và không trả dữ liệu riêng tư.
+  // Arrange: chuẩn bị phiên đăng nhập thay đổi trong lúc đọc dữ liệu; Act: gọi getSettings; Assert: báo chưa xác thực và không trả dữ liệu riêng tư.
   test(
-    'rejects local results when the session changes during the read',
+    reportCaseTitle('[UT065-07] SettingContact_SessionChangesDuringRead_RejectsPrivateResult', reportTitles),
     () async {
       final dao = _ContactDaoMock();
       var current = true;
@@ -124,7 +149,9 @@ void main() {
       );
     },
   );
-  test('UT065-03 saveSettings rejects duplicate contact IDs', () async {
+  // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra hai mục cùng mã liên hệ; kết quả mong đợi: báo dữ liệu trùng.
+  // Arrange: chuẩn bị hai mục cùng mã liên hệ; Act: gọi saveSettings; Assert: báo dữ liệu trùng.
+  test(reportCaseTitle('[UT065-03] SettingContact_DuplicateContactIds_RejectsMutation', reportTitles), () async {
     final current = ContactSettings([_contact()], 'Old message', revision);
     final harness = _Harness(current);
     final duplicate = {
@@ -151,7 +178,9 @@ void main() {
     );
   });
 
-  test('UT065-04 saveSettings rejects a stale contact ID', () async {
+  // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra mã liên hệ không còn tồn tại; kết quả mong đợi: báo không tìm thấy liên hệ.
+  // Arrange: chuẩn bị mã liên hệ không còn tồn tại; Act: gọi saveSettings; Assert: báo không tìm thấy liên hệ.
+  test(reportCaseTitle('[UT065-04] SettingContact_StaleContactId_RejectsMutation', reportTitles), () async {
     final harness = _Harness(
       ContactSettings([_contact()], 'Old message', revision),
     );
@@ -180,8 +209,10 @@ void main() {
     );
   });
 
+  // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra nội dung SMS dài đúng 2000 ký tự; kết quả mong đợi: chấp nhận ranh giới tối đa.
+  // Arrange: chuẩn bị nội dung SMS dài đúng 2000 ký tự; Act: gọi saveSettings; Assert: chấp nhận ranh giới tối đa.
   test(
-    'UT065-05 saveSettings accepts SMS content at 2000 characters',
+    reportCaseTitle('[UT065-05] SettingContact_SmsAtMaximumLength_AcceptsValue', reportTitles),
     () async {
       final harness = _Harness(ContactSettings(const [], '', revision));
       final content = List.filled(2000, 'x').join();
@@ -196,7 +227,9 @@ void main() {
     },
   );
 
-  test('UT066-01 createContact saves a valid trimmed contact', () async {
+  // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra tên có khoảng trắng và số điện thoại hợp lệ; kết quả mong đợi: tạo liên hệ có tên chuẩn hóa, ID và thứ tự.
+  // Arrange: chuẩn bị tên có khoảng trắng và số điện thoại hợp lệ; Act: gọi createContact; Assert: tạo liên hệ có tên chuẩn hóa, ID và thứ tự.
+  test(reportCaseTitle('[UT066-01] AddContact_ValidTrimmedInput_CreatesContact', reportTitles), () async {
     final harness = _Harness(const ContactSettings([], '', null));
 
     final created = await harness.repository.createContact(
@@ -212,7 +245,9 @@ void main() {
     expect(created.contactId, matches(RegExp(r'^[0-9a-f-]{36}$')));
   });
 
-  test('UT066-02 createContact rejects an empty name', () async {
+  // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra tên chỉ có khoảng trắng; kết quả mong đợi: báo lỗi xác thực liên hệ.
+  // Arrange: chuẩn bị tên chỉ có khoảng trắng; Act: gọi createContact; Assert: báo lỗi xác thực liên hệ.
+  test(reportCaseTitle('[UT066-02] AddContact_EmptyName_RejectsInput', reportTitles), () async {
     final harness = _Harness(const ContactSettings([], '', null));
 
     await expectLater(
@@ -226,7 +261,9 @@ void main() {
     );
   });
 
-  test('UT066-03 createContact rejects an invalid phone', () async {
+  // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra số điện thoại không hợp lệ; kết quả mong đợi: báo lỗi xác thực liên hệ.
+  // Arrange: chuẩn bị số điện thoại không hợp lệ; Act: gọi createContact; Assert: báo lỗi xác thực liên hệ.
+  test(reportCaseTitle('[UT066-03] AddContact_InvalidPhone_RejectsInput', reportTitles), () async {
     final harness = _Harness(const ContactSettings([], '', null));
 
     await expectLater(
@@ -240,7 +277,9 @@ void main() {
     );
   });
 
-  test('UT066-04 createContact rejects a duplicate phone', () async {
+  // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra số điện thoại đã có trong danh bạ; kết quả mong đợi: báo trùng số và không tạo liên hệ.
+  // Arrange: chuẩn bị số điện thoại đã có trong danh bạ; Act: gọi createContact; Assert: báo trùng số và không tạo liên hệ.
+  test(reportCaseTitle('[UT066-04] AddContact_DuplicatePhone_RejectsInput', reportTitles), () async {
     final harness = _Harness(ContactSettings([_contact()], '', revision));
 
     await expectLater(
@@ -262,8 +301,10 @@ void main() {
     );
   });
 
+  // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra tên liên hệ dài đúng 150 ký tự; kết quả mong đợi: chấp nhận ranh giới tối đa.
+  // Arrange: chuẩn bị tên liên hệ dài đúng 150 ký tự; Act: gọi createContact; Assert: chấp nhận ranh giới tối đa.
   test(
-    'UT066-05 createContact accepts a 150-character name boundary',
+    reportCaseTitle('[UT066-05] AddContact_NameAtMaximumLength_AcceptsValue', reportTitles),
     () async {
       final harness = _Harness(const ContactSettings([], '', null));
       final name = List.filled(150, 'a').join();

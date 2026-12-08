@@ -8,6 +8,24 @@ import 'package:community_emergency_sos/services/iot_sos_coordinator.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "ACTIVE starts once; duplicate signals and snapshots never create another SOS": "[UT508-01] IotSosCoordinatorActivation_AnotherSOS_CreateAnotherSOS",
+  "RESET cancels an in-progress countdown without a close dialog": "[UT509-01] IotSosCoordinatorStopAndDeviceReset_RESETCancelsAnInProgressCountdownWithoutACloseDialog_RESETCancelsAnInProgressCountdownWithoutACloseDialog",
+  "RESET waits during local save, then confirms the resulting SOS": "[UT509-02] IotSosCoordinatorStopAndDeviceReset_RESETWaitsDuringLocalSaveThenConfirmsTheResultingSOS_RESETWaitsDuringLocalSaveThenConfirmsTheResultingSOS",
+  "locked-screen RESET defers stop until foreground and user confirmation": "[UT509-05] IotSosCoordinatorStopAndDeviceReset_LockedScreenRESETDefersStopUntilForegroundAndUserConfirmation_LockedScreenRESETDefersStopUntilForegroundAndUserConfirmation",
+  "rejecting confirmation keeps SOS active": "[UT509-08] IotSosCoordinatorStopAndDeviceReset_SOSActive_KeepsSOSActive",
+  "logout invalidates a pending confirmation and ignores old-session signals": "[UT507-01] IotSosCoordinator_LogoutInvalidatesAPendingConfirmationAndIgnoresOldSessionSignals_LogoutInvalidatesAPendingConfirmationAndIgnoresOldSessionSignals",
+  "new ACTIVE supersedes a stop awaiting confirmation": "[UT509-06] IotSosCoordinatorStopAndDeviceReset_NewACTIVESupersedesAStopAwaitingConfirmation_NewACTIVESupersedesAStopAwaitingConfirmation",
+  "signals wait for matching SOS session initialization": "[UT508-03] IotSosCoordinatorActivation_SignalsWaitForMatchingSOSSessionInitialization_SignalsWaitForMatchingSOSSessionInitialization",
+  "confirmation cannot stop a replacement SOS": "[UT509-03] IotSosCoordinatorStopAndDeviceReset_ConfirmationCannotStopAReplacementSOS_ConfirmationCannotStopAReplacementSOS",
+  "phone countdown cancellation rearms the device": "[UT509-07] IotSosCoordinatorStopAndDeviceReset_PhoneCountdownCancellationRearmsTheDevice_PhoneCountdownCancellationRearmsTheDevice",
+  "stopping SOS on the phone synchronizes RESET to the device": "[UT509-09] IotSosCoordinatorStopAndDeviceReset_StoppingSOSOnThePhoneSynchronizesRESETToTheDevice_StoppingSOSOnThePhoneSynchronizesRESETToTheDevice",
+  "declining device RESET restores ACTIVE without starting another SOS": "[UT509-04] IotSosCoordinatorStopAndDeviceReset_DecliningDeviceRESETRestoresACTIVEWithoutStartingAnotherSOS_DecliningDeviceRESETRestoresACTIVEWithoutStartingAnotherSOS",
+  "recovered ACTIVE after reconnect does not duplicate an active SOS": "[UT508-02] IotSosCoordinatorActivation_RecoveredACTIVEAfterReconnectDoesNotDuplicateAnActiveSOS_RecoveredACTIVEAfterReconnectDoesNotDuplicateAnActiveSOS"
+};
+
 
 class _Repository extends Mock implements SosRepository {}
 
@@ -128,7 +146,7 @@ void main() {
   });
 
   test(
-    'ACTIVE starts once; duplicate signals and snapshots never create another SOS',
+    reportCaseTitle('ACTIVE starts once; duplicate signals and snapshots never create another SOS', reportTitles),
     () async {
       gateway.signal('ACTIVE');
       gateway.signal('ACTIVE');
@@ -142,7 +160,7 @@ void main() {
   );
 
   test(
-    'RESET cancels an in-progress countdown without a close dialog',
+    reportCaseTitle('RESET cancels an in-progress countdown without a close dialog', reportTitles),
     () async {
       sos.activation = Completer<void>();
       gateway.signal('ACTIVE');
@@ -157,7 +175,7 @@ void main() {
   );
 
   test(
-    'RESET waits during local save, then confirms the resulting SOS',
+    reportCaseTitle('RESET waits during local save, then confirms the resulting SOS', reportTitles),
     () async {
       sos.triggerState = SosTriggerState.saving;
       gateway.signal('RESET');
@@ -175,7 +193,7 @@ void main() {
   );
 
   test(
-    'locked-screen RESET defers stop until foreground and user confirmation',
+    reportCaseTitle('locked-screen RESET defers stop until foreground and user confirmation', reportTitles),
     () async {
       gateway.signal('ACTIVE');
       await _flush();
@@ -192,7 +210,7 @@ void main() {
     },
   );
 
-  test('rejecting confirmation keeps SOS active', () async {
+  test(reportCaseTitle('rejecting confirmation keeps SOS active', reportTitles), () async {
     gateway.signal('ACTIVE');
     await _flush();
     gateway.signal('RESET', id: 'event-2');
@@ -203,7 +221,7 @@ void main() {
   });
 
   test(
-    'logout invalidates a pending confirmation and ignores old-session signals',
+    reportCaseTitle('logout invalidates a pending confirmation and ignores old-session signals', reportTitles),
     () async {
       gateway.signal('ACTIVE');
       await _flush();
@@ -217,7 +235,7 @@ void main() {
     },
   );
 
-  test('new ACTIVE supersedes a stop awaiting confirmation', () async {
+  test(reportCaseTitle('new ACTIVE supersedes a stop awaiting confirmation', reportTitles), () async {
     gateway.signal('ACTIVE');
     await _flush();
     gateway.signal('RESET', id: 'event-2');
@@ -228,7 +246,7 @@ void main() {
     expect(sos.starts, 1);
   });
 
-  test('signals wait for matching SOS session initialization', () async {
+  test(reportCaseTitle('signals wait for matching SOS session initialization', reportTitles), () async {
     sos.readyForPrefetch = false;
     gateway.signal('ACTIVE');
     expect(sos.starts, 0);
@@ -238,7 +256,7 @@ void main() {
     expect(sos.starts, 1);
   });
 
-  test('confirmation cannot stop a replacement SOS', () async {
+  test(reportCaseTitle('confirmation cannot stop a replacement SOS', reportTitles), () async {
     gateway.signal('ACTIVE');
     await _flush();
     gateway.signal('RESET', id: 'event-2');
@@ -249,7 +267,7 @@ void main() {
     expect(sos.stops, 0);
   });
 
-  test('phone countdown cancellation rearms the device', () async {
+  test(reportCaseTitle('phone countdown cancellation rearms the device', reportTitles), () async {
     sos.activation = Completer<void>();
     gateway.signal('ACTIVE');
     sos.cancelCountdown();
@@ -258,7 +276,7 @@ void main() {
     expect(gateway.syncStates, [true, false]);
   });
 
-  test('stopping SOS on the phone synchronizes RESET to the device', () async {
+  test(reportCaseTitle('stopping SOS on the phone synchronizes RESET to the device', reportTitles), () async {
     gateway.signal('ACTIVE');
     await _flush();
     await sos.stopActiveSos();
@@ -267,7 +285,7 @@ void main() {
   });
 
   test(
-    'declining device RESET restores ACTIVE without starting another SOS',
+    reportCaseTitle('declining device RESET restores ACTIVE without starting another SOS', reportTitles),
     () async {
       gateway.signal('ACTIVE');
       await _flush();
@@ -281,7 +299,7 @@ void main() {
   );
 
   test(
-    'recovered ACTIVE after reconnect does not duplicate an active SOS',
+    reportCaseTitle('recovered ACTIVE after reconnect does not duplicate an active SOS', reportTitles),
     () async {
       gateway.signal('ACTIVE');
       await _flush();

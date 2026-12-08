@@ -127,7 +127,11 @@ public sealed class CommentService : ICommentService
             _rateLimitOptions.ShortTermLimit,
             _rateLimitOptions.ShortTermWindowSeconds,
             _rateLimitOptions.DuplicateWindowSeconds,
-            _rateLimitOptions.MaxRetryAfterSeconds);
+            _rateLimitOptions.MaxRetryAfterSeconds,
+            _rateLimitOptions.DailyLimit,
+            _rateLimitOptions.DailyWindowSeconds,
+            _rateLimitOptions.PerTargetLimit,
+            _rateLimitOptions.PerTargetWindowSeconds);
         var rateLimit = await _rateLimitStore.TryReserveAsync(rateLimitRequest, cancellationToken);
         if (rateLimit.Outcome == CommentRateLimitOutcome.Duplicate)
         {

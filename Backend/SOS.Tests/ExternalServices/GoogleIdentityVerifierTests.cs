@@ -9,14 +9,16 @@ namespace SOS.Tests.ExternalServices;
 public sealed class GoogleIdentityVerifierTests
 {
     [TestMethod]
-    public async Task MissingAudienceFailsClosed()
+    [TestCategory("UT370-02")]
+    public async Task UT370_02_GoogleIdentityVerifier_MissingAudienceFailsClosed_MissingAudienceFailsClosed()
     {
         var verifier = new GoogleIdentityVerifier(Options.Create(new GoogleAuthOptions()));
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => verifier.VerifyAsync("token"));
     }
 
     [TestMethod]
-    public async Task MalformedTokenIsRejected()
+    [TestCategory("UT370-01")]
+    public async Task UT370_01_GoogleIdentityVerifier_MalformedTokenIsRejected_MalformedTokenIsRejected()
     {
         var verifier = new GoogleIdentityVerifier(Options.Create(new GoogleAuthOptions { ClientIds = ["web-client"] }));
         await Assert.ThrowsExactlyAsync<InvalidJwtException>(() => verifier.VerifyAsync("not-a-jwt"));

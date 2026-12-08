@@ -14,11 +14,11 @@ namespace SOS.Tests.Services;
 public sealed class ReportPenaltyDeliveryTests
 {
     [TestMethod]
-    [DataRow("credibility", false, false)]
-    [DataRow("support", false, false)]
-    [DataRow("ban", false, false)]
-    [DataRow("ban", false, true)]
-    [DataRow("ban", true, false)]
+    [DataRow("credibility", false, false, DisplayName = "UT301_19_UpdateStatusAsync_ReviewNotifiesOnceAndEmailsOnlySuspensionsCredibilityFalseFalse_ReviewNotifiesOnceAndEmailsOnlySuspensions")]
+    [DataRow("support", false, false, DisplayName = "UT301_20_UpdateStatusAsync_ReviewNotifiesOnceAndEmailsOnlySuspensionsSupportFalseFalse_ReviewNotifiesOnceAndEmailsOnlySuspensions")]
+    [DataRow("ban", false, false, DisplayName = "UT301_16_UpdateStatusAsync_ReviewNotifiesOnceAndEmailsOnlySuspensionsBanFalseFalse_ReviewNotifiesOnceAndEmailsOnlySuspensions")]
+    [DataRow("ban", false, true, DisplayName = "UT301_17_UpdateStatusAsync_ReviewNotifiesOnceAndEmailsOnlySuspensionsBanFalseTrue_ReviewNotifiesOnceAndEmailsOnlySuspensions")]
+    [DataRow("ban", true, false, DisplayName = "UT301_18_UpdateStatusAsync_ReviewNotifiesOnceAndEmailsOnlySuspensionsBanTrueFalse_ReviewNotifiesOnceAndEmailsOnlySuspensions")]
     public async Task ReviewNotifiesOnceAndEmailsOnlySuspensions(string kind, bool alreadyApplied, bool emailFails)
     {
         var reportId = Guid.NewGuid(); var actor = Guid.NewGuid(); var userId = Guid.NewGuid();
@@ -46,7 +46,8 @@ public sealed class ReportPenaltyDeliveryTests
     }
 
     [TestMethod]
-    public void GeneralPenalty_DoesNotRequireSupportPointsForCustomer()
+    [TestCategory("UT374-02")]
+    public void UT374_02_PenaltyApplication_GeneralPenaltyDoesNotRequireSupportPointsForCustomer_GeneralPenaltyDoesNotRequireSupportPointsForCustomer()
     {
         var applied = PenaltyApplication.CalculateAppliedSupportPointDeduction(
             new AppUser { UserType = "Customer" },
@@ -57,7 +58,8 @@ public sealed class ReportPenaltyDeliveryTests
     }
 
     [TestMethod]
-    public void GeneralPenalty_DeductsAvailableSupportPointsForSupporter()
+    [TestCategory("UT374-01")]
+    public void UT374_01_PenaltyApplication_GeneralPenaltyDeductsAvailableSupportPointsForSupporter_GeneralPenaltyDeductsAvailableSupportPointsForSupporter()
     {
         var applied = PenaltyApplication.CalculateAppliedSupportPointDeduction(
             new AppUser { UserType = "Supporter" },

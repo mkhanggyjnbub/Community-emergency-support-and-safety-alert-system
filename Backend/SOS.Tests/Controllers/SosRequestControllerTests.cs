@@ -14,7 +14,8 @@ namespace SOS.Tests.Controllers;
 public sealed class SosRequestControllerTests
 {
     [TestMethod]
-    public void Controller_RequiresAuthentication()
+    [TestCategory("UT186-01")]
+    public void UT186_01_SosRequestController_ControllerRequiresAuthentication_ControllerRequiresAuthentication()
     {
         var attribute = typeof(SosRequestController)
             .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
@@ -24,7 +25,8 @@ public sealed class SosRequestControllerTests
     }
 
     [TestMethod]
-    public async Task Create_UsesAuthenticatedClaimAsRequester()
+    [TestCategory("UT184-01")]
+    public async Task UT184_01_Create_CreateUsesAuthenticatedClaimAsRequester_CreateUsesAuthenticatedClaimAsRequester()
     {
         var authenticatedUserId = Guid.NewGuid();
         var service = new SosRequestServiceStub();
@@ -63,7 +65,8 @@ public sealed class SosRequestControllerTests
     }
 
     [TestMethod]
-    public void GetTracking_AllowsDispatcherAndRequestingUsers()
+    [TestCategory("UT185-01")]
+    public void UT185_01_GetTracking_GetTrackingAllowsDispatcherAndRequestingUsers_GetTrackingAllowsDispatcherAndRequestingUsers()
     {
         var method = typeof(SosRequestController).GetMethod(nameof(SosRequestController.GetTracking));
         var attribute = method?.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
@@ -75,9 +78,9 @@ public sealed class SosRequestControllerTests
     }
 
     [TestMethod]
-    [DataRow(nameof(SosRequestController.ConfirmCompletion))]
-    [DataRow(nameof(SosRequestController.ContinueSupport))]
-    [DataRow(nameof(SosRequestController.UpdateLocation))]
+    [DataRow(nameof(SosRequestController.ConfirmCompletion), DisplayName = "UT182_01_ConfirmCompletion_RequesterActionsAllowCustomerAndSupporterRequestersConfirmCompletion_RequesterActionsAllowCustomerAndSupporterRequesters")]
+    [DataRow(nameof(SosRequestController.ContinueSupport), DisplayName = "UT183_01_ContinueSupport_RequesterActionsAllowCustomerAndSupporterRequestersContinueSupport_RequesterActionsAllowCustomerAndSupporterRequestersContinueSupport")]
+    [DataRow(nameof(SosRequestController.UpdateLocation), DisplayName = "UT187_01_UpdateLocation_RequesterActionsAllowCustomerAndSupporterRequestersUpdateLocation_RequesterActionsAllowCustomerAndSupporterRequesters")]
     public void RequesterActions_AllowCustomerAndSupporterRequesters(string methodName)
     {
         var method = typeof(SosRequestController).GetMethod(methodName);
@@ -90,7 +93,8 @@ public sealed class SosRequestControllerTests
     }
 
     [TestMethod]
-    public async Task UpdateLocation_UsesAuthenticatedRequesterAndReturnsNoContent()
+    [TestCategory("UT187-02")]
+    public async Task UT187_02_UpdateLocation_UpdateLocationUsesAuthenticatedRequesterAndReturnsNoContent_UpdateLocationUsesAuthenticatedRequesterAndReturnsNoContent()
     {
         var requesterId = Guid.NewGuid();
         var sosId = Guid.NewGuid();

@@ -10,7 +10,8 @@ namespace SOS.Tests.Controllers;
 public sealed class SupporterPerformanceRestoreEndpointTests
 {
     [TestMethod]
-    public void RestoreManagementEndpoints_UseExpectedRoutesAndReviewerRoles()
+    [TestCategory("UT188-01")]
+    public void UT188_01_SupporterPerformanceController_RestoreManagementEndpointsUseExpectedRoutesAndReviewerRoles_RestoreManagementEndpointsUseExpectedRoutesAndReviewerRoles()
     {
         AssertEndpoint<HttpGetAttribute>(
             nameof(SupporterPerformanceController.GetRestoreRequests),

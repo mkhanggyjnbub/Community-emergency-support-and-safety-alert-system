@@ -17,11 +17,14 @@ public sealed class SafetyCircleLiveLocationControllerTests
     private static readonly UpdateLiveLocationRequest UpdateRequest = new(10.77, 106.69, 4, CapturedAt);
 
     [TestMethod]
-    [DataRow(null)]
-    [DataRow("invalid-subject")]
-    [DataRow("00000000-0000-0000-0000-000000000000")]
+    [DataRow(null, DisplayName = "UT178_01_GetCurrent_InvalidSubject_RejectsAllEndpoints")]
+    [DataRow("invalid-subject", DisplayName = "UT178_02_GetCurrent_InvalidSubject_RejectsAllEndpoints")]
+    [DataRow("00000000-0000-0000-0000-000000000000", DisplayName = "UT178_03_GetCurrent_InvalidSubject_RejectsAllEndpoints")]
     public async Task MissingOrInvalidSubjectCannotAccessOrChangeSharing(string? subject)
     {
+        // Arrange: Chuẩn bị định danh bị thiếu, sai hoặc rỗng.
+        // Act: Gọi GetCurrent / GetMyStatus / Start / Update / Stop / UpdateConsent với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối tất cả thao tác mà không gọi dịch vụ.
         var service = new Mock<ILiveLocationService>(MockBehavior.Strict);
         var endpoint = CreateController(service.Object, subject);
 
@@ -36,10 +39,13 @@ public sealed class SafetyCircleLiveLocationControllerTests
     }
 
     [TestMethod]
-    [DataRow(ClaimTypes.NameIdentifier)]
-    [DataRow("sub")]
+    [DataRow(ClaimTypes.NameIdentifier, DisplayName = "UT179_01_GetCurrent_ValidSubject_UsesActorForReadAndStop")]
+    [DataRow("sub", DisplayName = "UT179_02_GetCurrent_ValidSubject_UsesActorForReadAndStop")]
     public async Task GetAndStopUseTheAuthenticatedActor(string claimType)
     {
+        // Arrange: Chuẩn bị phiên có claim định danh hợp lệ.
+        // Act: Gọi GetCurrent / GetMyStatus / Stop với dữ liệu của từng trường hợp.
+        // Assert: Xác minh dùng đúng người dùng khi đọc và dừng chia sẻ.
         var userId = Guid.NewGuid();
         var circleId = Guid.NewGuid();
         using var source = new CancellationTokenSource();
@@ -60,8 +66,12 @@ public sealed class SafetyCircleLiveLocationControllerTests
     }
 
     [TestMethod]
-    public async Task SuccessfulBodyRequestsReturnServiceResultForAuthenticatedActor()
+    [TestCategory("UT180-01")]
+    public async Task UT180_01_Start_ValidBody_ReturnsServiceResult()
     {
+        // Arrange: Chuẩn bị yêu cầu bắt đầu, cập nhật và xác nhận đồng ý hợp lệ.
+        // Act: Gọi Start / Update / UpdateConsent với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng kết quả của dịch vụ theo phiên đăng nhập.
         var userId = Guid.NewGuid();
         var circleId = Guid.NewGuid();
         using var source = new CancellationTokenSource();
@@ -81,12 +91,15 @@ public sealed class SafetyCircleLiveLocationControllerTests
     }
 
     [TestMethod]
-    [DataRow("invalid", 400)]
-    [DataRow("missing", 404)]
-    [DataRow("forbidden", 403)]
-    [DataRow("conflict", 409)]
+    [DataRow("invalid", 400, DisplayName = "UT181_01_Update_ServiceError_MapsHttpStatus")]
+    [DataRow("missing", 404, DisplayName = "UT181_02_Update_ServiceError_MapsHttpStatus")]
+    [DataRow("forbidden", 403, DisplayName = "UT181_03_Update_ServiceError_MapsHttpStatus")]
+    [DataRow("conflict", 409, DisplayName = "UT181_04_Update_ServiceError_MapsHttpStatus")]
     public async Task UpdateMapsValidationAuthorizationAndStaleSessionFailures(string failure, int expectedStatus)
     {
+        // Arrange: Chuẩn bị dịch vụ cập nhật vị trí báo lỗi theo từng tình huống.
+        // Act: Gọi Update với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng mã HTTP của từng lỗi.
         var userId = Guid.NewGuid();
         var service = new Mock<ILiveLocationService>(MockBehavior.Strict);
         var exception = failure switch

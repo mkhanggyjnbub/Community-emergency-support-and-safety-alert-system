@@ -45,9 +45,12 @@ public sealed class CommentRateLimitServiceTests
             .ReturnsAsync([]);
     }
 
+    // Chức năng: tạo bình luận đầu tiên. Arrange: đối tượng hợp lệ và quota Redis còn chỗ.
+    // Act: gửi nội dung có khoảng trắng thừa. Assert: lưu đúng một bình luận, hoàn tất reservation và trả cấu hình cooldown 10 giây.
     [TestMethod]
-    [TestCategory("UT157-C01")]
-    public async Task CreateAsync_FirstComment_ReservesAndCreatesComment()
+    // Thiết kế nghiệm thu: UTD-12.02-07.
+    [TestCategory("UT209-01")]
+    public async Task UT209_01_CreateAsync_FirstEligibleRequest_PersistsAndCompletesReservation()
     {
         var reservation = Reservation();
         _rateLimitStore
@@ -55,9 +58,9 @@ public sealed class CommentRateLimitServiceTests
                 It.Is<CommentRateLimitRequest>(request =>
                     request.UserId == _userId &&
                     request.TargetId == _targetId &&
-                    request.CooldownSeconds == 3 &&
-                    request.ShortTermLimit == 5 &&
-                    request.ShortTermWindowSeconds == 60 &&
+                    request.CooldownSeconds == 10 &&
+                    request.ShortTermLimit == 15 &&
+                    request.ShortTermWindowSeconds == 600 &&
                     request.MaxRetryAfterSeconds == 30 &&
                     request.ContentHash.Length == 64),
                 It.IsAny<CancellationToken>()))
@@ -82,15 +85,21 @@ public sealed class CommentRateLimitServiceTests
             default);
 
         Assert.AreEqual("First comment", created.Content);
-        Assert.AreEqual(3, created.CooldownSeconds);
+        Assert.AreEqual(10, created.CooldownSeconds);
+        _repository.Verify(item => item.CreateAsync(
+            _userId, "checkpoint", _targetId, null, "First comment", It.IsAny<DateTime>(),
+            It.IsAny<CommentModerationAnalysis>(), It.IsAny<CancellationToken>()), Times.Once);
         _rateLimitStore.Verify(item => item.CompleteAsync(reservation, CancellationToken.None), Times.Once);
         _rateLimitStore.Verify(item => item.ReleaseAsync(
             It.IsAny<CommentRateLimitReservation>(),
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: tạo bình luận khi hết hạn mức. Arrange: store báo RateLimited và thời gian chờ 27 giây.
+    // Act: gửi bình luận. Assert: trả đúng Retry-After và không ghi dữ liệu bình luận.
     [TestMethod]
-    public async Task CreateAsync_RateLimited_UsesStoreRetryAfter()
+    [TestCategory("UT209-03")]
+    public async Task UT209_03_CreateAsync_QuotaExceeded_ReturnsRetryAfterWithoutPersisting()
     {
         _rateLimitStore
             .Setup(item => item.TryReserveAsync(
@@ -116,8 +125,11 @@ public sealed class CommentRateLimitServiceTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: chống bình luận trùng nội dung. Arrange: bình luận cũ có Unicode toàn chiều rộng và ký tự ẩn.
+    // Act: gửi nội dung tương đương sau chuẩn hóa. Assert: từ chối trước khi cấp reservation.
     [TestMethod]
-    public async Task CreateAsync_UnicodeAndWhitespaceDuplicate_IsRejected()
+    [TestCategory("UT209-04")]
+    public async Task UT209_04_CreateAsync_NormalizedDuplicate_RejectsBeforeReservation()
     {
         _repository
             .Setup(item => item.GetRecentContentsAsync(
@@ -139,8 +151,11 @@ public sealed class CommentRateLimitServiceTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: tạo bình luận khi store không khả dụng. Arrange: Redis báo Unavailable.
+    // Act: gửi bình luận. Assert: từ chối để không vượt hạn mức khi không thể xác nhận quota.
     [TestMethod]
-    public async Task CreateAsync_RedisUnavailable_FailsClosed()
+    [TestCategory("UT209-05")]
+    public async Task UT209_05_CreateAsync_RateLimitStoreUnavailable_FailsClosed()
     {
         _rateLimitStore
             .Setup(item => item.TryReserveAsync(
@@ -155,8 +170,11 @@ public sealed class CommentRateLimitServiceTests
                 default));
     }
 
+    // Chức năng: trả reservation khi ghi dữ liệu thất bại. Arrange: quota đã cấp nhưng repository ném lỗi.
+    // Act: gửi bình luận. Assert: truyền lỗi, trả reservation và không tính lượt thành công.
     [TestMethod]
-    public async Task CreateAsync_DatabaseFailure_ReleasesReservation()
+    [TestCategory("UT209-06")]
+    public async Task UT209_06_CreateAsync_DatabaseWriteFails_ReleasesReservation()
     {
         var reservation = Reservation();
         _rateLimitStore
@@ -196,11 +214,28 @@ public sealed class CommentRateLimitServiceTests
         completionQueue: completionQueue,
         redisOptions: Options.Create(new RedisOptions()));
 
+    // Chức năng: kiểm tra đầu vào bình luận. Arrange: nội dung rỗng.
+    // Act: yêu cầu tạo bình luận. Assert: từ chối trước kiểm duyệt và quota.
     [TestMethod]
-    [DataRow("")]
-    [DataRow("   ")]
-    [DataRow("\t\r\n")]
-    public async Task CreateAsync_EmptyContent_NeverCallsModeration(string content)
+    [TestCategory("UT209-07")]
+    public Task UT209_07_CreateAsync_EmptyContent_RejectsBeforeModerationAndQuota() =>
+        AssertInvalidEmptyContentAsync("");
+
+    // Chức năng: kiểm tra đầu vào bình luận. Arrange: nội dung chỉ gồm dấu cách.
+    // Act: yêu cầu tạo bình luận. Assert: từ chối trước kiểm duyệt và quota.
+    [TestMethod]
+    [TestCategory("UT209-08")]
+    public Task UT209_08_CreateAsync_SpacesOnly_RejectsBeforeModerationAndQuota() =>
+        AssertInvalidEmptyContentAsync("   ");
+
+    // Chức năng: kiểm tra đầu vào bình luận. Arrange: nội dung chỉ gồm tab và ký tự xuống dòng.
+    // Act: yêu cầu tạo bình luận. Assert: từ chối trước kiểm duyệt và quota.
+    [TestMethod]
+    [TestCategory("UT209-09")]
+    public Task UT209_09_CreateAsync_ControlWhitespaceOnly_RejectsBeforeModerationAndQuota() =>
+        AssertInvalidEmptyContentAsync("\t\r\n");
+
+    private async Task AssertInvalidEmptyContentAsync(string content)
     {
         await Assert.ThrowsExactlyAsync<InvalidCommentInputException>(() => Service().CreateAsync(
             _userId, new("checkpoint", _targetId, content), default));
@@ -208,11 +243,28 @@ public sealed class CommentRateLimitServiceTests
         _rateLimitStore.Verify(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: dự phòng kiểm duyệt. Arrange: mô hình kiểm duyệt quá thời gian.
+    // Act: gửi bình luận. Assert: lưu trạng thái chờ và hoàn tất quota đã cấp.
     [TestMethod]
-    [DataRow("timeout")]
-    [DataRow("http")]
-    [DataRow("json")]
-    public async Task CreateAsync_ModerationFailure_PublishesPendingComment(string failure)
+    [TestCategory("UT209-10")]
+    public Task UT209_10_CreateAsync_ModerationTimeout_PersistsPendingComment() =>
+        AssertModerationFailureAsync("timeout");
+
+    // Chức năng: dự phòng kiểm duyệt. Arrange: dịch vụ kiểm duyệt trả lỗi HTTP.
+    // Act: gửi bình luận. Assert: lưu trạng thái chờ và hoàn tất quota đã cấp.
+    [TestMethod]
+    [TestCategory("UT209-11")]
+    public Task UT209_11_CreateAsync_ModerationHttpFailure_PersistsPendingComment() =>
+        AssertModerationFailureAsync("http");
+
+    // Chức năng: dự phòng kiểm duyệt. Arrange: phản hồi kiểm duyệt không đọc được JSON.
+    // Act: gửi bình luận. Assert: lưu trạng thái chờ và hoàn tất quota đã cấp.
+    [TestMethod]
+    [TestCategory("UT209-12")]
+    public Task UT209_12_CreateAsync_ModerationMalformedJson_PersistsPendingComment() =>
+        AssertModerationFailureAsync("json");
+
+    private async Task AssertModerationFailureAsync(string failure)
     {
         var reservation = Reservation();
         _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
@@ -238,11 +290,28 @@ public sealed class CommentRateLimitServiceTests
         _rateLimitStore.Verify(item => item.CompleteAsync(reservation, CancellationToken.None), Times.Once);
     }
 
+    // Chức năng: lọc nội dung bình luận tại chỗ. Arrange: nội dung chứa URL đầy đủ.
+    // Act: gửi bình luận. Assert: từ chối trước khi cấp reservation.
     [TestMethod]
-    [DataRow("Truy cập https://example.com ngay")]
-    [DataRow("xem example.vn nhé")]
-    [DataRow("địt mẹ")]
-    public async Task CreateAsync_LocalFilterRejectsLinksAndProfanityBeforeReservation(string content)
+    [TestCategory("UT209-13")]
+    public Task UT209_13_CreateAsync_FullUrl_RejectsBeforeReservation() =>
+        AssertLocalFilterRejectsAsync("Truy cập https://example.com ngay");
+
+    // Chức năng: lọc nội dung bình luận tại chỗ. Arrange: nội dung chứa tên miền không có giao thức.
+    // Act: gửi bình luận. Assert: từ chối trước khi cấp reservation.
+    [TestMethod]
+    [TestCategory("UT209-14")]
+    public Task UT209_14_CreateAsync_BareDomain_RejectsBeforeReservation() =>
+        AssertLocalFilterRejectsAsync("xem example.vn nhé");
+
+    // Chức năng: lọc nội dung bình luận tại chỗ. Arrange: nội dung chứa từ ngữ bị cấm.
+    // Act: gửi bình luận. Assert: từ chối trước khi cấp reservation.
+    [TestMethod]
+    [TestCategory("UT209-15")]
+    public Task UT209_15_CreateAsync_Profanity_RejectsBeforeReservation() =>
+        AssertLocalFilterRejectsAsync("địt mẹ");
+
+    private async Task AssertLocalFilterRejectsAsync(string content)
     {
         await Assert.ThrowsExactlyAsync<InvalidCommentInputException>(() => Service().CreateAsync(
             _userId, new("checkpoint", _targetId, content), default));
@@ -250,9 +319,12 @@ public sealed class CommentRateLimitServiceTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: tạo bình luận bị kiểm duyệt ẩn. Arrange: phân tích nội dung trả HIDE.
+    // Act: tạo bình luận. Assert: giữ trạng thái hidden và không phát sự kiện realtime.
     [TestMethod]
-    [TestCategory("UT157-C02")]
-    public async Task CreateAsync_HiddenComment_DoesNotPublishRealtime()
+    // Thiết kế nghiệm thu: UTD-12.02-08.
+    [TestCategory("UT209-02")]
+    public async Task UT209_02_CreateAsync_ModerationHidesContent_RetainsHiddenStatusWithoutRealtime()
     {
         var publisher = new Mock<SOS.BLL.Services.Interfaces.ICommentRealtimePublisher>();
         var analysis = new CommentModerationAnalysis(new(["SPAM"], "HIDE", 0.98m, "Quảng cáo"), "test", DateTime.UtcNow);
@@ -273,8 +345,11 @@ public sealed class CommentRateLimitServiceTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: bảo vệ quota khi mất lease. Arrange: renew trả LeaseLost trước khi lưu bình luận.
+    // Act: gửi bình luận. Assert: từ chối, không ghi dữ liệu và trả reservation.
     [TestMethod]
-    public async Task CreateAsync_LeaseLostBeforePersistence_FailsClosedAndReleasesReservation()
+    [TestCategory("UT209-16")]
+    public async Task UT209_16_CreateAsync_LeaseLostBeforeWrite_RejectsAndReleasesReservation()
     {
         var reservation = Reservation();
         _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
@@ -292,8 +367,11 @@ public sealed class CommentRateLimitServiceTests
         _rateLimitStore.Verify(item => item.CompleteAsync(reservation, It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: hoàn tất quota sau khi đã lưu bình luận. Arrange: Redis lỗi sau khi database commit.
+    // Act: gửi bình luận. Assert: trả bản ghi đã lưu và đưa reservation vào hàng đợi đối soát.
     [TestMethod]
-    public async Task CreateAsync_CompletionFailure_QueuesReconciliationAndReturnsPersistedComment()
+    [TestCategory("UT209-17")]
+    public async Task UT209_17_CreateAsync_QuotaCompletionFails_QueuesReconciliationForPersistedComment()
     {
         var reservation = Reservation();
         var completionQueue = new Mock<ICommentRateLimitCompletionQueue>();
@@ -313,8 +391,11 @@ public sealed class CommentRateLimitServiceTests
         _rateLimitStore.Verify(item => item.ReleaseAsync(It.IsAny<CommentRateLimitReservation>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: gia hạn reservation trước khi ghi. Arrange: lần renew đầu tạm lỗi, lần sau thành công.
+    // Act: gửi bình luận. Assert: thử lại đúng hai lần và chỉ ghi một bản ghi.
     [TestMethod]
-    public async Task CreateAsync_TemporaryRenewalFailure_RetriesBeforePersistence()
+    [TestCategory("UT209-18")]
+    public async Task UT209_18_CreateAsync_RenewalTemporarilyFails_RetriesBeforePersisting()
     {
         var reservation = Reservation();
         _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))
@@ -335,8 +416,11 @@ public sealed class CommentRateLimitServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Chức năng: dừng tạo bình luận khi không thể gia hạn reservation. Arrange: cả hai lần renew đều tạm lỗi.
+    // Act: gửi bình luận. Assert: từ chối, không ghi dữ liệu và trả reservation.
     [TestMethod]
-    public async Task CreateAsync_TemporaryRenewalFailureExhausted_FailsClosedBeforePersistence()
+    [TestCategory("UT209-19")]
+    public async Task UT209_19_CreateAsync_RenewalRetriesExhausted_FailsBeforePersisting()
     {
         var reservation = Reservation();
         _rateLimitStore.Setup(item => item.TryReserveAsync(It.IsAny<CommentRateLimitRequest>(), It.IsAny<CancellationToken>()))

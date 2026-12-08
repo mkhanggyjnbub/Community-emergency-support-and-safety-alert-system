@@ -35,7 +35,11 @@ public sealed record CommentRateLimitRequest(
     int ShortTermLimit,
     int ShortTermWindowSeconds,
     int DuplicateWindowSeconds,
-    int MaxRetryAfterSeconds);
+    int MaxRetryAfterSeconds,
+    int DailyLimit = 60,
+    int DailyWindowSeconds = 86400,
+    int PerTargetLimit = 5,
+    int PerTargetWindowSeconds = 600);
 
 public sealed record CommentRateLimitReservation(
     string UserKey,
@@ -43,7 +47,11 @@ public sealed record CommentRateLimitReservation(
     string DuplicateKey,
     string ReservationId,
     int WindowSeconds = 60,
-    int DuplicateWindowSeconds = 600);
+    int DuplicateWindowSeconds = 600,
+    string DailyKey = "",
+    string TargetKey = "",
+    int DailyWindowSeconds = 86400,
+    int PerTargetWindowSeconds = 600);
 
 public enum CommentRateLimitOutcome
 {

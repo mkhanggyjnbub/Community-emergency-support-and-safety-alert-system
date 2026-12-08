@@ -17,7 +17,8 @@ public sealed class LiveLocationServiceTests
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     [TestMethod]
-    public async Task DeviceStatus_FiltersInvalidBatteryNetworkAndSpeedValues()
+    [TestCategory("UT083-06")]
+    public async Task UT083_06_StartAsync_DeviceStatusFiltersInvalidBatteryNetworkAndSpeedValues_DeviceStatusFiltersInvalidBatteryNetworkAndSpeedValues()
     {
         var context = Context();
         var result = await context.Service.StartAsync(context.UserId,
@@ -31,7 +32,8 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
-    public async Task DeviceStatus_PreservesBatteryAndNetworkAndClearsMissingUpdates()
+    [TestCategory("UT083-07")]
+    public async Task UT083_07_StartAsync_DeviceStatusPreservesBatteryAndNetworkAndClearsMissingUpdates_DeviceStatusPreservesBatteryAndNetworkAndClearsMissingUpdates()
     {
         var context = Context();
         var result = await context.Service.StartAsync(context.UserId,
@@ -59,7 +61,8 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
-    public async Task DeviceStatus_DoesNotExposeStaleDeviceSnapshot()
+    [TestCategory("UT239-02")]
+    public async Task UT239_02_GetCurrentAsync_DeviceStatusDoesNotExposeStaleDeviceSnapshot_DeviceStatusDoesNotExposeStaleDeviceSnapshot()
     {
         var clock = new TestTimeProvider(Now);
         var context = Context(clock);
@@ -75,7 +78,8 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
-    public async Task DeviceStatus_IsInaccessibleToOutsidersAndAfterConsentRevocationOrStop()
+    [TestCategory("UT239-03")]
+    public async Task UT239_03_GetCurrentAsync_DeviceStatusIsInaccessibleToOutsidersAndAfterConsentRevocationOrStop_DeviceStatusIsInaccessibleToOutsidersAndAfterConsentRevocationOrStop()
     {
         var context = Context();
         await context.Service.StartAsync(context.UserId,
@@ -91,7 +95,8 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
-    public void DeviceStatus_ContractContainsOnlySupportedProperties()
+    [TestCategory("UT200-01")]
+    public void UT200_01_LiveDeviceStatus_DeviceStatusContractContainsOnlySupportedProperties_DeviceStatusContractContainsOnlySupportedProperties()
     {
         var properties = typeof(LiveDeviceStatus).GetProperties()
             .Select(property => property.Name)
@@ -110,7 +115,8 @@ public sealed class LiveLocationServiceTests
     }
 
     [TestMethod]
-    public async Task RealtimeLocation_ExcludesPendingRecipients()
+    [TestCategory("UT083-08")]
+    public async Task UT083_08_StartAsync_RealtimeLocationExcludesPendingRecipients_RealtimeLocationExcludesPendingRecipients()
     {
         var context = Context();
         var pendingUser = Guid.NewGuid();
@@ -126,8 +132,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT083-01")]
-    public async Task StartAsync_WithValidDuration_StoresAndPublishesLocation()
+    public async Task UT083_01_StartAsync_WithValidDuration_StoresAndPublishesLocation()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện thời lượng 15 phút hợp lệ.
+        // Arrange: thời lượng 15 phút hợp lệ. Act: bắt đầu chia sẻ. Assert: lưu vị trí và phát thông báo bắt đầu.
         var context = Context();
 
         var result = await context.Service.StartAsync(context.UserId,
@@ -139,27 +147,71 @@ public sealed class LiveLocationServiceTests
         Assert.AreEqual("LocationSharingStarted", context.Publisher.LastEventName);
     }
 
+    // Mục đích: xem vị trí thành viên Circle với tên riêng và avatar được phép hiển thị.
     [TestMethod]
-    public async Task GetCurrentAsync_UsesCircleSpecificNameAndAvatar()
+    [TestCategory("UT239-01")]
+    public async Task UT239_01_GetCurrentAsync_AcceptedMember_ShowsCircleNameAndAvatar()
     {
+        // Arrange: thành viên đồng ý chia sẻ, có tên gợi nhớ và avatar.
         var context = Context();
         context.Repository.Member!.EvocativeName = "My trusted friend";
         context.Repository.Member.MemberUser.AvatarUrl = "https://cdn.example/member.png";
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now));
 
+        // Act: chủ Circle xem vị trí thành viên.
         var result = await context.Service.GetCurrentAsync(
             context.Circle.OwnerUserId, context.Circle.CircleId);
 
+        // Assert: chỉ trả một vị trí với tên và avatar tương ứng Circle.
         Assert.HasCount(1, result);
         Assert.AreEqual("My trusted friend", result[0].DisplayName);
         Assert.AreEqual("https://cdn.example/member.png", result[0].AvatarUrl);
     }
 
+    // Mục đích: dừng phiên chia sẻ vị trí và thông báo cho thành viên được phép xem.
+    [TestMethod]
+    [TestCategory("UT240-01")]
+    public async Task UT240_01_StopAsync_ActiveSession_RemovesAndPublishesStopped()
+    {
+        // Arrange: người dùng đã bắt đầu phiên chia sẻ cho Circle hợp lệ.
+        var context = Context();
+        await context.Service.StartAsync(context.UserId,
+            new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now));
+
+        // Act: người dùng dừng chia sẻ.
+        await context.Service.StopAsync(context.UserId);
+
+        // Assert: vị trí bị xóa, hai Circle hợp lệ nhận sự kiện dừng và không còn vị trí để xem.
+        Assert.IsNull(context.Store.Get(context.UserId, Now));
+        Assert.AreEqual(2, context.Publisher.StoppedPublishCount);
+        CollectionAssert.Contains(context.Publisher.StoppedRecipients.ToArray(), context.Circle.OwnerUserId);
+        Assert.IsEmpty(await context.Service.GetCurrentAsync(context.Circle.OwnerUserId, context.Circle.CircleId));
+    }
+
+    // Mục đích: dừng lại khi phiên đã kết thúc không phát thông báo trùng.
+    [TestMethod]
+    [TestCategory("UT240-02")]
+    public async Task UT240_02_StopAsync_InactiveSession_DoesNotPublishAgain()
+    {
+        // Arrange: không có phiên vị trí hoạt động.
+        var context = Context();
+
+        // Act: gọi dừng chia sẻ hai lần.
+        await context.Service.StopAsync(context.UserId);
+        await context.Service.StopAsync(context.UserId);
+
+        // Assert: không phát sự kiện dừng và không còn vị trí.
+        Assert.AreEqual(0, context.Publisher.StoppedPublishCount);
+        Assert.IsNull(context.Store.Get(context.UserId, Now));
+    }
+
     [TestMethod]
     [TestCategory("UT083-02")]
-    public async Task StartAsync_WithInvalidDuration_RejectsWithoutStoringLocation()
+    public async Task UT083_02_StartAsync_WithInvalidDuration_RejectsWithoutStoringLocation()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện thời lượng 30 phút không hỗ trợ.
+        // Arrange: thời lượng 30 phút không hỗ trợ. Act: bắt đầu chia sẻ. Assert: báo lỗi, không lưu hay phát vị trí.
         var context = Context();
 
         var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
@@ -173,8 +225,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT083-03")]
-    public async Task StartAsync_WithSampleExactlyTwoMinutesOld_AcceptsBoundarySample()
+    public async Task UT083_03_StartAsync_WithSampleExactlyTwoMinutesOld_AcceptsBoundarySample()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện mẫu vị trí đúng hai phút tuổi.
+        // Arrange: mẫu vị trí đúng hai phút tuổi. Act: bắt đầu chia sẻ. Assert: chấp nhận mẫu ở biên và không xem là vị trí trực tiếp.
         var context = Context();
 
         var result = await context.Service.StartAsync(context.UserId,
@@ -187,8 +241,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT083-04")]
-    public async Task StartAsync_WithSampleAtMaximumFutureSkew_AcceptsBoundarySample()
+    public async Task UT083_04_StartAsync_WithSampleAtMaximumFutureSkew_AcceptsBoundarySample()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện mẫu vị trí ở giới hạn tương lai năm giây.
+        // Arrange: mẫu vị trí ở giới hạn tương lai năm giây. Act: bắt đầu chia sẻ. Assert: lưu và phát vị trí.
         var context = Context();
 
         var result = await context.Service.StartAsync(context.UserId,
@@ -201,8 +257,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT083-05")]
-    public async Task StartAsync_WithSampleOlderThanTwoMinutes_RejectsBeforeStoreOrPublish()
+    public async Task UT083_05_StartAsync_WithSampleOlderThanTwoMinutes_RejectsBeforeStoreOrPublish()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện mẫu vị trí quá hai phút một tick.
+        // Arrange: mẫu vị trí quá hai phút một tick. Act: bắt đầu chia sẻ. Assert: từ chối trước khi lưu hoặc phát.
         var context = Context();
 
         var exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
@@ -217,8 +275,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT084-01")]
-    public async Task UpdateAsync_WithActiveSharing_UpdatesAndPublishesSample()
+    public async Task UT084_01_UpdateAsync_WithActiveSharing_UpdatesAndPublishesSample()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện phiên chia sẻ còn hoạt động.
+        // Arrange: phiên chia sẻ còn hoạt động. Act: cập nhật vị trí. Assert: lưu mẫu mới và phát sự kiện.
         var context = Context();
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("1h", 10.77, 106.70, 5, Now.AddSeconds(-1)));
@@ -233,8 +293,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT084-02")]
-    public async Task UpdateAsync_WhenSharingIsInactive_ThrowsWithoutPublishing()
+    public async Task UT084_02_UpdateAsync_WhenSharingIsInactive_ThrowsWithoutPublishing()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện không có phiên chia sẻ.
+        // Arrange: không có phiên chia sẻ. Act: cập nhật vị trí. Assert: báo lỗi và không phát vị trí.
         var context = Context();
 
         var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
@@ -247,8 +309,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT084-03")]
-    public async Task UpdateAsync_WithSampleExactlyTwoMinutesOld_AcceptsBoundarySample()
+    public async Task UT084_03_UpdateAsync_WithSampleExactlyTwoMinutesOld_AcceptsBoundarySample()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện mẫu cập nhật đúng hai phút tuổi.
+        // Arrange: mẫu cập nhật đúng hai phút tuổi. Act: cập nhật vị trí. Assert: chấp nhận mẫu ở biên.
         var context = Context();
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("1h", 10.77, 106.70, 5, Now.AddMinutes(-2)));
@@ -262,8 +326,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT084-04")]
-    public async Task UpdateAsync_WithOlderSample_RetainsLatestStateWithoutPublishingUpdate()
+    public async Task UT084_04_UpdateAsync_WithOlderSample_RetainsLatestStateWithoutPublishingUpdate()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện mẫu cập nhật cũ hơn mẫu đã lưu.
+        // Arrange: mẫu cập nhật cũ hơn mẫu đã lưu. Act: cập nhật vị trí. Assert: giữ mẫu mới nhất và không phát cập nhật.
         var context = Context();
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("1h", 10.77, 106.70, 5, Now));
@@ -282,8 +348,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT084-05")]
-    public async Task UpdateAsync_WhenEligibleCirclesDoNotContainOwnCircle_UpdatesThenThrows()
+    public async Task UT084_05_UpdateAsync_WhenEligibleCirclesDoNotContainOwnCircle_UpdatesThenThrows()
     {
+        // Mục đích: xác minh ShareLiveLocation với điều kiện danh sách Circle hợp lệ thiếu Circle của người chia sẻ.
+        // Arrange: danh sách Circle hợp lệ thiếu Circle của người chia sẻ. Act: cập nhật vị trí. Assert: báo thiếu Circle sau khi lưu và phát cho Circle đủ điều kiện.
         var context = Context(includeOwnCircleInEligible: false);
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("1h", 10.77, 106.70, 5, Now.AddSeconds(-1)));
@@ -298,8 +366,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT085-01")]
-    public async Task GetStatusAsync_WithActiveSharing_ReturnsStoredTimestamps()
+    public async Task UT085_01_GetStatusAsync_WithActiveSharing_ReturnsStoredTimestamps()
     {
+        // Mục đích: xác minh ViewLiveLocationStatus với điều kiện phiên chia sẻ đang hoạt động.
+        // Arrange: phiên chia sẻ đang hoạt động. Act: xem trạng thái. Assert: trả thời gian bắt đầu, hết hạn và mẫu cuối.
         var context = Context();
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("15m", 10.77, 106.70, 5, Now));
@@ -314,8 +384,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT085-02")]
-    public async Task GetStatusAsync_WithoutSharing_ReturnsInactiveStatus()
+    public async Task UT085_02_GetStatusAsync_WithoutSharing_ReturnsInactiveStatus()
     {
+        // Mục đích: xác minh ViewLiveLocationStatus với điều kiện chưa có phiên chia sẻ.
+        // Arrange: chưa có phiên chia sẻ. Act: xem trạng thái. Assert: trả không hoạt động và thời gian rỗng.
         var context = Context();
 
         var result = await context.Service.GetStatusAsync(context.UserId);
@@ -328,8 +400,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT085-03")]
-    public async Task GetStatusAsync_AtExactExpiryBoundary_ReturnsInactiveStatus()
+    public async Task UT085_03_GetStatusAsync_AtExactExpiryBoundary_ReturnsInactiveStatus()
     {
+        // Mục đích: xác minh ViewLiveLocationStatus với điều kiện đúng mốc hết hạn.
+        // Arrange: đúng mốc hết hạn. Act: xem trạng thái. Assert: trả không hoạt động và xóa state hết hạn.
         var clock = new TestTimeProvider(Now);
         var context = Context(clock);
         await context.Service.StartAsync(context.UserId,
@@ -344,8 +418,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT085-04")]
-    public async Task GetStatusAsync_WithEmptyUserId_RejectsBeforeStoreLookup()
+    public async Task UT085_04_GetStatusAsync_WithEmptyUserId_RejectsBeforeStoreLookup()
     {
+        // Mục đích: xác minh ViewLiveLocationStatus với điều kiện ID người dùng rỗng.
+        // Arrange: ID người dùng rỗng. Act: xem trạng thái. Assert: từ chối trước khi đọc store.
         var context = Context();
         var lookupsBeforeCall = context.Store.GetCount;
 
@@ -357,8 +433,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT086-01")]
-    public async Task UpdateConsentAsync_ForAcceptedMember_SavesAndPublishesActiveLocation()
+    public async Task UT086_01_UpdateConsentAsync_ForAcceptedMember_SavesAndPublishesActiveLocation()
     {
+        // Mục đích: xác minh ManageLocationConsent với điều kiện thành viên accepted chưa đồng ý chia sẻ.
+        // Arrange: thành viên accepted chưa đồng ý chia sẻ. Act: bật đồng ý. Assert: lưu đồng ý và phát vị trí hoạt động.
         var context = Context(memberConsent: false);
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("1h", 10.77, 106.70, 5, Now));
@@ -375,8 +453,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT086-02")]
-    public async Task UpdateConsentAsync_WhenMembershipIsNotAccepted_ThrowsWithoutSaving()
+    public async Task UT086_02_UpdateConsentAsync_WhenMembershipIsNotAccepted_ThrowsWithoutSaving()
     {
+        // Mục đích: xác minh ManageLocationConsent với điều kiện thành viên mới invited.
+        // Arrange: thành viên mới invited. Act: bật đồng ý. Assert: từ chối và không lưu.
         var context = Context(memberStatus: "invited");
 
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
@@ -388,8 +468,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT086-03")]
-    public async Task UpdateConsentAsync_WhenConsentIsUnchanged_ReturnsWithoutSaving()
+    public async Task UT086_03_UpdateConsentAsync_WhenConsentIsUnchanged_ReturnsWithoutSaving()
     {
+        // Mục đích: xác minh ManageLocationConsent với điều kiện trạng thái đồng ý không đổi.
+        // Arrange: trạng thái đồng ý không đổi. Act: bật đồng ý lần nữa. Assert: không lưu hay phát lại.
         var context = Context(memberConsent: true);
 
         var result = await context.Service.UpdateConsentAsync(
@@ -402,8 +484,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT086-04")]
-    public async Task UpdateConsentAsync_DisablingActiveSharing_SavesAndPublishesStoppedWithoutRemovingState()
+    public async Task UT086_04_UpdateConsentAsync_DisablingActiveSharing_SavesAndPublishesStoppedWithoutRemovingState()
     {
+        // Mục đích: xác minh ManageLocationConsent với điều kiện phiên đang hoạt động.
+        // Arrange: phiên đang hoạt động. Act: tắt đồng ý trong Circle. Assert: thông báo dừng cho Circle, giữ state phiên gốc.
         var context = Context(memberConsent: true);
         await context.Service.StartAsync(context.UserId,
             new StartLiveLocationRequest("1h", 10.77, 106.70, 5, Now));
@@ -424,8 +508,10 @@ public sealed class LiveLocationServiceTests
 
     [TestMethod]
     [TestCategory("UT086-05")]
-    public async Task UpdateConsentAsync_AtExactSharingExpiry_SavesWithoutPublishingStartedLocation()
+    public async Task UT086_05_UpdateConsentAsync_AtExactSharingExpiry_SavesWithoutPublishingStartedLocation()
     {
+        // Mục đích: xác minh ManageLocationConsent với điều kiện phiên vừa hết hạn.
+        // Arrange: phiên vừa hết hạn. Act: bật đồng ý. Assert: lưu đồng ý nhưng không phát vị trí đã hết hạn.
         var start = Now.AddMinutes(-15);
         var clock = new TestTimeProvider(start);
         var context = Context(clock, memberConsent: false);
@@ -495,6 +581,7 @@ public sealed class LiveLocationServiceTests
         public LiveLocationResponse? LastLocation { get; private set; }
         public int LocationPublishCount { get; private set; }
         public int StoppedPublishCount { get; private set; }
+        public HashSet<Guid> StoppedRecipients { get; } = [];
         public IReadOnlyCollection<Guid> LastStoppedRecipients { get; private set; } = [];
 
         public Task PublishLocationAsync(string eventName, IReadOnlyCollection<Guid> recipients,
@@ -512,6 +599,7 @@ public sealed class LiveLocationServiceTests
         {
             StoppedPublishCount++;
             LastStoppedRecipients = recipients;
+            StoppedRecipients.UnionWith(recipients);
             return Task.CompletedTask;
         }
 

@@ -1,3 +1,8 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "Dispatcher lists additional rescue requests through the dedicated endpoint": "[UT575-01] AdditionalRescueRequestEndpoint_DispatcherListsAdditionalRescueRequestsThroughTheDedicatedEndpoint_DispatcherListsAdditionalRescueRequestsThroughTheDedicatedEndpoint"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -16,7 +21,7 @@ globalThis.window = {
 
 const { sosService } = await import("../js/services/sosService.js");
 
-test("Dispatcher lists additional rescue requests through the dedicated endpoint", async () => {
+test(reportCaseTitle("Dispatcher lists additional rescue requests through the dedicated endpoint", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -37,7 +42,7 @@ test("Dispatcher lists additional rescue requests through the dedicated endpoint
   assert.equal(request.options.headers.Authorization, "Bearer dispatcher-token");
 });
 
-test("View Additional Rescue Request has a separate Dispatcher screen", async () => {
+test(reportCaseTitle("View Additional Rescue Request has a separate Dispatcher screen", reportTitles), async () => {
   const html = await readFile(new URL("../pages/rescue/additional-rescue-requests.html", import.meta.url), "utf8");
   const page = await readFile(new URL("../js/pages/additionalRescueRequestsPage.js", import.meta.url), "utf8");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");

@@ -11,10 +11,10 @@ namespace SOS.Tests.Services;
 public sealed class SupporterLifecyclePolicyTests
 {
     [TestMethod]
-    [DataRow(95, 10, 5, 100)]
-    [DataRow(100, 5, 0, 100)]
-    [DataRow(3, -10, -3, 0)]
-    [DataRow(40, 10, 10, 50)]
+    [DataRow(95, 10, 5, 100, DisplayName = "UT384_05_Apply_SupportPointChangeIsClampedToInclusiveRange95105100_SupportPointChangeIsClampedToInclusiveRange95105100")]
+    [DataRow(100, 5, 0, 100, DisplayName = "UT384_02_Apply_SupportPointChangeIsClampedToInclusiveRange10050100_SupportPointChangeIsClampedToInclusiveRange10050100")]
+    [DataRow(3, -10, -3, 0, DisplayName = "UT384_03_Apply_SupportPointChangeIsClampedToInclusiveRange31030_SupportPointChangeIsClampedToInclusiveRange31030")]
+    [DataRow(40, 10, 10, 50, DisplayName = "UT384_04_Apply_SupportPointChangeIsClampedToInclusiveRange40101050_SupportPointChangeIsClampedToInclusiveRange40101050")]
     public void SupportPointChange_IsClampedToInclusiveRange(
         int current,
         int requested,
@@ -28,14 +28,16 @@ public sealed class SupporterLifecyclePolicyTests
     }
 
     [TestMethod]
-    public void SupportPointChange_HandlesIntegerOverflowWithoutWrapping()
+    [TestCategory("UT384-01")]
+    public void UT384_01_Apply_SupportPointChangeHandlesIntegerOverflowWithoutWrapping_SupportPointChangeHandlesIntegerOverflowWithoutWrapping()
     {
         Assert.AreEqual(100, SupportPointPolicy.Apply(50, int.MaxValue).NewBalance);
         Assert.AreEqual(0, SupportPointPolicy.Apply(50, int.MinValue).NewBalance);
     }
 
     [TestMethod]
-    public void LifecycleJson_AppendsOncePerIdempotencyKeyAndFindsLatestDemotion()
+    [TestCategory("UT385-01")]
+    public void UT385_01_SupporterLifecycleJson_LifecycleJsonAppendsOncePerIdempotencyKeyAndFindsLatestDemotion_LifecycleJsonAppendsOncePerIdempotencyKeyAndFindsLatestDemotion()
     {
         var now = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
         var eventId = Guid.NewGuid();
@@ -55,7 +57,8 @@ public sealed class SupporterLifecyclePolicyTests
     }
 
     [TestMethod]
-    public void LifecycleJson_ReinstatementClosesPreviousDemotion()
+    [TestCategory("UT385-03")]
+    public void UT385_03_SupporterLifecycleJson_LifecycleJsonReinstatementClosesPreviousDemotion_LifecycleJsonReinstatementClosesPreviousDemotion()
     {
         var demotedAt = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
         var json = SupporterLifecycleJson.Append(null, new SupporterLifecycleEvent(
@@ -73,7 +76,8 @@ public sealed class SupporterLifecyclePolicyTests
     }
 
     [TestMethod]
-    public void LifecycleJson_ApprovedAppealReversalClosesAndRemovesDemotionFromCooldownCount()
+    [TestCategory("UT385-02")]
+    public void UT385_02_SupporterLifecycleJson_LifecycleJsonApprovedAppealReversalClosesAndRemovesDemotionFromCooldownCount_LifecycleJsonApprovedAppealReversalClosesAndRemovesDemotionFromCooldownCount()
     {
         var demotedAt = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
         var sourceHistoryId = Guid.NewGuid();
@@ -93,7 +97,8 @@ public sealed class SupporterLifecyclePolicyTests
     }
 
     [TestMethod]
-    public void LifecycleJson_ReinstatementProbationRemainsOpenUntilCompletionEvent()
+    [TestCategory("UT385-04")]
+    public void UT385_04_SupporterLifecycleJson_LifecycleJsonReinstatementProbationRemainsOpenUntilCompletionEvent_LifecycleJsonReinstatementProbationRemainsOpenUntilCompletionEvent()
     {
         var now = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
         var json = SupporterLifecycleJson.Append(null, new SupporterLifecycleEvent(
@@ -114,7 +119,8 @@ public sealed class SupporterLifecyclePolicyTests
     }
 
     [TestMethod]
-    public async Task ApprovedLinkedRestore_CancelsPendingDemotionAtRecoveredThreshold()
+    [TestCategory("UT379-01")]
+    public async Task UT379_01_ApplyApprovedRestorationAsync_ApprovedLinkedRestoreCancelsPendingDemotionAtRecoveredThreshold_ApprovedLinkedRestoreCancelsPendingDemotionAtRecoveredThreshold()
     {
         var now = new DateTime(2026, 11, 24, 0, 0, 0, DateTimeKind.Utc);
         var sourceHistoryId = Guid.NewGuid();

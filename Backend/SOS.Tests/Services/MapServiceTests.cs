@@ -14,7 +14,8 @@ namespace SOS.Tests.Services;
 public sealed class MapServiceTests
 {
     [TestMethod]
-    public void GetProviderConfiguration_ReturnsConfiguredProvider()
+    [TestCategory("UT256-01")]
+    public void UT256_01_GetProviderConfiguration_GetProviderConfigurationReturnsConfiguredProvider_GetProviderConfigurationReturnsConfiguredProvider()
     {
         var service = CreateService();
 
@@ -27,7 +28,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT038-02")]
-    public async Task SearchPlacesAsync_BlankQuery_DoesNotCallProvider()
+    public async Task UT038_02_SearchPlacesAsync_BlankQuery_DoesNotCallProvider()
     {
         var placesClient = new MapPlacesClientStub();
         var service = CreateService(placesClient);
@@ -40,7 +41,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT038-01")]
-    public async Task SearchPlacesAsync_TrimsQueryAndUsesPlaceProvider()
+    public async Task UT038_01_SearchPlacesAsync_SearchPlacesAsyncTrimsQueryAndUsesPlaceProvider_SearchPlacesAsyncTrimsQueryAndUsesPlaceProvider()
     {
         var placesClient = new MapPlacesClientStub
         {
@@ -56,7 +57,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT038-03")]
-    public async Task SearchPlacesAsync_WithTwoCharacterQuery_CallsProviderAtMinimumLength()
+    public async Task UT038_03_SearchPlacesAsync_WithTwoCharacterQuery_CallsProviderAtMinimumLength()
     {
         var placesClient = new MapPlacesClientStub();
 
@@ -67,7 +68,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT038-04")]
-    public async Task SearchPlacesAsync_WithOneCharacterQuery_ReturnsEmptyBeforeProviderCall()
+    public async Task UT038_04_SearchPlacesAsync_WithOneCharacterQuery_ReturnsEmptyBeforeProviderCall()
     {
         var placesClient = new MapPlacesClientStub();
 
@@ -79,7 +80,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT039-02")]
-    public async Task GetPlaceDetailAsync_BlankReference_ThrowsArgumentException()
+    public async Task UT039_02_GetPlaceDetailAsync_BlankReference_ThrowsArgumentException()
     {
         var service = CreateService();
 
@@ -89,7 +90,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT039-01")]
-    public async Task GetPlaceDetailAsync_UsesPlaceProvider()
+    public async Task UT039_01_GetPlaceDetailAsync_GetPlaceDetailAsyncUsesPlaceProvider_GetPlaceDetailAsyncUsesPlaceProvider()
     {
         var placesClient = new MapPlacesClientStub
         {
@@ -116,7 +117,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT039-03")]
-    public async Task GetPlaceDetailAsync_WhenProviderHasNoMatch_ReturnsNull()
+    public async Task UT039_03_GetPlaceDetailAsync_WhenProviderHasNoMatch_ReturnsNull()
     {
         var placesClient = new MapPlacesClientStub();
 
@@ -128,7 +129,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT039-04")]
-    public async Task GetPlaceDetailAsync_WhenProviderFails_PropagatesFailure()
+    public async Task UT039_04_GetPlaceDetailAsync_WhenProviderFails_PropagatesFailure()
     {
         var failure = new InvalidOperationException("Place provider unavailable.");
         var placesClient = new MapPlacesClientStub { Failure = failure };
@@ -141,7 +142,8 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
-    public async Task ReverseGeocodeAsync_ValidatesAndUsesPlaceProvider()
+    [TestCategory("UT258-01")]
+    public async Task UT258_01_ReverseGeocodeAsync_ReverseGeocodeAsyncValidatesAndUsesPlaceProvider_ReverseGeocodeAsyncValidatesAndUsesPlaceProvider()
     {
         var placesClient = new MapPlacesClientStub
         {
@@ -168,7 +170,8 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
-    public async Task GetDirectionsAsync_MapsRouteGeometryStepsAndEta()
+    [TestCategory("UT254-01")]
+    public async Task UT254_01_GetDirectionsAsync_GetDirectionsAsyncMapsRouteGeometryStepsAndEta_GetDirectionsAsyncMapsRouteGeometryStepsAndEta()
     {
         var directions = new MapDirectionsClientStub
         {
@@ -206,7 +209,8 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
-    public async Task GetDirectionsAsync_RejectsUnsupportedProfileBeforeProviderCall()
+    [TestCategory("UT254-02")]
+    public async Task UT254_02_GetDirectionsAsync_GetDirectionsAsyncRejectsUnsupportedProfileBeforeProviderCall_GetDirectionsAsyncRejectsUnsupportedProfileBeforeProviderCall()
     {
         var directions = new MapDirectionsClientStub();
         var service = new MapService(
@@ -222,7 +226,8 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
-    public async Task GetSafeDirectionsAsync_ReturnsRouteWithRiskAssessment()
+    [TestCategory("UT257-01")]
+    public async Task UT257_01_GetSafeDirectionsAsync_GetSafeDirectionsAsyncReturnsRouteWithRiskAssessment_GetSafeDirectionsAsyncReturnsRouteWithRiskAssessment()
     {
         var directions = new MapDirectionsClientStub
         {
@@ -252,7 +257,7 @@ public sealed class MapServiceTests
 
     [TestMethod]
     [TestCategory("UT040-03")]
-    public async Task CreateCheckpointAsync_MoreThanTwoHundredMetresAway_IsRejected()
+    public async Task UT040_03_CreateCheckpointAsync_MoreThanTwoHundredMetresAway_IsRejected()
     {
         var service = CreateService();
         var request = new CreateCheckpointRequest(
@@ -277,25 +282,33 @@ public sealed class MapServiceTests
         StringAssert.Contains(exception.Message, "200 metres");
     }
 
+    // Mục đích: lượt xem công khai chỉ yêu cầu repository trả vùng được phép hiển thị.
     [TestMethod]
-    public async Task GetDangerZonesAsync_PublicView_ExcludesUnapprovedZones()
+    [TestCategory("UT252-01")]
+    public async Task UT252_01_GetDangerZonesAsync_PublicView_RequestsApprovedOnly()
     {
+        // Arrange: repository giả ghi lại phạm vi xem.
         var repository = new DangerZoneRepositoryStub();
         var service = new MapService(
             new MapProviderConfigurationStub(),
             new MapPlacesClientStub(),
             dangerZoneRepository: repository);
 
+        // Act: lấy vùng nguy hiểm trên bản đồ công khai.
         await service.GetDangerZonesAsync();
 
+        // Assert: không bật cờ xem vùng chưa duyệt.
         Assert.IsFalse(repository.LastIncludeUnapproved);
     }
 
     // UT155-C01: the community detail read uses the approved-only repository query.
     [TestMethod]
-    [TestCategory("UT155-C01")]
-    public async Task GetDangerZoneAsync_CommunityDetail_RequestsApprovedDataOnly()
+    // Thiết kế nghiệm thu: UTD-11.03-02.
+    [TestCategory("UT155-01")]
+    public async Task UT155_01_GetDangerZoneAsync_PublicView_RequestsApprovedOnly()
     {
+        // Mục đích: chi tiết vùng công khai không đọc vùng đang chờ duyệt.
+        // Arrange: repository strict chỉ cho phép truy vấn approved.
         var zoneId = Guid.NewGuid();
         using var cancellation = new CancellationTokenSource();
         var repository = new Mock<IDangerZoneRepository>(MockBehavior.Strict);
@@ -306,15 +319,20 @@ public sealed class MapServiceTests
             new MapPlacesClientStub(),
             dangerZoneRepository: repository.Object);
 
+        // Act: truy vấn chi tiết vùng từ cộng đồng.
         var detail = await service.GetDangerZoneAsync(zoneId, cancellationToken: cancellation.Token);
 
+        // Assert: không có vùng trả về, repository chỉ được gọi với includeUnapproved=false.
         Assert.IsNull(detail);
         repository.Verify(value => value.GetDetailAsync(zoneId, false, cancellation.Token), Times.Once);
     }
 
+    // Mục đích: tạo vùng nguy hiểm hợp lệ không hạn sử dụng cần khép kín polygon.
     [TestMethod]
-    public async Task CreateDangerZoneAsync_WithoutExpiration_CreatesIndefinitePendingZone()
+    [TestCategory("UT244-01")]
+    public async Task UT244_01_CreateDangerZoneAsync_ValidBoundary_CreatesPendingClosedZone()
     {
+        // Arrange: ba điểm biên hợp lệ, ảnh và Map Moderator.
         var repository = new DangerZoneRepositoryStub();
         var images = new DangerZoneImageStorageStub();
         var service = new MapService(
@@ -323,6 +341,7 @@ public sealed class MapServiceTests
             dangerZoneRepository: repository,
             dangerZoneImageStorage: images);
 
+        // Act: tạo vùng nguy hiểm.
         var result = await service.CreateDangerZoneAsync(
             Guid.NewGuid(),
             new CreateDangerZoneRequest(
@@ -335,6 +354,7 @@ public sealed class MapServiceTests
             "image/jpeg",
             32);
 
+        // Assert: trạng thái pending, polygon đóng và không có hạn.
         Assert.AreEqual("pending", result.Status);
         Assert.HasCount(4, result.Boundary);
         Assert.AreEqual(result.Boundary[0], result.Boundary[^1]);
@@ -342,7 +362,8 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerZoneAsync_FutureExpiration_IsReturned()
+    [TestCategory("UT244-02")]
+    public async Task UT244_02_CreateDangerZoneAsync_FutureExpiration_IsReturned()
     {
         var repository = new DangerZoneRepositoryStub();
         var images = new DangerZoneImageStorageStub();
@@ -367,14 +388,18 @@ public sealed class MapServiceTests
             result.VerificationEligibleAt);
     }
 
+    // Mục đích: không được cập nhật vùng nguy hiểm với ngày hết hạn trong quá khứ.
     [TestMethod]
-    public async Task UpdateDangerZoneAsync_PastExpiration_IsRejected()
+    [TestCategory("UT261-01")]
+    public async Task UT261_01_UpdateDangerZoneAsync_PastExpiration_RejectsRequest()
     {
+        // Arrange: ngày hết hạn trước thời điểm hiện tại.
         var service = new MapService(
             new MapProviderConfigurationStub(),
             new MapPlacesClientStub(),
             dangerZoneRepository: new DangerZoneRepositoryStub());
 
+        // Act và Assert: từ chối yêu cầu cập nhật.
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
             service.UpdateDangerZoneAsync(
                 Guid.NewGuid(),
@@ -386,8 +411,77 @@ public sealed class MapServiceTests
                 null, null, null, 0));
     }
 
+    // Mục đích: Map Moderator cập nhật vùng hợp lệ và phát thay đổi theo trạng thái cũ.
     [TestMethod]
-    public async Task CreateDangerZoneAsync_WithImage_UploadsUsingZoneId()
+    [TestCategory("UT261-02")]
+    public async Task UT261_02_UpdateDangerZoneAsync_ValidBoundary_UpdatesAndPublishes()
+    {
+        // Arrange: vùng approved tồn tại, repository trả bản cập nhật và publisher giả.
+        var zoneId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var previous = new DangerZoneData(zoneId, "Old zone", null,
+            [new(10, 106), new(10, 106.1), new(10.1, 106), new(10, 106)],
+            "medium", "approved", staffId, "Moderator", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(-1));
+        var repository = new Mock<IDangerZoneRepository>();
+        repository.Setup(r => r.GetDetailAsync(zoneId, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(previous);
+        repository.Setup(r => r.UpdateAsync(It.IsAny<SaveDangerZoneData>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((SaveDangerZoneData saved, CancellationToken _) => new DangerZoneData(
+                saved.ZoneId, saved.ZoneName, saved.Description, saved.Boundary, saved.RiskLevel,
+                saved.Status, staffId, "Moderator", previous.CreatedAt, saved.UpdatedAt, saved.ExpiresAt));
+        var realtime = new Mock<IDangerZoneRealtimePublisher>();
+        var service = new MapService(new MapProviderConfigurationStub(), new MapPlacesClientStub(),
+            dangerZoneRepository: repository.Object, dangerZoneRealtimePublisher: realtime.Object);
+
+        // Act: cập nhật tên, biên và mức rủi ro của vùng.
+        var result = await service.UpdateDangerZoneAsync(zoneId, staffId,
+            new UpdateDangerZoneRequest("Updated zone", "New details",
+                [new(10, 106), new(10, 106.1), new(10.1, 106)], "high", "approved"),
+            null, null, null, 0);
+
+        // Assert: dữ liệu mới được lưu và sự kiện mang cờ vùng cũ đã công khai.
+        Assert.AreEqual("Updated zone", result.ZoneName);
+        Assert.AreEqual("high", result.RiskLevel);
+        Assert.HasCount(4, result.Boundary);
+        repository.Verify(r => r.UpdateAsync(It.Is<SaveDangerZoneData>(saved =>
+            saved.ZoneName == "Updated zone" && saved.RiskLevel == "high"), It.IsAny<CancellationToken>()), Times.Once);
+        realtime.Verify(r => r.PublishChangedAsync(It.Is<DangerZoneResponse>(z => z.ZoneId == zoneId),
+            true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // Mục đích: xóa vùng nguy hiểm hợp lệ phải xóa ảnh và phát sự kiện xóa.
+    [TestMethod]
+    [TestCategory("UT248-01")]
+    public async Task UT248_01_DeleteDangerZoneAsync_ExistingZone_DeletesImageAndPublishes()
+    {
+        // Arrange: vùng approved hiện hữu, repository và image storage giả.
+        var zoneId = Guid.NewGuid();
+        var previous = new DangerZoneData(zoneId, "Zone", null,
+            [new(10, 106), new(10, 106.1), new(10.1, 106), new(10, 106)],
+            "high", "approved", Guid.NewGuid(), "Moderator", DateTime.UtcNow, DateTime.UtcNow);
+        var repository = new Mock<IDangerZoneRepository>();
+        repository.Setup(r => r.GetDetailAsync(zoneId, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(previous);
+        repository.Setup(r => r.DeleteAsync(zoneId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var images = new Mock<IDangerZoneImageStorage>();
+        var realtime = new Mock<IDangerZoneRealtimePublisher>();
+        var service = new MapService(new MapProviderConfigurationStub(), new MapPlacesClientStub(),
+            dangerZoneRepository: repository.Object, dangerZoneImageStorage: images.Object,
+            dangerZoneRealtimePublisher: realtime.Object);
+
+        // Act: xóa vùng nguy hiểm.
+        var deleted = await service.DeleteDangerZoneAsync(zoneId);
+
+        // Assert: xóa record, ảnh và phát sự kiện cho vùng đã công khai.
+        Assert.IsTrue(deleted);
+        repository.Verify(r => r.DeleteAsync(zoneId, It.IsAny<CancellationToken>()), Times.Once);
+        images.Verify(i => i.DeleteAsync(zoneId, It.IsAny<CancellationToken>()), Times.Once);
+        realtime.Verify(r => r.PublishDeletedAsync(zoneId, true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    [TestCategory("UT244-04")]
+    public async Task UT244_04_CreateDangerZoneAsync_WithImage_UploadsUsingZoneId()
     {
         var repository = new DangerZoneRepositoryStub();
         var images = new DangerZoneImageStorageStub();
@@ -414,7 +508,8 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerZoneAsync_PublishesRealtimeChangeAfterPersistence()
+    [TestCategory("UT244-03")]
+    public async Task UT244_03_CreateDangerZoneAsync_CreateDangerZoneAsyncPublishesRealtimeChangeAfterPersistence_CreateDangerZoneAsyncPublishesRealtimeChangeAfterPersistence()
     {
         var repository = new DangerZoneRepositoryStub();
         var images = new DangerZoneImageStorageStub();
@@ -444,7 +539,8 @@ public sealed class MapServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerZoneAsync_WithoutImage_IsRejectedBeforePersistence()
+    [TestCategory("UT244-05")]
+    public async Task UT244_05_CreateDangerZoneAsync_WithoutImage_IsRejectedBeforePersistence()
     {
         var repository = new DangerZoneRepositoryStub();
         var service = new MapService(

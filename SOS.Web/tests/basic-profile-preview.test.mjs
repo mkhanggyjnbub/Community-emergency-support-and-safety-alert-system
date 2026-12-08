@@ -2,7 +2,9 @@
 import { expect, test } from "vitest";
 import { attachBasicProfilePreview } from "../js/components/sosUserProfile.js";
 
-test("creator preview supports pointer and keyboard and renders basic data only", () => {
+// Mục đích: xác minh ViewUserProfile_CreatorPreview_OpensWithPointerAndKeyboard khi hồ sơ người tạo có dữ liệu riêng tư.
+// Arrange: hồ sơ người tạo có dữ liệu riêng tư. Act: mở/đóng preview. Assert: chỉ hiện tên, vai trò, ảnh và hỗ trợ bàn phím.
+test("[UT135-06] ViewUserProfile_CreatorPreview_OpensWithPointerAndKeyboard", () => {
   const trigger = document.createElement("button");
   const wrapper = attachBasicProfilePreview(trigger, {
     fullName: "Map Creator", role: "Supporter", avatarUrl: "https://example.test/avatar.png",
@@ -22,12 +24,16 @@ test("creator preview supports pointer and keyboard and renders basic data only"
   expect(preview.hidden).toBe(true);
 });
 
-test("unknown creator keeps the original element", () => {
+// Mục đích: xác minh ViewUserProfile_UnknownCreator_KeepsTrigger khi không có hồ sơ người tạo.
+// Arrange: không có hồ sơ người tạo. Act: gắn preview. Assert: phần tử gốc được giữ.
+test("[UT135-07] ViewUserProfile_UnknownCreator_KeepsTrigger", () => {
   const trigger = document.createElement("span");
   expect(attachBasicProfilePreview(trigger, null)).toBe(trigger);
 });
 
-test("signed-in creator preview stacks avatar above name, role, and address", async () => {
+// Mục đích: xác minh ViewUserProfile_SignedInCreator_ShowsPermittedDetails khi người dùng đăng nhập và loader trả hồ sơ.
+// Arrange: người dùng đăng nhập và loader trả hồ sơ. Act: mở preview. Assert: ảnh, tên, vai trò và địa chỉ đúng thứ tự.
+test("[UT135-08] ViewUserProfile_SignedInCreator_ShowsPermittedDetails", async () => {
   const trigger = document.createElement("button");
   const wrapper = attachBasicProfilePreview(trigger, { fullName: "Creator" }, async () => ({
     fullName: "Creator", role: "Supporter", address: "Cần Thơ", isVerified: true, status: "Active",

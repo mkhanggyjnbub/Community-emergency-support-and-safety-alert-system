@@ -12,7 +12,8 @@ namespace SOS.Tests.Services;
 public sealed class ViolationEnforcementServiceTests
 {
     [TestMethod]
-    public void ValidateTargetActor_AllowsMatchingSupporter()
+    [TestCategory("UT382-04")]
+    public void UT382_04_ValidateTargetActor_ValidateTargetActorAllowsMatchingSupporter_ValidateTargetActorAllowsMatchingSupporter()
     {
         var behavior = new ViolationBehavior
         {
@@ -25,7 +26,8 @@ public sealed class ViolationEnforcementServiceTests
     }
 
     [TestMethod]
-    public void ValidateTargetActor_AllowsGeneralBehaviorForCustomer()
+    [TestCategory("UT382-03")]
+    public void UT382_03_ValidateTargetActor_ValidateTargetActorAllowsGeneralBehaviorForCustomer_ValidateTargetActorAllowsGeneralBehaviorForCustomer()
     {
         var behavior = new ViolationBehavior
         {
@@ -38,7 +40,8 @@ public sealed class ViolationEnforcementServiceTests
     }
 
     [TestMethod]
-    public void ValidateTargetActor_RejectsBehaviorForDifferentActorType()
+    [TestCategory("UT382-05")]
+    public void UT382_05_ValidateTargetActor_ValidateTargetActorRejectsBehaviorForDifferentActorType_ValidateTargetActorRejectsBehaviorForDifferentActorType()
     {
         var behavior = new ViolationBehavior
         {
@@ -54,7 +57,8 @@ public sealed class ViolationEnforcementServiceTests
     }
 
     [TestMethod]
-    public void ValidateTargetActor_RejectsUnsupportedConfiguration()
+    [TestCategory("UT382-06")]
+    public void UT382_06_ValidateTargetActor_ValidateTargetActorRejectsUnsupportedConfiguration_ValidateTargetActorRejectsUnsupportedConfiguration()
     {
         var behavior = new ViolationBehavior
         {
@@ -68,7 +72,8 @@ public sealed class ViolationEnforcementServiceTests
     }
 
     [TestMethod]
-    public void CalculateAppliedDeduction_CapsDeductionAtCurrentBalance()
+    [TestCategory("UT382-01")]
+    public void UT382_01_ValidateTargetActor_CalculateAppliedDeductionCapsDeductionAtCurrentBalance_CalculateAppliedDeductionCapsDeductionAtCurrentBalance()
     {
         var applied = ViolationEnforcementRepository.CalculateAppliedDeduction(30, 12);
 
@@ -76,7 +81,8 @@ public sealed class ViolationEnforcementServiceTests
     }
 
     [TestMethod]
-    public void CalculateAppliedDeduction_UsesConfiguredDeductionWhenBalanceIsEnough()
+    [TestCategory("UT382-02")]
+    public void UT382_02_ValidateTargetActor_CalculateAppliedDeductionUsesConfiguredDeductionWhenBalanceIsEnough_CalculateAppliedDeductionUsesConfiguredDeductionWhenBalanceIsEnough()
     {
         var applied = ViolationEnforcementRepository.CalculateAppliedDeduction(30, 40);
 

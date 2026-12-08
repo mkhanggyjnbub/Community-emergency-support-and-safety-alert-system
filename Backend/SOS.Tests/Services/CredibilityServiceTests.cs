@@ -11,29 +11,46 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class CredibilityServiceTests
 {
+    /// <summary>
+    /// UT030-01 - Xem điểm uy tín: Administrator xem người dùng khác có điểm 74.
+    /// Kỳ vọng: trả đúng UserId và điểm; loại Normal; BR: chưa đối chiếu.
+    /// </summary>
     [TestMethod]
-    [DataRow("Administrator")]
-    [DataRow("Dispatcher")]
     [TestCategory("UT030-01")]
-    public async Task GetCurrentCredibilityAsync_ForAuthorizedStaff_CanViewAnotherUser(string role)
+    public async Task UT030_01_GetCurrentCredibilityAsync_AdministratorViewsOtherUser_ReturnsScore()
+        => await AssertAuthorizedStaffCanViewAnotherUserAsync("Administrator");
+
+    /// <summary>
+    /// UT030-08 - Xem điểm uy tín: Dispatcher xem người dùng khác có điểm 74.
+    /// Kỳ vọng: trả đúng UserId và điểm; loại Normal; BR: chưa đối chiếu.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("UT030-08")]
+    public async Task UT030_08_GetCurrentCredibilityAsync_DispatcherViewsOtherUser_ReturnsScore()
+        => await AssertAuthorizedStaffCanViewAnotherUserAsync("Dispatcher");
+
+    private static async Task AssertAuthorizedStaffCanViewAnotherUserAsync(string role)
     {
+        // Arrange: Tạo người dùng có điểm 74 và nhân viên theo vai trò của case.
         var staffId = Guid.NewGuid();
         var user = Requester();
         user.CredibilityScore = 74;
         var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
 
+        // Act: Nhân viên yêu cầu xem điểm của người dùng khác.
         var result = await service.GetCurrentCredibilityAsync(
             staffId,
             role,
             new CredibilityRequestDto(user.AppUserId));
 
+        // Assert: Dịch vụ trả đúng người dùng và điểm, không thay bằng dữ liệu của nhân viên.
         Assert.AreEqual(user.AppUserId, result.UserId);
         Assert.AreEqual(74, result.CredibilityScore);
     }
 
     [TestMethod]
     [TestCategory("UT030-07")]
-    public async Task GetCurrentCredibilityAsync_ForMapModerator_CannotViewAnotherUser()
+    public async Task UT030_07_GetCurrentCredibilityAsync_ForMapModerator_CannotViewAnotherUser()
     {
         var user = Requester();
         var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
@@ -46,8 +63,11 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateCredibilityPointAsync_ForAdministrator_ForwardsAuditFields()
+    [TestCategory("UT223-01")]
+    public async Task UT223_01_UpdateCredibilityPointAsync_AdministratorChange_ForwardsAuditFields()
     {
+        // Chức năng và mục đích: cập nhật điểm uy tín có dữ liệu truy vết.
+        // Arrange: Administrator, quy tắc và khóa idempotency. Act: trừ 5 điểm. Assert: repository nhận đúng rule, khóa và lý do đã trim.
         var user = Requester();
         var ruleId = Guid.NewGuid();
         var idempotencyKey = Guid.NewGuid().ToString("N");
@@ -65,7 +85,8 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateCredibilityPointAsync_PassesAppliedPreviousAndNewScoresToLevelChangeService()
+    [TestCategory("UT223-03")]
+    public async Task UT223_03_UpdateCredibilityPointAsync_UpdateCredibilityPointAsyncPassesAppliedPreviousAndNewScoresToLevelChangeServi_UpdateCredibilityPointAsyncPassesAppliedPreviousAndNewScoresToLevelChangeService()
     {
         var user = Requester();
         user.CredibilityScore = 49;
@@ -97,7 +118,8 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateCredibilityPointAsync_ForStaff_IsForbidden()
+    [TestCategory("UT223-02")]
+    public async Task UT223_02_UpdateCredibilityPointAsync_ForStaff_IsForbidden()
     {
         var user = Requester();
         var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
@@ -111,7 +133,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT030-02")]
-    public async Task GetCurrentCredibilityAsync_ForCustomer_CannotViewAnotherUser()
+    public async Task UT030_02_GetCurrentCredibilityAsync_ForCustomer_CannotViewAnotherUser()
     {
         var user = Requester();
         var service = new CredibilityService(new CredibilityRepositoryStub(null, user: user));
@@ -125,7 +147,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT030-03")]
-    public async Task GetCurrentCredibilityAsync_WhenTargetDoesNotExist_ThrowsKeyNotFound()
+    public async Task UT030_03_GetCurrentCredibilityAsync_WhenTargetDoesNotExist_ThrowsKeyNotFound()
     {
         var userId = Guid.NewGuid();
         var service = new CredibilityService(new CredibilityRepositoryStub(null));
@@ -138,7 +160,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT030-04")]
-    public async Task GetCurrentCredibilityAsync_WithScoreAtExcellentBoundary_ReturnsExcellent()
+    public async Task UT030_04_GetCurrentCredibilityAsync_WithScoreAtExcellentBoundary_ReturnsExcellent()
     {
         var user = Requester();
         user.CredibilityScore = 90;
@@ -153,7 +175,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT030-05")]
-    public async Task GetCurrentCredibilityAsync_WithScoreImmediatelyBelowExcellent_ReturnsGood()
+    public async Task UT030_05_GetCurrentCredibilityAsync_WithScoreImmediatelyBelowExcellent_ReturnsGood()
     {
         var user = Requester();
         user.CredibilityScore = 89;
@@ -168,7 +190,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT030-06")]
-    public async Task GetCurrentCredibilityAsync_WithZeroScore_ReturnsCritical()
+    public async Task UT030_06_GetCurrentCredibilityAsync_WithZeroScore_ReturnsCritical()
     {
         var user = Requester();
         user.CredibilityScore = 0;
@@ -181,22 +203,41 @@ public sealed class CredibilityServiceTests
         Assert.AreEqual("Critical", result.CredibilityStatus);
     }
 
+    /// <summary>
+    /// UT031-01 - Tạo yêu cầu phục hồi uy tín: Customer sở hữu lịch sử bị trừ điểm.
+    /// Kỳ vọng: tạo yêu cầu pending, nội dung được trim và không có SupportPointHistoryId;
+    /// loại Normal; BR: chưa đối chiếu.
+    /// </summary>
     [TestMethod]
-    [DataRow("Customer")]
-    [DataRow("Supporter")]
     [TestCategory("UT031-01")]
-    public async Task CreateRestoreRequestAsync_ForEligibleOwner_CreatesPendingRequest(string role)
+    public async Task UT031_01_CreateRestoreRequestAsync_CustomerOwnsDeduction_CreatesPendingRequest()
+        => await AssertEligibleOwnerCreatesPendingRequestAsync("Customer");
+
+    /// <summary>
+    /// UT031-11 - Tạo yêu cầu phục hồi uy tín: Supporter sở hữu lịch sử bị trừ điểm.
+    /// Kỳ vọng: tạo yêu cầu pending với lịch sử và nội dung chuẩn hóa; loại Normal;
+    /// BR: chưa đối chiếu.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("UT031-11")]
+    public async Task UT031_11_CreateRestoreRequestAsync_SupporterOwnsDeduction_CreatesPendingRequest()
+        => await AssertEligibleOwnerCreatesPendingRequestAsync("Supporter");
+
+    private static async Task AssertEligibleOwnerCreatesPendingRequestAsync(string role)
     {
+        // Arrange: Chuẩn bị lịch sử trừ điểm thuộc chính tài khoản của vai trò này.
         var userId = Guid.NewGuid();
         var history = Deduction(userId);
         var repository = new CredibilityRepositoryStub(history);
         var service = new CredibilityService(repository);
 
+        // Act: Gửi nội dung có khoảng trắng ở đầu và cuối để kiểm tra chuẩn hóa.
         var result = await service.CreateRestoreRequestAsync(
             userId,
             role,
             new CreateCredibilityRestoreRequestDto(history.HistoryId, "  The deduction was applied incorrectly.  "));
 
+        // Assert: Yêu cầu pending được lưu đúng chủ sở hữu và không gắn lịch sử điểm Supporter.
         Assert.IsNotNull(repository.CreatedRequest);
         Assert.AreEqual(userId, result.RequesterUserId);
         Assert.AreEqual(history.HistoryId, result.CredibilityHistoryId);
@@ -207,7 +248,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-02")]
-    public async Task CreateRestoreRequestAsync_WhenHistoryBelongsToAnotherUser_IsForbidden()
+    public async Task UT031_02_CreateRestoreRequestAsync_WhenHistoryBelongsToAnotherUser_IsForbidden()
     {
         var history = Deduction(Guid.NewGuid());
         var service = new CredibilityService(new CredibilityRepositoryStub(history));
@@ -221,7 +262,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-03")]
-    public async Task CreateRestoreRequestAsync_WhenHistoryIsNotDeduction_IsRejected()
+    public async Task UT031_03_CreateRestoreRequestAsync_WhenHistoryIsNotDeduction_IsRejected()
     {
         var userId = Guid.NewGuid();
         var history = Deduction(userId);
@@ -237,7 +278,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-04")]
-    public async Task CreateRestoreRequestAsync_WhenPendingRequestExists_ReturnsConflict()
+    public async Task UT031_04_CreateRestoreRequestAsync_WhenPendingRequestExists_ReturnsConflict()
     {
         var userId = Guid.NewGuid();
         var history = Deduction(userId);
@@ -252,7 +293,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-09")]
-    public async Task CreateRestoreRequestAsync_WhenDeductionWasApproved_ReturnsConflict()
+    public async Task UT031_09_CreateRestoreRequestAsync_WhenDeductionWasApproved_ReturnsConflict()
     {
         var userId = Guid.NewGuid();
         var history = Deduction(userId);
@@ -279,8 +320,11 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    public async Task GetCredibilityHistoryAsync_IncludesLatestRestoreRequestStatus()
+    [TestCategory("UT222-01")]
+    public async Task UT222_01_GetCredibilityHistoryAsync_ApprovedRestore_ShowsLatestReview()
     {
+        // Chức năng và mục đích: xem lịch sử uy tín cùng kết quả yêu cầu phục hồi mới nhất.
+        // Arrange: một khoản trừ có yêu cầu đã duyệt hoàn 7 điểm. Act: xem lịch sử. Assert: trạng thái, điểm và ghi chú duyệt đúng.
         var user = Requester();
         var history = Deduction(user.AppUserId);
         history.PointRestoreRequests.Add(new PointRestoreRequest
@@ -309,7 +353,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-05")]
-    public async Task CreateRestoreRequestAsync_WhenRoleIsNotEligible_IsForbidden()
+    public async Task UT031_05_CreateRestoreRequestAsync_WhenRoleIsNotEligible_IsForbidden()
     {
         var userId = Guid.NewGuid();
         var history = Deduction(userId);
@@ -324,7 +368,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-06")]
-    public async Task CreateRestoreRequestAsync_WhenContentIsTooShort_IsRejected()
+    public async Task UT031_06_CreateRestoreRequestAsync_WhenContentIsTooShort_IsRejected()
     {
         var userId = Guid.NewGuid();
         var history = Deduction(userId);
@@ -339,7 +383,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-07")]
-    public async Task CreateRestoreRequestAsync_WithMinimumContentLength_CreatesRequest()
+    public async Task UT031_07_CreateRestoreRequestAsync_WithMinimumContentLength_CreatesRequest()
     {
         var userId = Guid.NewGuid();
         var history = Deduction(userId);
@@ -357,7 +401,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-08")]
-    public async Task CreateRestoreRequestAsync_WithMaximumContentLength_CreatesRequest()
+    public async Task UT031_08_CreateRestoreRequestAsync_WithMaximumContentLength_CreatesRequest()
     {
         var userId = Guid.NewGuid();
         var history = Deduction(userId);
@@ -375,7 +419,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT031-10")]
-    public async Task CreateRestoreRequestAsync_WhenHistoryDoesNotExist_ThrowsWithoutCreatingRequest()
+    public async Task UT031_10_CreateRestoreRequestAsync_WhenHistoryDoesNotExist_ThrowsWithoutCreatingRequest()
     {
         var userId = Guid.NewGuid();
         var historyId = Guid.NewGuid();
@@ -393,8 +437,10 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT032-01")]
-    public async Task GetRestoreRequestsAsync_ForAdministrator_ReturnsMappedRequests()
+    public async Task UT032_01_GetRestoreRequestsAsync_Administrator_ReturnsPendingRequests()
     {
+        // Chức năng và mục đích: Administrator xem các yêu cầu hoàn điểm đang chờ.
+        // Arrange: một yêu cầu pending có lịch sử trừ điểm. Act: lọc PENDING. Assert: trả đúng ID, số lượng và dữ liệu người nộp.
         var requester = new AppUser
         {
             AppUserId = Guid.NewGuid(),
@@ -429,8 +475,8 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    [DataRow("MapModerator")]
-    [DataRow("Dispatcher")]
+    [DataRow("MapModerator", DisplayName = "UT033_10_ReviewRestoreRequestAsync_RestoreReviewUsesStaffScopeForListsDetailsAndUpdatesMapModerator_RestoreReviewUsesStaffScopeForListsDetailsAndUpdates")]
+    [DataRow("Dispatcher", DisplayName = "UT033_09_ReviewRestoreRequestAsync_RestoreReviewUsesStaffScopeForListsDetailsAndUpdatesDispatcher_RestoreReviewUsesStaffScopeForListsDetailsAndUpdates")]
     public async Task RestoreReview_UsesStaffScopeForListsDetailsAndUpdates(string role)
     {
         var user = new AppUser { AppUserId = Guid.NewGuid(), FullName = "Requester", Email = "requester@example.test", UserType = "Customer" };
@@ -457,7 +503,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT032-02")]
-    public async Task GetRestoreRequestsAsync_ForCustomer_IsForbidden()
+    public async Task UT032_02_GetRestoreRequestsAsync_ForCustomer_IsForbidden()
     {
         var service = new CredibilityService(new CredibilityRepositoryStub(null));
 
@@ -469,7 +515,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT032-03")]
-    public async Task GetRestoreRequestsAsync_WithInvalidStatus_IsRejected()
+    public async Task UT032_03_GetRestoreRequestsAsync_WithInvalidStatus_IsRejected()
     {
         var service = new CredibilityService(new CredibilityRepositoryStub(null));
 
@@ -481,7 +527,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT032-04")]
-    public async Task GetRestoreRequestsAsync_WithMaximumPageSize_PassesThroughAndCalculatesPages()
+    public async Task UT032_04_GetRestoreRequestsAsync_WithMaximumPageSize_PassesThroughAndCalculatesPages()
     {
         var repository = new CredibilityRepositoryStub(null)
         {
@@ -501,7 +547,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT032-05")]
-    public async Task GetRestoreRequestsAsync_WithOutOfRangePaging_ResetsToDefaults()
+    public async Task UT032_05_GetRestoreRequestsAsync_WithOutOfRangePaging_ResetsToDefaults()
     {
         var repository = new CredibilityRepositoryStub(null);
         var service = new CredibilityService(repository);
@@ -517,7 +563,8 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewRestoreRequestAsync_ForPenaltyAppeal_RejectsManualRefund()
+    [TestCategory("UT033-11")]
+    public async Task UT033_11_ReviewRestoreRequestAsync_ForPenaltyAppeal_RejectsManualRefund()
     {
         var restoreRequest = PendingRestoreRequest(Requester(), -12);
         var history = restoreRequest.CredibilityHistory!;
@@ -534,8 +581,10 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT033-01")]
-    public async Task ReviewRestoreRequestAsync_WhenApproved_DefaultsToFullDeduction()
+    public async Task UT033_01_ReviewRestoreRequestAsync_Approve_RestoresFullDeduction()
     {
+        // Chức năng và mục đích: duyệt yêu cầu phục hồi điểm uy tín.
+        // Arrange: yêu cầu pending từ khoản trừ 12 điểm. Act: Administrator duyệt. Assert: hoàn đủ 12 điểm và lưu lý do lịch sử.
         var requester = Requester();
         var restoreRequest = PendingRestoreRequest(requester, -12);
         var repository = new CredibilityRepositoryStub(
@@ -559,7 +608,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT033-08")]
-    public async Task ReviewRestoreRequestAsync_WhenApproved_PassesPreviousAndNewScoresToLevelChangeService()
+    public async Task UT033_08_ReviewRestoreRequestAsync_WhenApproved_PassesPreviousAndNewScoresToLevelChangeService()
     {
         var requester = Requester();
         requester.CredibilityScore = 49;
@@ -587,7 +636,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT033-02")]
-    public async Task ReviewRestoreRequestAsync_WhenRejected_DoesNotRestorePoints()
+    public async Task UT033_02_ReviewRestoreRequestAsync_WhenRejected_DoesNotRestorePoints()
     {
         var requester = Requester();
         var restoreRequest = PendingRestoreRequest(requester, -8);
@@ -609,7 +658,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT033-03")]
-    public async Task ReviewRestoreRequestAsync_WhenPointsExceedDeduction_IsRejected()
+    public async Task UT033_03_ReviewRestoreRequestAsync_WhenPointsExceedDeduction_IsRejected()
     {
         var requester = Requester();
         var restoreRequest = PendingRestoreRequest(requester, -10);
@@ -627,7 +676,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT033-04")]
-    public async Task ReviewRestoreRequestAsync_WhenAlreadyReviewed_ReturnsConflict()
+    public async Task UT033_04_ReviewRestoreRequestAsync_WhenAlreadyReviewed_ReturnsConflict()
     {
         var requester = Requester();
         var restoreRequest = PendingRestoreRequest(requester, -10);
@@ -646,7 +695,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT033-05")]
-    public async Task ReviewRestoreRequestAsync_ForNonAdministrator_RejectsBeforeLookup()
+    public async Task UT033_05_ReviewRestoreRequestAsync_ForNonAdministrator_RejectsBeforeLookup()
     {
         var repository = new CredibilityRepositoryStub(null);
         var service = new CredibilityService(repository);
@@ -663,7 +712,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT033-06")]
-    public async Task ReviewRestoreRequestAsync_WithMinimumRestoredPoints_PersistsOnePoint()
+    public async Task UT033_06_ReviewRestoreRequestAsync_WithMinimumRestoredPoints_PersistsOnePoint()
     {
         var requester = Requester();
         var restoreRequest = PendingRestoreRequest(requester, -10);
@@ -682,7 +731,7 @@ public sealed class CredibilityServiceTests
 
     [TestMethod]
     [TestCategory("UT033-07")]
-    public async Task ReviewRestoreRequestAsync_WhenHistoryIsMissing_RejectsBeforeReviewWrite()
+    public async Task UT033_07_ReviewRestoreRequestAsync_WhenHistoryIsMissing_RejectsBeforeReviewWrite()
     {
         var requester = Requester();
         var restoreRequest = new PointRestoreRequest
@@ -707,10 +756,10 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    [DataRow(7, 8, 9)]
-    [DataRow(14, 9, 10)]
-    [DataRow(21, 10, 10)]
-    [DataRow(28, 10, 10)]
+    [DataRow(7, 8, 9, DisplayName = "UT122_05_CheckInAsync_CheckInAsyncUsesProgressiveSevenDayRewards789_CheckInAsyncUsesProgressiveSevenDayRewards")]
+    [DataRow(14, 9, 10, DisplayName = "UT122_02_CheckInAsync_CheckInAsyncUsesProgressiveSevenDayRewards14910_CheckInAsyncUsesProgressiveSevenDayRewards")]
+    [DataRow(21, 10, 10, DisplayName = "UT122_03_CheckInAsync_CheckInAsyncUsesProgressiveSevenDayRewards211010_CheckInAsyncUsesProgressiveSevenDayRewards")]
+    [DataRow(28, 10, 10, DisplayName = "UT122_04_CheckInAsync_CheckInAsyncUsesProgressiveSevenDayRewards281010_CheckInAsyncUsesProgressiveSevenDayRewards")]
     public async Task CheckInAsync_UsesProgressiveSevenDayRewards(
         int streakDays,
         int earnedPoints,
@@ -745,8 +794,11 @@ public sealed class CredibilityServiceTests
     }
 
     [TestMethod]
-    public async Task CheckInAsync_WhenRewardApplied_PassesPreviousAndNewScoresToLevelChangeService()
+    [TestCategory("UT122-01")]
+    public async Task UT122_01_CheckInAsync_RewardApplied_NotifiesLevelChange()
     {
+        // Chức năng và mục đích: điểm danh hằng ngày phát thưởng và báo thay đổi cấp độ.
+        // Arrange: Customer 49 điểm trước thưởng. Act: điểm danh nhận 1 điểm. Assert: dịch vụ cấp độ nhận 49 thành 50.
         var user = Requester();
         user.CredibilityScore = 50;
         var completedCheckIn = new CredibilityCheckIn

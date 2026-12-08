@@ -10,8 +10,11 @@ namespace SOS.Tests.BackgroundJobs;
 [TestClass]
 public sealed class CommentRateLimitCompletionWorkerTests
 {
+    // Chức năng: đối soát quota sau khi database đã lưu bình luận. Arrange: complete đầu tiên ném lỗi I/O.
+    // Act: worker nhận reservation từ queue. Assert: thử lại cùng reservation đến khi xác nhận thành công.
     [TestMethod]
-    public async Task DeferredCompletion_UnexpectedFailure_RetriesSameReservationUntilConfirmed()
+    [TestCategory("UT199-01")]
+    public async Task UT199_01_CommentRateLimitCompletionWorker_FirstCompletionFails_RetriesSameReservation()
     {
         var queue = new CommentRateLimitCompletionQueue();
         var store = new Mock<ICommentRateLimitStore>();

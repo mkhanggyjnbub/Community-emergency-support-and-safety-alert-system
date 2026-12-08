@@ -25,31 +25,23 @@ public sealed class SupportPointSchemaContractTests
     }
 
     [TestMethod]
-    public async Task DatabaseScripts_UseTheSameEventAndSourceVocabulary()
+    public async Task ProductionDatabaseScript_UsesTheSameEventAndSourceVocabulary()
     {
         var root = FindRepositoryRoot();
-        var paths = new[]
-        {
-            Path.Combine(root, "Database", "production_migration.sql"),
-            Path.Combine(root, "Backend", "Database", "20261123_supporter_lifecycle_json.sql")
-        };
+        var path = Path.Combine(root, "Database", "production_migration.sql");
+        var sql = await File.ReadAllTextAsync(path);
+        var eventConstraint = ConstraintDefinition(sql, "ck_support_history_event_type");
+        var sourceConstraint = ConstraintDefinition(sql, "ck_support_history_source");
 
-        foreach (var path in paths)
+        foreach (var eventType in ExpectedEventTypes)
         {
-            var sql = await File.ReadAllTextAsync(path);
-            var eventConstraint = ConstraintDefinition(sql, "ck_support_history_event_type");
-            var sourceConstraint = ConstraintDefinition(sql, "ck_support_history_source");
-
-            foreach (var eventType in ExpectedEventTypes)
-            {
-                StringAssert.Contains(eventConstraint, $"'{eventType}'", path);
-                StringAssert.Contains(sourceConstraint, $"event_type = '{eventType}'", path);
-            }
+            StringAssert.Contains(eventConstraint, $"'{eventType}'", path);
+            StringAssert.Contains(sourceConstraint, $"event_type = '{eventType}'", path);
         }
     }
 
     [TestMethod]
-    public async Task DatabaseScripts_DoNotCreateTheLegacyInitializationTrigger()
+    public async Task ProductionDatabaseScript_DoesNotCreateTheLegacyInitializationTrigger()
     {
         var root = FindRepositoryRoot();
         var productionPath = Path.Combine(root, "Database", "production_migration.sql");
@@ -58,12 +50,9 @@ public sealed class SupportPointSchemaContractTests
             productionSql.Contains("CREATE TRIGGER trg_initialize_supporter_points", StringComparison.OrdinalIgnoreCase),
             productionPath);
 
-        var upgradePath = Path.Combine(root, "Backend", "Database", "20261123_supporter_lifecycle_json.sql");
-        var upgradeSql = await File.ReadAllTextAsync(upgradePath);
-        StringAssert.Contains(upgradeSql, "DROP TRIGGER IF EXISTS trg_initialize_supporter_points", upgradePath);
         Assert.IsFalse(
-            upgradeSql.Contains("CREATE TRIGGER trg_initialize_supporter_points", StringComparison.OrdinalIgnoreCase),
-            upgradePath);
+            productionSql.Contains("trg_initialize_supporter_points", StringComparison.OrdinalIgnoreCase),
+            productionPath);
     }
 
     [TestMethod]

@@ -9,7 +9,9 @@ import 'package:provider/provider.dart';
 class _ProfileProvider extends Mock implements ProfileProvider {}
 
 void main() {
-  testWidgets('creator profile opens on tap and closes by X or outside tap', (
+  // Mục đích: xác minh ViewUserProfile_CreatorPopup_OpensAndCloses với điều kiện đã đăng nhập và có hồ sơ người tạo.
+  // Arrange: đã đăng nhập và có hồ sơ người tạo. Act: mở rồi đóng popup. Assert: nội dung đúng và đóng bằng X hoặc chạm ngoài.
+  testWidgets('[UT135-09] ViewUserProfile_CreatorPopup_OpensAndCloses', (
     tester,
   ) async {
     final provider = _ProfileProvider();

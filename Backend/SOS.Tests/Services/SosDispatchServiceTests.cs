@@ -17,16 +17,19 @@ namespace SOS.Tests.Services;
 public sealed class SosDispatchServiceTests
 {
     [TestMethod]
-    [DataRow(0, 0.8, 1.0)]
-    [DataRow(14, 0.8, 1.0)]
-    [DataRow(15, 0.8, 3.0)]
-    [DataRow(29, 0.8, 3.0)]
-    [DataRow(30, 0.8, 5.0)]
-    [DataRow(59, 0.8, 5.0)]
-    [DataRow(60, 0.8, 10.0)]
+    [DataRow(0, 0.8, 1.0, DisplayName = "UT321_01_ResolveRadiusKm_ElapsedTime_SelectsConfiguredRadius")]
+    [DataRow(14, 0.8, 1.0, DisplayName = "UT321_02_ResolveRadiusKm_ElapsedTime_SelectsConfiguredRadius")]
+    [DataRow(15, 0.8, 3.0, DisplayName = "UT321_03_ResolveRadiusKm_ElapsedTime_SelectsConfiguredRadius")]
+    [DataRow(29, 0.8, 3.0, DisplayName = "UT321_04_ResolveRadiusKm_ElapsedTime_SelectsConfiguredRadius")]
+    [DataRow(30, 0.8, 5.0, DisplayName = "UT321_05_ResolveRadiusKm_ElapsedTime_SelectsConfiguredRadius")]
+    [DataRow(59, 0.8, 5.0, DisplayName = "UT321_06_ResolveRadiusKm_ElapsedTime_SelectsConfiguredRadius")]
+    [DataRow(60, 0.8, 10.0, DisplayName = "UT321_07_ResolveRadiusKm_ElapsedTime_SelectsConfiguredRadius")]
     public void ResolveRadiusKm_UsesConfiguredTimeline(
         int elapsedSeconds, double candidateDistanceKm, double expectedRadiusKm)
     {
+        // Arrange: Chuẩn bị có người hỗ trợ gần SOS và thời gian ở các mốc mở rộng.
+        // Act: Gọi ResolveRadiusKm với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng bán kính theo từng mốc.
         var radius = SosDispatchService.ResolveRadiusKm(
             TimeSpan.FromSeconds(elapsedSeconds), [candidateDistanceKm]);
 
@@ -34,12 +37,15 @@ public sealed class SosDispatchServiceTests
     }
 
     [TestMethod]
-    [DataRow(0, 2.0, 3.0)]
-    [DataRow(0, 4.0, 5.0)]
-    [DataRow(0, 8.0, 10.0)]
+    [DataRow(0, 2.0, 3.0, DisplayName = "UT321_08_ResolveRadiusKm_EmptyInitialRadius_ExpandsImmediately")]
+    [DataRow(0, 4.0, 5.0, DisplayName = "UT321_09_ResolveRadiusKm_EmptyInitialRadius_ExpandsImmediately")]
+    [DataRow(0, 8.0, 10.0, DisplayName = "UT321_10_ResolveRadiusKm_EmptyInitialRadius_ExpandsImmediately")]
     public void ResolveRadiusKm_WhenCurrentRadiusIsEmpty_ExpandsImmediately(
         int elapsedSeconds, double nearestDistanceKm, double expectedRadiusKm)
     {
+        // Arrange: Chuẩn bị không có người hỗ trợ trong bán kính ban đầu.
+        // Act: Gọi ResolveRadiusKm với dữ liệu của từng trường hợp.
+        // Assert: Xác minh mở rộng ngay đến vùng có người hỗ trợ.
         var radius = SosDispatchService.ResolveRadiusKm(
             TimeSpan.FromSeconds(elapsedSeconds), [nearestDistanceKm]);
 
@@ -47,16 +53,24 @@ public sealed class SosDispatchServiceTests
     }
 
     [TestMethod]
-    public void ResolveRadiusKm_WhenNoSupporterExists_ReachesMaximumRadius()
+    [TestCategory("UT321-11")]
+    public void UT321_11_ResolveRadiusKm_NoSupporter_SelectsMaximumRadius()
     {
+        // Arrange: Chuẩn bị không còn ứng viên cứu hộ nào.
+        // Act: Gọi ResolveRadiusKm với dữ liệu của từng trường hợp.
+        // Assert: Xác minh đạt bán kính tối đa 10 km.
         var radius = SosDispatchService.ResolveRadiusKm(TimeSpan.Zero, []);
 
         Assert.AreEqual(10.0, radius);
     }
 
     [TestMethod]
-    public async Task RequestAdditionalSupportAsync_ExcludesAssignedPeopleAndKeepsAlertAnonymous()
+    [TestCategory("UT320-01")]
+    public async Task UT320_01_RequestAdditionalSupportAsync_ExistingAssignments_ExcludesBusySupporters()
     {
+        // Arrange: Chuẩn bị yêu cầu tăng cường có người đã được giao và người đang bận.
+        // Act: Gọi RequestAdditionalSupportAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh loại ứng viên không phù hợp và giữ thông báo ẩn danh.
         var requesterId = Guid.CreateVersion7();
         var requestingSupporterId = Guid.CreateVersion7();
         var assignedSupporterId = Guid.CreateVersion7();
@@ -193,8 +207,12 @@ public sealed class SosDispatchServiceTests
     }
 
     [TestMethod]
-    public async Task DispatchAsync_DoesNotSuggestSosToBusySupporter()
+    [TestCategory("UT319-01")]
+    public async Task UT319_01_DispatchAsync_BusySupporter_ExcludesRecipient()
     {
+        // Arrange: Chuẩn bị có người hỗ trợ rảnh và người đang bận.
+        // Act: Gọi DispatchAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ gửi cho người rảnh.
         var requesterId = Guid.CreateVersion7();
         var busySupporterId = Guid.CreateVersion7();
         var availableSupporterId = Guid.CreateVersion7();
@@ -253,8 +271,12 @@ public sealed class SosDispatchServiceTests
     }
 
     [TestMethod]
-    public async Task DispatchAsync_DoesNotNotifyOfflineSupporterOrMutateRescueAssignments()
+    [TestCategory("UT319-02")]
+    public async Task UT319_02_DispatchAsync_OfflineSupporter_SkipsNotificationAndAssignment()
     {
+        // Arrange: Chuẩn bị người hỗ trợ không trực tuyến.
+        // Act: Gọi DispatchAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không gửi thông báo hay sửa nhiệm vụ.
         var requesterId = Guid.CreateVersion7();
         var supporterId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
@@ -309,8 +331,12 @@ public sealed class SosDispatchServiceTests
     }
 
     [TestMethod]
-    public async Task DispatchAsync_PushesToEligibleBackgroundSupporterAfterSave()
+    [TestCategory("UT319-03")]
+    public async Task UT319_03_DispatchAsync_BackgroundAvailableSupporter_PushesAfterSave()
     {
+        // Arrange: Chuẩn bị người đủ điều kiện đang chạy ứng dụng nền.
+        // Act: Gọi DispatchAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu rồi mới gửi thông báo push.
         var supporterId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
         var now = DateTime.UtcNow;

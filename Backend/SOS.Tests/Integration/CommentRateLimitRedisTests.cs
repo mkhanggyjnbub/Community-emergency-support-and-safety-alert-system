@@ -16,6 +16,7 @@ public sealed class CommentRateLimitRedisTests
     [TestInitialize]
     public async Task Initialize()
     {
+        IntegrationTestEnvironment.EnsureRedis();
         var endpoint = Environment.GetEnvironmentVariable("SOS_COMMENT_TEST_REDIS");
         if (string.IsNullOrWhiteSpace(endpoint))
             Assert.Inconclusive("Set SOS_COMMENT_TEST_REDIS to an isolated localhost Redis endpoint.");
@@ -38,10 +39,14 @@ public sealed class CommentRateLimitRedisTests
         await _connection.DisposeAsync();
     }
 
+    // Chức năng: giới hạn tần suất bình luận. Arrange: bình luận đầu được Redis ghi nhận với cooldown 10 giây.
+    // Act: thử bình luận khác ngay, sau 3,1 giây, sau khoảng 9 giây và sau 10 giây.
+    // Assert: các lần trước 10 giây bị từ chối; từ mốc 10 giây được nhận nếu chưa chạm quota khác.
     [TestMethod]
-    public async Task FirstSuccess_StartsThreeSecondCooldown_ThenAllowsNextComment()
+    [TestCategory("UT107-10")]
+    public async Task UT107_10_CreateComment_BeforeTenSecondCooldown_BlocksUntilBoundary()
     {
-        var request = Request();
+        var request = Request() with { CooldownSeconds = 10, ShortTermLimit = 15, ShortTermWindowSeconds = 600 };
         var first = await _store.TryReserveAsync(request);
         Assert.AreEqual(CommentRateLimitOutcome.Accepted, first.Outcome);
         Assert.IsNotNull(first.Reservation);
@@ -51,10 +56,63 @@ public sealed class CommentRateLimitRedisTests
         Assert.AreEqual(1L, await Database.SortedSetLengthAsync(first.Reservation.UserKey));
         var blocked = await _store.TryReserveAsync(request with { ContentHash = "second" });
         Assert.AreEqual(CommentRateLimitOutcome.RateLimited, blocked.Outcome);
-        Assert.AreEqual(3, blocked.RetryAfterSeconds);
+        Assert.AreEqual(10, blocked.RetryAfterSeconds);
         await Task.Delay(3100);
+        Assert.AreEqual(CommentRateLimitOutcome.RateLimited,
+            (await _store.TryReserveAsync(request with { ContentHash = "second" })).Outcome);
+        await Task.Delay(6000);
+        Assert.AreEqual(CommentRateLimitOutcome.RateLimited,
+            (await _store.TryReserveAsync(request with { ContentHash = "second" })).Outcome);
+        await Task.Delay(1100);
         Assert.AreEqual(CommentRateLimitOutcome.Accepted,
             (await _store.TryReserveAsync(request with { ContentHash = "second" })).Outcome);
+    }
+
+    // Chức năng: áp dụng BR-307 trong Redis. Arrange: nạp các lượt thành công tại sát ngưỡng cho từng hạn mức độc lập.
+    // Act: thử lượt kế tiếp trên checkpoint, tuyến và vùng nguy hiểm. Assert: từ chối tại 9 giây, lượt 16/10 phút,
+    // lượt 61/24 giờ và lượt 6/đối tượng; nhận tại mốc 10 giây nếu chưa vượt hạn mức khác.
+    [TestMethod]
+    [TestCategory("UT107-08")]
+    [TestCategory("BR307-01")]
+    public async Task UT107_08_CreateComment_RedisQuotaBoundaries_EnforcesCooldownShortDailyAndTargetLimits()
+    {
+        CommentRateLimitRequest RuleRequest(string targetType = "checkpoint") => Request() with
+        {
+            TargetType = targetType, CooldownSeconds = 10, ShortTermLimit = 15,
+            ShortTermWindowSeconds = 600, DailyLimit = 60, DailyWindowSeconds = 86400,
+            PerTargetLimit = 5, PerTargetWindowSeconds = 600
+        };
+        string Prefix(CommentRateLimitRequest request) => $"sos:comment:v2:{{{request.UserId:N}}}";
+
+        var cooldown = RuleRequest();
+        await SeedQuota($"{Prefix(cooldown)}:success", 9);
+        Assert.AreEqual(CommentRateLimitOutcome.RateLimited,
+            (await _store.TryReserveAsync(cooldown)).Outcome);
+        await Database.KeyDeleteAsync($"{Prefix(cooldown)}:blocked");
+        await SeedQuota($"{Prefix(cooldown)}:success", 11);
+        var afterCooldown = await _store.TryReserveAsync(cooldown);
+        Assert.AreEqual(CommentRateLimitOutcome.Accepted, afterCooldown.Outcome);
+        await _store.ReleaseAsync(afterCooldown.Reservation!);
+
+        var shortWindow = RuleRequest();
+        await SeedQuota($"{Prefix(shortWindow)}:success", Enumerable.Range(20, 15).ToArray());
+        Assert.AreEqual(CommentRateLimitOutcome.RateLimited,
+            (await _store.TryReserveAsync(shortWindow)).Outcome);
+
+        var daily = RuleRequest();
+        await SeedQuota($"{Prefix(daily)}:daily", Enumerable.Range(3600, 60).ToArray());
+        Assert.AreEqual(CommentRateLimitOutcome.RateLimited,
+            (await _store.TryReserveAsync(daily)).Outcome);
+
+        foreach (var type in new[] { "checkpoint", "dangerous_route", "danger_zone" })
+        {
+            var target = RuleRequest(type);
+            await SeedQuota($"{Prefix(target)}:target:{type}:{target.TargetId:N}", 20, 21, 22, 23, 24);
+            Assert.AreEqual(CommentRateLimitOutcome.RateLimited,
+                (await _store.TryReserveAsync(target)).Outcome, type);
+            Assert.AreEqual(CommentRateLimitOutcome.Accepted,
+                (await _store.TryReserveAsync(target with { TargetId = Guid.NewGuid() })).Outcome, type);
+        }
     }
 
     [TestMethod]
@@ -250,6 +308,15 @@ public sealed class CommentRateLimitRedisTests
         var clock = (RedisResult[])(await Database.ExecuteAsync("TIME"))!;
         var now = (long)clock[0] * 1000 + (long)clock[1] / 1000;
         var key = $"sos:comment:v2:{{{request.UserId:N}}}:success";
+        await Database.KeyDeleteAsync(key);
+        await Database.SortedSetAddAsync(key, ages.Select((age, index) =>
+            new SortedSetEntry($"seed-{index}", now - age * 1000L)).ToArray());
+    }
+
+    private async Task SeedQuota(string key, params int[] ages)
+    {
+        var clock = (RedisResult[])(await Database.ExecuteAsync("TIME"))!;
+        var now = (long)clock[0] * 1000 + (long)clock[1] / 1000;
         await Database.KeyDeleteAsync(key);
         await Database.SortedSetAddAsync(key, ages.Select((age, index) =>
             new SortedSetEntry($"seed-{index}", now - age * 1000L)).ToArray());

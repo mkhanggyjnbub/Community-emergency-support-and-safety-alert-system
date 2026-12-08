@@ -25,9 +25,11 @@ import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('shows a useful error when map initialization fails', (
+  // Mục đích: hiển thị lỗi và nút thử lại khi bản đồ không khởi tạo được.
+  testWidgets('[UT092-15] ViewMap_InitializationFailure_ShowsRetryAction', (
     tester,
   ) async {
+    // Arrange: Repository bản đồ giả lập thất bại và các provider màn hình.
     final provider = MapProvider(const _FailingMapRepository());
     final sosProvider = SosProvider(_MapSosRepository(), _MapLocationService());
     final dependencies = _MapScreenDependencies();
@@ -35,6 +37,7 @@ void main() {
     addTearDown(sosProvider.dispose);
     addTearDown(dependencies.dispose);
 
+    // Act: Mở màn hình bản đồ.
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -49,6 +52,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
+    // Assert: Hiển thị lỗi, nút thử lại và các nút chính không chồng lấn.
     expect(find.text('Map API unavailable'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
     expect(find.byKey(const ValueKey('map-search-field')), findsOneWidget);

@@ -1,3 +1,14 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "loads supporter performance and paged point history": "[UT581-01] GetHistory_LoadsSupporterPerformanceAndPagedPointHistory_LoadsSupporterPerformanceAndPagedPointHistory",
+  "administrator updates support points with an audit reason": "[UT585-01] UpdatePoints_SupportPointsWithAnAuditReason_UpdatesSupportPointsWithAnAuditReason",
+  "supporter requests restoration for a deduction": "[UT583-01] RequestRestore_SupporterRequestsRestorationForADeduction_SupporterRequestsRestorationForADeduction",
+  "administrator lists and opens Support Point restore requests": "[UT582-01] GetRestoreRequests_AdministratorListsAndOpensSupportPointRestoreRequests_AdministratorListsAndOpensSupportPointRestoreRequests",
+  "administrator reviews a Support Point restore request": "[UT584-01] ReviewRestoreRequest_AdministratorReviewsASupportPointRestoreRequest_AdministratorReviewsASupportPointRestoreRequest",
+  "rejecting a Support Point restore request omits restored points": "[UT584-02] ReviewRestoreRequest_RejectingASupportPointRestoreRequestOmitsRestoredPoints_RejectingASupportPointRestoreRequestOmitsRestoredPoints",
+  "penalty appeal detail and submission use the current user endpoints": "[UT556-01] MineDetail_PenaltyAppealDetailAndSubmissionUseTheCurrentUserEndpoints_PenaltyAppealDetailAndSubmissionUseTheCurrentUserEndpoints"
+};
+
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 
@@ -9,7 +20,7 @@ globalThis.window = {
 const { supporterPerformanceService } = await import('../js/services/supporterPerformanceService.js');
 const json = data => new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-test('loads supporter performance and paged point history', async () => {
+test(reportCaseTitle('loads supporter performance and paged point history', reportTitles), async () => {
   const urls = [];
   globalThis.fetch = async url => {
     urls.push(new URL(url));
@@ -25,7 +36,7 @@ test('loads supporter performance and paged point history', async () => {
   assert.deepEqual(history.items, []);
 });
 
-test('administrator updates support points with an audit reason', async () => {
+test(reportCaseTitle('administrator updates support points with an audit reason', reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => { request = { url, options }; return json({ pointDelta: 10, balanceAfter: 50 }); };
   const result = await supporterPerformanceService.updatePoints({
@@ -36,14 +47,14 @@ test('administrator updates support points with an audit reason', async () => {
   assert.equal(result.balanceAfter, 50);
 });
 
-test('supporter requests restoration for a deduction', async () => {
+test(reportCaseTitle('supporter requests restoration for a deduction', reportTitles), async () => {
   let body;
   globalThis.fetch = async (_url, options) => { body = JSON.parse(options.body); return json({ status: 'pending' }); };
   await supporterPerformanceService.requestRestore('history-1', 'This deduction should be reviewed.');
   assert.deepEqual(body, { supportPointHistoryId: 'history-1', requestContent: 'This deduction should be reviewed.' });
 });
 
-test('administrator lists and opens Support Point restore requests', async () => {
+test(reportCaseTitle('administrator lists and opens Support Point restore requests', reportTitles), async () => {
   const urls = [];
   globalThis.fetch = async url => {
     urls.push(new URL(url));
@@ -66,7 +77,7 @@ test('administrator lists and opens Support Point restore requests', async () =>
   assert.equal(detail.deductedPoints, 10);
 });
 
-test('administrator reviews a Support Point restore request', async () => {
+test(reportCaseTitle('administrator reviews a Support Point restore request', reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url: new URL(url), options, body: JSON.parse(options.body) };
@@ -89,7 +100,7 @@ test('administrator reviews a Support Point restore request', async () => {
   assert.equal(result.status, 'approved');
 });
 
-test('rejecting a Support Point restore request omits restored points', async () => {
+test(reportCaseTitle('rejecting a Support Point restore request omits restored points', reportTitles), async () => {
   let body;
   globalThis.fetch = async (_url, options) => {
     body = JSON.parse(options.body);
@@ -109,7 +120,7 @@ test('rejecting a Support Point restore request omits restored points', async ()
   });
 });
 
-test('penalty appeal detail and submission use the current user endpoints', async () => {
+test(reportCaseTitle('penalty appeal detail and submission use the current user endpoints', reportTitles), async () => {
   const { penaltyAppealService } = await import('../js/services/penaltyAppealService.js');
   const requests = [];
   globalThis.fetch = async (url, options) => {

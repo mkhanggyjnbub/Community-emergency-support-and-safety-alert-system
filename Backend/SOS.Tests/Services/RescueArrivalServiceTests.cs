@@ -12,7 +12,8 @@ namespace SOS.Tests.Services;
 public sealed class RescueArrivalServiceTests
 {
     [TestMethod]
-    public async Task EvaluateAsync_MarksSupporterArrived_WhenCurrentLocationIsNearRequester()
+    [TestCategory("UT302-02")]
+    public async Task UT302_02_EvaluateAsync_MarksSupporterArrived_WhenCurrentLocationIsNearRequester()
     {
         var supporterId = Guid.CreateVersion7();
         var rescue = NewRescue(supporterId);
@@ -36,7 +37,8 @@ public sealed class RescueArrivalServiceTests
     }
 
     [TestMethod]
-    public async Task EvaluateAsync_KeepsTravellingStatus_WhenCurrentLocationIsOutsideArrivalRadius()
+    [TestCategory("UT302-01")]
+    public async Task UT302_01_EvaluateAsync_KeepsTravellingStatus_WhenCurrentLocationIsOutsideArrivalRadius()
     {
         var supporterId = Guid.CreateVersion7();
         var rescue = NewRescue(supporterId);

@@ -28,7 +28,8 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    public async Task WrongGoogleLoginDomain_Returns403WithAccessDeniedMessage()
+    [TestCategory("UT198-14")]
+    public async Task UT198_14_InvokeAsync_WrongGoogleLoginDomainReturns403WithAccessDeniedMessage_WrongGoogleLoginDomainReturns403WithAccessDeniedMessage()
     {
         var (status, body) = await RunAsync(new LoginAccessDeniedException());
         Assert.AreEqual(403, status);
@@ -36,11 +37,13 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    public async Task AvatarStorageFailure_Returns503WithSafeMessage() =>
+    [TestCategory("UT198-05")]
+    public async Task UT198_05_InvokeAsync_AvatarStorageFailureReturns503WithSafeMessage_AvatarStorageFailureReturns503WithSafeMessage() =>
         Assert.AreEqual(503, (await RunAsync(new ProfileStorageUnavailableException())).Status);
 
     [TestMethod]
-    public async Task RegistrationDeliveryFailure_Returns503WithCooldownWithoutSmtpDetails()
+    [TestCategory("UT198-13")]
+    public async Task UT198_13_InvokeAsync_RegistrationDeliveryFailureReturns503WithCooldownWithoutSmtpDetails_RegistrationDeliveryFailureReturns503WithCooldownWithoutSmtpDetails()
     {
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
@@ -56,7 +59,8 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    public async Task PasswordResetDeliveryUnavailable_Returns503WithCooldown()
+    [TestCategory("UT198-11")]
+    public async Task UT198_11_InvokeAsync_PasswordResetDeliveryUnavailableReturns503WithCooldown_PasswordResetDeliveryUnavailableReturns503WithCooldown()
     {
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
@@ -76,8 +80,9 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    [TestCategory("UT140-C01")]
-    public async Task ValidationException_Returns400WithAllErrors()
+    // Lỗi dữ liệu đầu vào phải trả đủ lỗi trong phản hồi 400.
+    [TestCategory("UT198-01")]
+    public async Task UT198_01_InvokeAsync_ValidationFailure_Returns400WithAllErrors()
     {
         var (status, body) = await RunAsync(new RequestValidationException(["a", "b"]));
 
@@ -87,7 +92,8 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    public async Task AuthenticationFailed_Returns401WithoutLeakingDetail()
+    [TestCategory("UT198-04")]
+    public async Task UT198_04_InvokeAsync_AuthenticationFailedReturns401WithoutLeakingDetail_AuthenticationFailedReturns401WithoutLeakingDetail()
     {
         var (status, body) = await RunAsync(new AuthenticationFailedException());
 
@@ -96,15 +102,18 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    public async Task ExpiredPasswordReset_Returns410() =>
+    [TestCategory("UT198-09")]
+    public async Task UT198_09_InvokeAsync_ExpiredPasswordResetReturns410_ExpiredPasswordResetReturns410() =>
         Assert.AreEqual(410, (await RunAsync(new ExpiredPasswordResetException())).Status);
 
     [TestMethod]
-    public async Task AccountDisabled_Returns403() =>
+    [TestCategory("UT198-03")]
+    public async Task UT198_03_InvokeAsync_AccountDisabledReturns403_AccountDisabledReturns403() =>
         Assert.AreEqual(403, (await RunAsync(new AccountDisabledException())).Status);
 
     [TestMethod]
-    public async Task CredibilityRestriction_ReturnsStructured403Contract()
+    [TestCategory("UT198-07")]
+    public async Task UT198_07_InvokeAsync_CredibilityRestrictionReturnsStructured403Contract_CredibilityRestrictionReturnsStructured403Contract()
     {
         var decision = new CredibilityAccessDecision(
             CredibilityFeatureCodes.CommentCreate,
@@ -132,11 +141,13 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    public async Task Conflict_Returns409() =>
+    [TestCategory("UT198-06")]
+    public async Task UT198_06_InvokeAsync_ConflictReturns409_ConflictReturns409() =>
         Assert.AreEqual(409, (await RunAsync(new ConflictException("Email is already registered."))).Status);
 
     [TestMethod]
-    public async Task RateLimit_Returns429WithRetryAfter()
+    [TestCategory("UT198-12")]
+    public async Task UT198_12_InvokeAsync_RateLimitReturns429WithRetryAfter_RateLimitReturns429WithRetryAfter()
     {
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
@@ -148,7 +159,8 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    public async Task EvidenceRateLimit_Returns429WithRetryAfter()
+    [TestCategory("UT198-08")]
+    public async Task UT198_08_InvokeAsync_EvidenceRateLimitReturns429WithRetryAfter_EvidenceRateLimitReturns429WithRetryAfter()
     {
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
@@ -163,7 +175,8 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    public async Task MapSubmissionLimit_Returns429WithRetryAfter()
+    [TestCategory("UT198-10")]
+    public async Task UT198_10_InvokeAsync_MapSubmissionLimitReturns429WithRetryAfter_MapSubmissionLimitReturns429WithRetryAfter()
     {
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
@@ -183,8 +196,9 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [TestMethod]
-    [TestCategory("UT140-C01")]
-    public async Task UnexpectedException_Returns500WithGenericMessage()
+    // Lỗi không dự kiến phải che thông tin nội bộ trong phản hồi 500.
+    [TestCategory("UT198-02")]
+    public async Task UT198_02_InvokeAsync_UnexpectedFailure_Returns500WithoutInternalDetails()
     {
         var (status, body) = await RunAsync(new InvalidOperationException("secret db detail"));
 
