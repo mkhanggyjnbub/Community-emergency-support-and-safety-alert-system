@@ -4,11 +4,7 @@ import { mapService } from "../services/mapService.js?v=20261111.3";
 import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
-<<<<<<< HEAD
 import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261209.1";
-=======
-import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261208.1";
->>>>>>> 49c5b0bad344ac59db34eb3f74fb3c53c1a92ef6
 import { createMapComments } from "../components/mapComments.js?v=20261127.3";
 import { mountMapDangerAlert } from "../components/mapDangerAlert.js?v=20261125.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261125.5";

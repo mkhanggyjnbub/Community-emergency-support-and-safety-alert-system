@@ -47,7 +47,7 @@ describe("resolveCurrentPosition", () => {
 
     await expect(resolveCurrentPosition(
       { getCurrentPosition },
-      { latitude: 10.01, longitude: 106 },
+      { destination: { latitude: 10.01, longitude: 106 } },
     )).resolves.toBe(precise);
     expect(getCurrentPosition).toHaveBeenCalledTimes(2);
     expect(getCurrentPosition.mock.calls[1][2]).toEqual({
@@ -63,7 +63,7 @@ describe("resolveCurrentPosition", () => {
 
     await expect(resolveCurrentPosition(
       { getCurrentPosition },
-      { latitude: 10.01, longitude: 106 },
+      { destination: { latitude: 10.01, longitude: 106 } },
     )).rejects.toMatchObject({ code: "LOCATION_OVERLAP" });
     expect(getCurrentPosition).toHaveBeenCalledTimes(2);
   });
@@ -111,5 +111,34 @@ describe("positioning for directions", () => {
       timeout: 8_000,
       maximumAge: 0,
     });
+  });
+
+  test("refines a fix that meets the accuracy target but still overlaps the destination", async () => {
+    const first = { coords: { latitude: 10, longitude: 106, accuracy: 25 } };
+    const refined = { coords: { latitude: 10, longitude: 106, accuracy: 5 } };
+    const getCurrentPosition = vi.fn()
+      .mockImplementationOnce((success) => success(first))
+      .mockImplementationOnce((success) => success(refined));
+
+    await expect(resolveCurrentPosition({ getCurrentPosition }, {
+      forDirections: true,
+      destination: { latitude: 10.00015, longitude: 106 },
+    })).resolves.toBe(refined);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+  });
+
+  test.each(["fallback", "refinement"])("rejects an overlapping fix after %s fails", async (mode) => {
+    const position = { coords: { latitude: 10, longitude: 106, accuracy: 120 } };
+    const succeed = (success) => success(position);
+    const fail = (_success, failure) => failure({ code: 3 });
+    const getCurrentPosition = vi.fn()
+      .mockImplementationOnce(mode === "fallback" ? fail : succeed)
+      .mockImplementationOnce(mode === "fallback" ? succeed : fail);
+
+    await expect(resolveCurrentPosition({ getCurrentPosition }, {
+      forDirections: true,
+      destination: { latitude: 10, longitude: 106 },
+    })).rejects.toMatchObject({ code: "LOCATION_OVERLAP" });
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
   });
 });
