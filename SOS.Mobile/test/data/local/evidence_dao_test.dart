@@ -48,9 +48,12 @@ void main() {
 
   tearDown(() => LocalDatabase.shared.close());
 
-  test('enqueue stores Evidence and sync operation atomically', () async {
+  // Mục đích: lưu bản nháp Evidence và hàng đợi đồng bộ trong cùng giao dịch SQLite.
+  test('[UT138-01] CreateEvidence_EnqueueDraft_StoresEvidenceAndSyncJob', () async {
+    // Arrange: Chuẩn bị DAO và một bản nháp có tệp đính kèm.
     final dao = EvidenceDao(LocalDatabase.shared);
 
+    // Act: Đưa bản nháp vào hàng đợi đồng bộ.
     final pending = await dao.enqueue(
       localEvidenceId: localId,
       ownerUserId: userId,
@@ -58,6 +61,7 @@ void main() {
       attachments: [attachment()],
     );
 
+    // Assert: Bản nháp hiển thị và hàng đợi có đúng một tác vụ PENDING.
     expect(pending.isPending, isTrue);
     expect(pending.localFilePath, 'queued.jpg');
     final database = await LocalDatabase.shared.instance;
@@ -70,7 +74,9 @@ void main() {
     expect(visible.single.localFilePath, 'queued.jpg');
   });
 
-  test('markSuccess replaces pending row with server Evidence', () async {
+  // Mục đích: thay bản nháp bằng Evidence từ server sau khi đồng bộ thành công.
+  test('[UT138-02] CreateEvidence_SyncSuccess_ReplacesPendingWithServerRow', () async {
+    // Arrange: Lưu bản nháp và chuẩn bị bản ghi server cùng nhóm.
     final dao = EvidenceDao(LocalDatabase.shared);
     final pending = await dao.enqueue(
       localEvidenceId: localId,
@@ -95,17 +101,21 @@ void main() {
       createdAt: DateTime.utc(2026),
     );
 
+    // Act: Đánh dấu đồng bộ thành công.
     await dao.markSuccess(userId, localId, server);
 
+    // Assert: Chỉ bản ghi server còn hiển thị và trạng thái là SYNCED.
     final visible = await dao.getVisible(userId);
     expect(visible, hasLength(1));
     expect(visible.single.evidenceId, server.evidenceId);
     expect(visible.single.syncStatus, 'SYNCED');
   });
 
+  // Mục đích: giữ dữ liệu local vừa tải lên cho tới khi server xác nhận đúng nhóm.
   test(
-    'cache keeps succeeded local data until its group is confirmed',
+    '[UT138-03] ViewEvidences_UnconfirmedServerGroup_KeepsLocalDraft',
     () async {
+      // Arrange: Bản nháp local ở trạng thái upload và server trả nhóm khác.
       final dao = EvidenceDao(LocalDatabase.shared);
       await dao.enqueue(
         localEvidenceId: localId,
@@ -144,8 +154,10 @@ void main() {
         createdAt: DateTime.utc(2026),
       );
 
+      // Act: Ghi danh sách bằng chứng server vào cache.
       await dao.cacheServerItems(userId, [server]);
 
+      // Assert: Cả bản nháp local và bản ghi server vẫn hiển thị.
       final visible = await dao.getVisible(userId);
       expect(visible, hasLength(2));
       expect(visible.any((item) => item.evidenceId == localId), isTrue);
@@ -156,7 +168,9 @@ void main() {
     },
   );
 
-  test('empty server list does not erase recently synced evidence', () async {
+  // Mục đích: danh sách server rỗng tạm thời không xóa Evidence mới đồng bộ.
+  test('[UT138-04] ViewEvidences_EmptyServerRefresh_PreservesRecentSync', () async {
+    // Arrange: Đồng bộ bản nháp thành công và lưu bản ghi server.
     final dao = EvidenceDao(LocalDatabase.shared);
     final pending = await dao.enqueue(
       localEvidenceId: localId,
@@ -182,14 +196,18 @@ void main() {
     );
     await dao.markSuccess(userId, localId, server);
 
+    // Act: Làm mới cache bằng danh sách server rỗng.
     await dao.cacheServerItems(userId, const []);
 
+    // Assert: Evidence mới đồng bộ vẫn hiển thị.
     final visible = await dao.getVisible(userId);
     expect(visible, hasLength(1));
     expect(visible.single.evidenceId, server.evidenceId);
   });
 
-  test('permanent sync failure is not selected for retry', () async {
+  // Mục đích: lỗi đồng bộ vĩnh viễn không được chọn để thử lại.
+  test('[UT138-05] CreateEvidence_PermanentSyncFailure_ExcludesRetry', () async {
+    // Arrange: Tạo bản nháp đang chờ đồng bộ.
     final dao = EvidenceDao(LocalDatabase.shared);
     await dao.enqueue(
       localEvidenceId: localId,
@@ -198,8 +216,10 @@ void main() {
       attachments: [attachment()],
     );
 
+    // Act: Ghi lỗi file không hợp lệ là lỗi vĩnh viễn.
     await dao.markPermanentFailure(localId, 'The file is invalid.');
 
+    // Assert: Không có tác vụ sẵn sàng thử lại và trạng thái lưu là FAILED.
     final ready = await dao.getReadyPending(userId, force: true);
     final visible = await dao.getVisible(userId);
     final database = await LocalDatabase.shared.instance;
@@ -214,7 +234,9 @@ void main() {
     expect(queue[SyncQueueTable.lastErrorCode], 'PERMANENT_ERROR');
   });
 
-  test('rate limit retry honors the server Retry-After delay', () async {
+  // Mục đích: lần thử lại sau giới hạn tốc độ tuân theo Retry-After của server.
+  test('[UT138-06] CreateEvidence_RateLimitedSync_SchedulesServerRetryDelay', () async {
+    // Arrange: Tạo bản nháp và ghi thời điểm trước khi nhận lỗi 429.
     final dao = EvidenceDao(LocalDatabase.shared);
     await dao.enqueue(
       localEvidenceId: localId,
@@ -224,6 +246,7 @@ void main() {
     );
     final beforeRetry = DateTime.now().toUtc();
 
+    // Act: Ghi lỗi 429 với Retry-After bằng 37 giây.
     await dao.markRetry(
       localId,
       const AppFailure(
@@ -234,6 +257,7 @@ void main() {
       ),
     );
 
+    // Assert: Lần thử tiếp theo nằm trong khoảng 37 giây và trạng thái RETRY_WAIT.
     final afterRetry = DateTime.now().toUtc();
     final database = await LocalDatabase.shared.instance;
     final queue = (await database.query(
@@ -260,7 +284,9 @@ void main() {
     expect(queue[SyncQueueTable.status], 'RETRY_WAIT');
   });
 
-  test('discardLocalEvidence removes its row and sync operation', () async {
+  // Mục đích: bỏ bản nháp local thì xóa cả bản ghi và tác vụ đồng bộ liên quan.
+  test('[UT138-07] DeleteEvidence_DiscardLocalDraft_RemovesRowAndSyncJob', () async {
+    // Arrange: Tạo bản nháp có tệp local đang chờ đồng bộ.
     final dao = EvidenceDao(LocalDatabase.shared);
     await dao.enqueue(
       localEvidenceId: localId,
@@ -269,8 +295,10 @@ void main() {
       attachments: [attachment()],
     );
 
+    // Act: Bỏ bản nháp local.
     final paths = await dao.discardLocalEvidence(userId, localId);
 
+    // Assert: Trả đường dẫn file và không còn bản ghi hay tác vụ trong SQLite.
     final database = await LocalDatabase.shared.instance;
     expect(paths, ['queued.jpg']);
     expect(await dao.getVisible(userId), isEmpty);

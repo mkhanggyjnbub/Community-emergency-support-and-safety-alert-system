@@ -11,7 +11,8 @@ namespace SOS.Tests.Services;
 public sealed class SupporterCandidateQueryTests
 {
     [TestMethod]
-    public void CandidatesExcludePendingAndOngoingAssignmentsInDatabaseQuery()
+    [TestCategory("UT377-01")]
+    public void UT377_01_CandidatesQuery_CandidatesExcludePendingAndOngoingAssignmentsInDatabaseQuery_CandidatesExcludePendingAndOngoingAssignmentsInDatabaseQuery()
     {
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
             .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);

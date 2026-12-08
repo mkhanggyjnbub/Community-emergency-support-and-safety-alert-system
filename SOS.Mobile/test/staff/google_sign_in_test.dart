@@ -17,6 +17,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import '../unit_case_titles.dart';
+
+const reportTitles = {
+  "shared Google token creates and persists only a Staff session": "[UT517-04] StaffGoogleAuthentication_AndPersistsOnlyAStaffSession_CreatesAndPersistsOnlyAStaffSession",
+  "canceling shared Google sign-in sends no request or session": "[UT517-02] StaffGoogleAuthentication_CancelingSharedGoogleSignInSendsNoRequestOrSession_CancelingSharedGoogleSignInSendsNoRequestOrSession",
+  "retry clears cancellation feedback before starting Google again": "[UT515-02] StaffGoogleSignInInterface_RetryClearsCancellationFeedbackBeforeStartingGoogleAgain_RetryClearsCancellationFeedbackBeforeStartingGoogleAgain",
+  "shared configuration errors remain visible and can be retried": "[UT515-03] StaffGoogleSignInInterface_SharedConfigurationErrorsRemainVisibleAndCanBeRetried_SharedConfigurationErrorsRemainVisibleAndCanBeRetried",
+  "repeated taps share one pending Google sign-in": "[UT515-01] StaffGoogleSignInInterface_RepeatedTapsShareOnePendingGoogleSignIn_RepeatedTapsShareOnePendingGoogleSignIn",
+  "a User response cannot become a Staff session": "[UT517-01] StaffGoogleAuthentication_AUserResponseCannotBecomeAStaffSession_AUserResponseCannotBecomeAStaffSession",
+  "disposing Staff auth before Google returns sends no request": "[UT517-03] StaffGoogleAuthentication_SendsNoRequest_ReturnsSendsNoRequest"
+};
+
 
 class _GoogleStub extends shared.GoogleSignInService {
   Future<String?> Function() onAuthenticate = () async => 'google-id-token';
@@ -77,7 +89,7 @@ void main() {
   });
 
   test(
-    'shared Google token creates and persists only a Staff session',
+    reportCaseTitle('shared Google token creates and persists only a Staff session', reportTitles),
     () async {
       await auth.signInWithGoogle('existing-password');
 
@@ -97,7 +109,7 @@ void main() {
     },
   );
 
-  test('canceling shared Google sign-in sends no request or session', () async {
+  test(reportCaseTitle('canceling shared Google sign-in sends no request or session', reportTitles), () async {
     google.onAuthenticate = () async => null;
 
     await auth.signInWithGoogle('');
@@ -111,7 +123,7 @@ void main() {
   });
 
   test(
-    'retry clears cancellation feedback before starting Google again',
+    reportCaseTitle('retry clears cancellation feedback before starting Google again', reportTitles),
     () async {
       google.onAuthenticate = () async => null;
       await auth.signInWithGoogle('');
@@ -133,7 +145,7 @@ void main() {
   );
 
   testWidgets(
-    'Staff shows incomplete Google sign-in feedback on a small phone',
+    reportCaseTitle('Staff shows incomplete Google sign-in feedback on a small phone', reportTitles),
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 568));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -170,7 +182,7 @@ void main() {
   );
 
   test(
-    'shared configuration errors remain visible and can be retried',
+    reportCaseTitle('shared configuration errors remain visible and can be retried', reportTitles),
     () async {
       const message =
           'Google sign-in configuration does not match this app build.';
@@ -193,7 +205,7 @@ void main() {
     },
   );
 
-  test('repeated taps share one pending Google sign-in', () async {
+  test(reportCaseTitle('repeated taps share one pending Google sign-in', reportTitles), () async {
     final token = Completer<String?>();
     google.onAuthenticate = () => token.future;
 
@@ -209,7 +221,7 @@ void main() {
     expect(auth.signingIn, isFalse);
   });
 
-  test('a User response cannot become a Staff session', () async {
+  test(reportCaseTitle('a User response cannot become a Staff session', reportTitles), () async {
     response['loginType'] = 'USER';
 
     await auth.signInWithGoogle('');
@@ -219,7 +231,7 @@ void main() {
     expect(await storage.read(), isNull);
   });
 
-  test('disposing Staff auth before Google returns sends no request', () async {
+  test(reportCaseTitle('disposing Staff auth before Google returns sends no request', reportTitles), () async {
     final token = Completer<String?>();
     google.onAuthenticate = () => token.future;
     final disposedAuth = AuthProvider(

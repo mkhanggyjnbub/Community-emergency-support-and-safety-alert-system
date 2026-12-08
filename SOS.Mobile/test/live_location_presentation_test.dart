@@ -1,6 +1,13 @@
 import 'package:community_emergency_sos/models/safety_circle_model.dart';
 import 'package:community_emergency_sos/utils/live_location_presentation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "live status requires both freshness and realtime connectivity": "[UT519-02] LiveLocationFormatting_BothFreshnessAndRealtimeConnectivity_RequiresBothFreshnessAndRealtimeConnectivity",
+  "formats last update as friendly relative time": "[UT519-01] LiveLocationFormatting_AsFriendlyRelativeTime_UpdateAsFriendlyRelativeTime"
+};
+
 
 void main() {
   final now = DateTime.utc(2026, 11, 4, 12);
@@ -14,7 +21,7 @@ void main() {
     freshUntil: now.add(const Duration(seconds: 15)),
   );
 
-  test('live status requires both freshness and realtime connectivity', () {
+  test(reportCaseTitle('live status requires both freshness and realtime connectivity', reportTitles), () {
     expect(isLiveLocation(location, now: now), isTrue);
     expect(
       isLiveLocation(location, now: now, realtimeConnected: false),
@@ -26,7 +33,7 @@ void main() {
     );
   });
 
-  test('formats last update as friendly relative time', () {
+  test(reportCaseTitle('formats last update as friendly relative time', reportTitles), () {
     expect(
       formatLiveLocationAge(location.capturedAt, now: now),
       '15 seconds ago',

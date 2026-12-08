@@ -9,14 +9,33 @@ import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
 import 'package:community_emergency_sos/services/signalr_service.dart';
 import 'package:geolocator/geolocator.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "[UT046-08] ViewProfile_CachedSession_ShowsDataDuringRefresh": "[UT474-01] FetchProfile_CachedSession_ShowsDataDuringRefresh",
+  "credibility realtime refresh updates the shared session profile": "[UT473-01] ProfileProvider_TheSharedSessionProfile_UpdatesTheSharedSessionProfile",
+  "support point realtime refresh updates the shared session profile": "[UT473-03] ProfileProvider_TheSharedSessionProfile_UpdatesTheSharedSessionProfile",
+  "supporter lifecycle realtime refresh updates the shared session profile": "[UT473-04] ProfileProvider_TheSharedSessionProfile_UpdatesTheSharedSessionProfile",
+  "[UT046-09] ViewProfile_OfflineFailure_PreservesCachedData": "[UT474-02] FetchProfile_OfflineFailure_PreservesCachedData",
+  "[UT047-13] UpdateProfile_ConcurrentRefresh_PreservesSavedData": "[UT475-01] UpdateProfile_ConcurrentRefresh_PreservesSavedData",
+  "[UT046-10] ViewProfile_OldResponse_DoesNotOverwriteNewAccount": "[UT474-03] FetchProfile_OldResponse_DoesNotOverwriteNewAccount",
+  "[UT046-11] ViewProfile_DisposedProvider_IgnoresLateResponse": "[UT474-04] FetchProfile_DisposedProvider_IgnoresLateResponse",
+  "[UT047-14] UpdateProfile_SessionChanged_RejectsLateSave": "[UT475-02] UpdateProfile_SessionChanged_RejectsLateSave",
+  "pending profile persistence is serialized with logout and login": "[UT473-02] ProfileProvider_PendingProfilePersistenceIsSerializedWithLogoutAndLogin_PendingProfilePersistenceIsSerializedWithLogoutAndLogin",
+  "background permission can direct the user to app settings": "[UT476-02] UpdateSupportAvailability_BackgroundPermissionCanDirectTheUserToAppSettings_BackgroundPermissionCanDirectTheUserToAppSettings",
+  "[UT156-01] UpdateRescueModeStatus_ValidGps_TogglesWithoutExtraPermission": "[UT476-01] UpdateSupportAvailability_ValidGps_TogglesWithoutExtraPermission"
+};
+
 
 const a = UserModel(id: 'A', fullName: 'Account A', email: 'a@example.test');
 const b = UserModel(id: 'B', fullName: 'Account B', email: 'b@example.test');
 String jwt(String id) =>
     'e30.${base64Url.encode(utf8.encode(jsonEncode({'sub': id, 'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600})))}.test';
 void main() {
+  // Mục đích: xác minh ViewProfile_CachedSession_ShowsDataDuringRefresh với điều kiện hồ sơ có cache và hai yêu cầu đồng thời.
+  // Arrange: hồ sơ có cache và hai yêu cầu đồng thời. Act: tải hồ sơ. Assert: cache vẫn hiện và chỉ một yêu cầu remote chạy.
   test(
-    'cached RAM profile remains visible while one shared refresh runs',
+    reportCaseTitle('[UT046-08] ViewProfile_CachedSession_ShowsDataDuringRefresh', reportTitles),
     () async {
       final session = SessionProvider(Sessions());
       await session.establishSession(a, jwt('A'));
@@ -37,7 +56,7 @@ void main() {
     },
   );
   test(
-    'credibility realtime refresh updates the shared session profile',
+    reportCaseTitle('credibility realtime refresh updates the shared session profile', reportTitles),
     () async {
       final storage = Sessions();
       final session = SessionProvider(storage);
@@ -62,7 +81,7 @@ void main() {
   );
 
   test(
-    'support point realtime refresh updates the shared session profile',
+    reportCaseTitle('support point realtime refresh updates the shared session profile', reportTitles),
     () async {
       final storage = Sessions();
       final session = SessionProvider(storage);
@@ -83,7 +102,7 @@ void main() {
     },
   );
   test(
-    'supporter lifecycle realtime refresh updates the shared session profile',
+    reportCaseTitle('supporter lifecycle realtime refresh updates the shared session profile', reportTitles),
     () async {
       final storage = Sessions();
       final session = SessionProvider(storage);
@@ -103,7 +122,9 @@ void main() {
       session.dispose();
     },
   );
-  test('offline failure preserves cached profile and permits retry', () async {
+  // Mục đích: xác minh ViewProfile_OfflineFailure_PreservesCachedData với điều kiện mạng lỗi và có hồ sơ cache.
+  // Arrange: mạng lỗi và có hồ sơ cache. Act: tải hồ sơ. Assert: cache giữ nguyên và lỗi hiển thị.
+  test(reportCaseTitle('[UT046-09] ViewProfile_OfflineFailure_PreservesCachedData', reportTitles), () async {
     final session = SessionProvider(Sessions());
     await session.establishSession(a, jwt('A'));
     final remote = Profiles();
@@ -117,8 +138,10 @@ void main() {
     provider.dispose();
     session.dispose();
   });
+  // Mục đích: xác minh UpdateProfile_ConcurrentRefresh_PreservesSavedData với điều kiện lượt đọc cũ và thao tác sửa cùng lúc.
+  // Arrange: lượt đọc cũ và thao tác sửa cùng lúc. Act: lưu hồ sơ. Assert: dữ liệu mới cùng cấu hình SOS được giữ.
   test(
-    'edit overtakes old refresh and preserves local SOS configuration',
+    reportCaseTitle('[UT047-13] UpdateProfile_ConcurrentRefresh_PreservesSavedData', reportTitles),
     () async {
       final storage = Sessions();
       final session = SessionProvider(storage);
@@ -142,7 +165,9 @@ void main() {
       session.dispose();
     },
   );
-  test('late profile response cannot overwrite new account', () async {
+  // Mục đích: xác minh ViewProfile_OldResponse_DoesNotOverwriteNewAccount với điều kiện đổi tài khoản khi yêu cầu cũ chưa xong.
+  // Arrange: đổi tài khoản khi yêu cầu cũ chưa xong. Act: nhận kết quả hồ sơ cũ. Assert: tài khoản mới không bị ghi đè.
+  test(reportCaseTitle('[UT046-10] ViewProfile_OldResponse_DoesNotOverwriteNewAccount', reportTitles), () async {
     final storage = Sessions();
     final session = SessionProvider(storage);
     await session.establishSession(a, jwt('A'));
@@ -159,7 +184,9 @@ void main() {
     profile.dispose();
     session.dispose();
   });
-  test('dispose prevents late notification and mutation', () async {
+  // Mục đích: xác minh ViewProfile_DisposedProvider_IgnoresLateResponse với điều kiện provider đã dispose.
+  // Arrange: provider đã dispose. Act: nhận kết quả hồ sơ trễ. Assert: không thông báo hay sửa dữ liệu cũ.
+  test(reportCaseTitle('[UT046-11] ViewProfile_DisposedProvider_IgnoresLateResponse', reportTitles), () async {
     final storage = Sessions();
     final session = SessionProvider(storage);
     await session.establishSession(a, jwt('A'));
@@ -176,7 +203,9 @@ void main() {
     expect(session.currentUser?.fullName, 'Account A');
     session.dispose();
   });
-  test('late save reports changed session instead of false success', () async {
+  // Mục đích: xác minh UpdateProfile_SessionChanged_RejectsLateSave với điều kiện đổi tài khoản trước khi lưu xong.
+  // Arrange: đổi tài khoản trước khi lưu xong. Act: nhận kết quả lưu trễ. Assert: báo lỗi và không sửa tài khoản mới.
+  test(reportCaseTitle('[UT047-14] UpdateProfile_SessionChanged_RejectsLateSave', reportTitles), () async {
     final storage = Sessions();
     final session = SessionProvider(storage);
     await session.establishSession(a, jwt('A'));
@@ -194,7 +223,7 @@ void main() {
     session.dispose();
   });
   test(
-    'pending profile persistence is serialized with logout and login',
+    reportCaseTitle('pending profile persistence is serialized with logout and login', reportTitles),
     () async {
       final storage = Sessions();
       final session = SessionProvider(storage);
@@ -214,7 +243,7 @@ void main() {
       session.dispose();
     },
   );
-  test('background permission can direct the user to app settings', () async {
+  test(reportCaseTitle('background permission can direct the user to app settings', reportTitles), () async {
     final session = SessionProvider(Sessions());
     await session.establishSession(a, jwt('A'));
     final location = SettingsRequiredLocationService();
@@ -236,7 +265,9 @@ void main() {
   });
 
   test(
-    'UT156-C01 rescue mode enables with GPS and disables without requesting GPS',
+    reportCaseTitle(// Chức năng và mục đích: Supporter bật rồi tắt Rescue Mode bằng GPS hợp lệ.
+    // Arrange: phiên Supporter và GPS giả lập. Act: bật rồi tắt. Assert: cập nhật sẵn sàng/vị trí và không hỏi quyền lại khi tắt.
+    '[UT156-01] UpdateRescueModeStatus_ValidGps_TogglesWithoutExtraPermission', reportTitles),
     () async {
       final sessions = Sessions();
       final session = SessionProvider(sessions);

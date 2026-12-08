@@ -14,6 +14,7 @@ using SOS.BLL.Services.Interfaces;
 using SOS.Shared.Constants;
 namespace SOS.Tests.Controllers;
 [TestClass]
+[TestCategory("Integration")]
 public sealed class StatisticsEndpointTests
 {
     [TestMethod]

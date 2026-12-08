@@ -12,8 +12,12 @@ namespace SOS.Tests.Architecture;
 public sealed class LayerDependencyTests
 {
     [TestMethod]
-    public void ApiControllersAndHubs_DoNotExposeDalDependencies()
+    [TestCategory("UT121-40")]
+    public void UT121_40_CheckLayerDependency_ApiConstructor_UsesBusinessContracts()
     {
+        // Arrange: Chuẩn bị kiểm tra constructor của controller và hub.
+        // Act: Gọi API constructors với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không có tham số phụ thuộc DAL.
         var apiAssembly = typeof(EvidenceController).Assembly;
         var violations = apiAssembly.GetTypes()
             .Where(type => type.Namespace?.StartsWith("SOS.API.Controllers", StringComparison.Ordinal) == true
@@ -29,8 +33,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void Shared_DoesNotReferenceOtherProjects()
+    [TestCategory("UT121-41")]
+    public void UT121_41_CheckLayerDependency_SharedReferences_ExcludeApplicationLayers()
     {
+        // Arrange: Chuẩn bị liệt kê assembly được Shared tham chiếu.
+        // Act: Gọi Shared assemblies với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không phụ thuộc API, BLL hoặc DAL.
         var references = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly
             .GetReferencedAssemblies()
             .Select(assembly => assembly.Name ?? string.Empty)
@@ -42,8 +50,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void FeatureDtosAndValidators_LiveInBusinessLogic()
+    [TestCategory("UT121-42")]
+    public void UT121_42_CheckLayerDependency_AuthContracts_BelongToBusinessLayer()
     {
+        // Arrange: Chuẩn bị kiểm tra kiểu dữ liệu đăng nhập và validator.
+        // Act: Gọi Business contracts với dữ liệu của từng trường hợp.
+        // Assert: Xác minh cả hai thuộc BLL.
         var bll = typeof(IEvidenceService).Assembly;
         var shared = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly;
 
@@ -53,8 +65,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void BusinessExceptions_AreNotInShared()
+    [TestCategory("UT121-43")]
+    public void UT121_43_CheckLayerDependency_BusinessExceptions_AreAbsentFromShared()
     {
+        // Arrange: Chuẩn bị kiểm tra các kiểu lỗi xác thực.
+        // Act: Gọi Business exceptions với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không tìm thấy lỗi nghiệp vụ trong Shared.
         var shared = typeof(SOS.Shared.Responses.ApiResponse<>).Assembly;
 
         Assert.IsNull(shared.GetType("SOS.Shared.Exceptions.AuthenticationFailedException"));
@@ -62,8 +78,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void BusinessLogic_DoesNotReferenceAspNetCore()
+    [TestCategory("UT121-44")]
+    public void UT121_44_CheckLayerDependency_BusinessLayer_DoesNotRequireAspNet()
     {
+        // Arrange: Chuẩn bị kiểm tra assembly được BLL tham chiếu.
+        // Act: Gọi Business references với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không có ASP.NET Core.
         var references = typeof(IEvidenceService).Assembly
             .GetReferencedAssemblies()
             .Select(assembly => assembly.Name ?? string.Empty)
@@ -74,8 +94,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void BusinessLogic_DoesNotReferenceInfrastructureImplementations()
+    [TestCategory("UT121-45")]
+    public void UT121_45_CheckLayerDependency_BusinessLayer_ExcludesInfrastructureLibraries()
     {
+        // Arrange: Chuẩn bị kiểm tra thư viện hạ tầng của BLL.
+        // Act: Gọi Business references với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không tham chiếu trực tiếp thư viện hạ tầng.
         var references = typeof(IEvidenceService).Assembly
             .GetReferencedAssemblies()
             .Select(assembly => assembly.Name ?? string.Empty)
@@ -88,8 +112,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void ViolationBehaviorController_SeparatesViewerAndAdministratorRoles()
+    [TestCategory("UT121-46")]
+    public void UT121_46_CheckViolationBehaviorRoles_ReadAndWrite_UseDistinctPermissions()
     {
+        // Arrange: Chuẩn bị kiểm tra quyền đọc và ghi hành vi vi phạm.
+        // Act: Gọi Get / GetById / Create / Update / Delete với dữ liệu của từng trường hợp.
+        // Assert: Xác minh vai trò chỉnh sửa chỉ có quản trị viên.
         var get = typeof(ViolationBehaviorsController).GetMethod("Get")!;
         var getById = typeof(ViolationBehaviorsController).GetMethod("GetById")!;
         var create = typeof(ViolationBehaviorsController).GetMethod("Create")!;
@@ -105,8 +133,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void PenaltyController_SeparatesViewerAndAdministratorRoles()
+    [TestCategory("UT121-47")]
+    public void UT121_47_CheckPenaltyRoles_ReadAndWrite_UseDistinctPermissions()
     {
+        // Arrange: Chuẩn bị kiểm tra quyền đọc và sửa hình phạt.
+        // Act: Gọi Get / GetById / Create / Update / Delete với dữ liệu của từng trường hợp.
+        // Assert: Xác minh vai trò chỉnh sửa chỉ có quản trị viên.
         var get = typeof(PenaltiesController).GetMethod("Get")!;
         var create = typeof(PenaltiesController).GetMethod("Create")!;
         var update = typeof(PenaltiesController).GetMethod("Update")!;
@@ -122,8 +154,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void CredibilityAccessRulesController_IsAdministratorOnly()
+    [TestCategory("UT121-48")]
+    public void UT121_48_CheckCredibilityRuleRoles_AdminController_HasNoAnonymousAction()
     {
+        // Arrange: Chuẩn bị kiểm tra quyền quản trị quy tắc uy tín.
+        // Act: Gọi Authorization metadata với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ quản trị viên truy cập và không có truy cập ẩn danh.
         var authorize = typeof(CredibilityAccessRulesController)
             .GetCustomAttributes(typeof(AuthorizeAttribute), true)
             .Cast<AuthorizeAttribute>()
@@ -146,8 +182,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void Shared_DoesNotReferenceApplicationLayers()
+    [TestCategory("UT121-49")]
+    public void UT121_49_CheckLayerDependency_SharedAssembly_ExcludesBusinessAndStorage()
     {
+        // Arrange: Chuẩn bị kiểm tra assembly chứa ApiResponse.
+        // Act: Gọi Shared assemblies với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không tham chiếu tầng ứng dụng hoặc lưu trữ.
         var references = typeof(ApiResponse<>).Assembly
             .GetReferencedAssemblies()
             .Select(assembly => assembly.Name ?? string.Empty)
@@ -159,8 +199,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void FeatureDtos_AreOwnedByBusinessLogic_NotShared()
+    [TestCategory("UT121-50")]
+    public void UT121_50_CheckLayerDependency_FeatureDto_ExistsOnlyInBusinessLayer()
     {
+        // Arrange: Chuẩn bị kiểm tra sở hữu DTO của tính năng.
+        // Act: Gọi Feature contracts với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không đặt hợp đồng nghiệp vụ trong Shared.
         Assert.AreEqual("SOS.BLL", typeof(LoginRequest).Assembly.GetName().Name);
 
         var sharedFeatureContracts = typeof(ApiResponse<>).Assembly
@@ -175,8 +219,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void CheckpointRepository_DoesNotExposeEfEntities()
+    [TestCategory("UT121-51")]
+    public void UT121_51_CheckLayerDependency_CheckpointRepository_HidesEfEntities()
     {
+        // Arrange: Chuẩn bị kiểm tra chữ ký kho checkpoint.
+        // Act: Gọi ICheckpointRepository với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không công khai kiểu EF hoặc kế thừa kho thực thể chung.
         var exposedEntityTypes = typeof(ICheckpointRepository)
             .GetMethods()
             .SelectMany(method => method.GetParameters()
@@ -193,8 +241,12 @@ public sealed class LayerDependencyTests
     }
 
     [TestMethod]
-    public void LiveLocationStoreImplementation_LivesInDataAccess()
+    [TestCategory("UT121-52")]
+    public void UT121_52_CheckLayerDependency_LiveLocationStore_ResidesInDataAccess()
     {
+        // Arrange: Chuẩn bị kiểm tra kiểu cài đặt kho vị trí.
+        // Act: Gọi InMemoryLiveLocationStore với dữ liệu của từng trường hợp.
+        // Assert: Xác minh cài đặt thuộc tầng truy cập dữ liệu.
         Assert.AreEqual(
             "SOS.DAL",
             typeof(SOS.DAL.Repositories.Implementations.InMemoryLiveLocationStore)

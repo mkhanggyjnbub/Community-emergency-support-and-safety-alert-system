@@ -16,7 +16,8 @@ namespace SOS.Tests.Services;
 public sealed class PushTokenLifecycleTests
 {
     [TestMethod]
-    public async Task FirebaseSender_WithoutProjectConfiguration_ReturnsFailureWithoutSending()
+    [TestCategory("UT361-01")]
+    public async Task UT361_01_FirebaseAdminNotificationPushSender_WithoutProjectConfiguration_ReturnsFailureWithoutSending()
     {
         var devices = new Mock<ILoginDeviceRepository>();
         var sender = new FirebaseAdminNotificationPushSender(
@@ -34,8 +35,8 @@ public sealed class PushTokenLifecycleTests
     }
 
     [TestMethod]
-    [DataRow(AuthConstants.UserLoginType, false)]
-    [DataRow(AuthConstants.StaffLoginType, true)]
+    [DataRow(AuthConstants.UserLoginType, false, DisplayName = "UT282_02_RegisterPushTokenAsync_RegisterAndUnregisterAreBoundToAuthenticatedSessionAndOwnerUSERFalse_RegisterAndUnregisterAreBoundToAuthenticatedSessionAndOwnerUSERFalse")]
+    [DataRow(AuthConstants.StaffLoginType, true, DisplayName = "UT282_01_RegisterPushTokenAsync_RegisterAndUnregisterAreBoundToAuthenticatedSessionAndOwnerSTAFFTrue_RegisterAndUnregisterAreBoundToAuthenticatedSessionAndOwnerSTAFFTrue")]
     public async Task RegisterAndUnregister_AreBoundToAuthenticatedSessionAndOwner(string loginType, bool isStaff)
     {
         var ownerId = Guid.CreateVersion7();

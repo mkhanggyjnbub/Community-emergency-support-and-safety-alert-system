@@ -2,6 +2,14 @@ import 'package:community_emergency_sos/services/notification_permission_service
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "enabled Android app and channel do not show the guide": "[UT510-03] NotificationPermissionService_TheGuide_ShowTheGuide",
+  "disabled app notifications open app settings": "[UT510-01] NotificationPermissionService_DisabledAppNotificationsOpenAppSettings_DisabledAppNotificationsOpenAppSettings",
+  "disabled emergency channel opens channel settings": "[UT510-02] NotificationPermissionService_DisabledEmergencyChannelOpensChannelSettings_DisabledEmergencyChannelOpensChannelSettings"
+};
+
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,7 +24,7 @@ void main() {
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  test('enabled Android app and channel do not show the guide', () async {
+  test(reportCaseTitle('enabled Android app and channel do not show the guide', reportTitles), () async {
     messenger.setMockMethodCallHandler(channel, (call) async => true);
     final service = NotificationPermissionService(
       settingsChannel: channel,
@@ -26,7 +34,7 @@ void main() {
     expect(await service.shouldGuide(), isFalse);
   });
 
-  test('disabled app notifications open app settings', () async {
+  test(reportCaseTitle('disabled app notifications open app settings', reportTitles), () async {
     final methods = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       methods.add(call.method);
@@ -43,7 +51,7 @@ void main() {
     expect(methods, isNot(contains('openChannelSettings')));
   });
 
-  test('disabled emergency channel opens channel settings', () async {
+  test(reportCaseTitle('disabled emergency channel opens channel settings', reportTitles), () async {
     final methods = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       methods.add(call.method);

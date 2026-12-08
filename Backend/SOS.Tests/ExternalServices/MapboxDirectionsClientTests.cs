@@ -8,7 +8,8 @@ namespace SOS.Tests.ExternalServices;
 public sealed class MapboxDirectionsClientTests
 {
     [TestMethod]
-    public async Task GetRouteAsync_RequestsStepsAndMapsGeometryDurationAndManeuvers()
+    [TestCategory("UT366-01")]
+    public async Task UT366_01_GetRoutesAsync_GetRouteAsyncRequestsStepsAndMapsGeometryDurationAndManeuvers_GetRouteAsyncRequestsStepsAndMapsGeometryDurationAndManeuvers()
     {
         const string responseJson = """
             {
@@ -60,7 +61,8 @@ public sealed class MapboxDirectionsClientTests
     }
 
     [TestMethod]
-    public async Task GetRoutesAsync_RequestsAndMapsAlternativeRoutes()
+    [TestCategory("UT366-02")]
+    public async Task UT366_02_GetRoutesAsync_GetRoutesAsyncRequestsAndMapsAlternativeRoutes_GetRoutesAsyncRequestsAndMapsAlternativeRoutes()
     {
         const string responseJson = """
             {

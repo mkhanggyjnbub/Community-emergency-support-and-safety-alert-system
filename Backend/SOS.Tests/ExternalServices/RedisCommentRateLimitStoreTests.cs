@@ -21,8 +21,11 @@ public sealed class RedisCommentRateLimitStoreTests
         _connection.SetupGet(item => item.IsConnected).Returns(false);
     }
 
+    // Chức năng: đặt chỗ quota bình luận trên Redis. Arrange: script hết thời gian ở cả hai lần gọi.
+    // Act: đặt chỗ. Assert: thử lại một lần rồi báo Unavailable, không cấp quota giả.
     [TestMethod]
-    public async Task TryReserveAsync_Timeout_RetriesOnceThenReturnsUnavailable()
+    [TestCategory("UT358-01")]
+    public async Task UT358_01_RedisCommentRateLimitStore_RedisTimeout_RetriesThenReportsUnavailable()
     {
         _database.Setup(item => item.ScriptEvaluateAsync(
                 It.IsAny<string>(), It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()))
@@ -37,8 +40,11 @@ public sealed class RedisCommentRateLimitStoreTests
             It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()), Times.Exactly(2));
     }
 
+    // Chức năng: đặt chỗ quota sau timeout không rõ kết quả. Arrange: lần đầu timeout, lần sau Redis trả Accepted.
+    // Act: thử lại. Assert: giữ nguyên reservation ID và dùng namespace môi trường.
     [TestMethod]
-    public async Task TryReserveAsync_AmbiguousTimeout_RetriesWithSameIdAndEnvironmentNamespace()
+    [TestCategory("UT358-02")]
+    public async Task UT358_02_RedisCommentRateLimitStore_AmbiguousTimeout_ReusesReservationId()
     {
         var calls = new List<(RedisKey[] Keys, RedisValue[] Values)>();
         _database.Setup(item => item.ScriptEvaluateAsync(
@@ -59,8 +65,11 @@ public sealed class RedisCommentRateLimitStoreTests
         StringAssert.StartsWith(result.Reservation!.UserKey, "sos:test:comment:v2:");
     }
 
+    // Chức năng: gia hạn reservation. Arrange: kết nối Redis bị ngắt.
+    // Act: gọi renew. Assert: báo tạm không khả dụng, không kết luận sai rằng lease đã mất.
     [TestMethod]
-    public async Task RenewAsync_ConnectionFailure_ReturnsTemporarilyUnavailableWithoutClaimingLeaseLost()
+    [TestCategory("UT358-03")]
+    public async Task UT358_03_RedisCommentRateLimitStore_ConnectionFails_ReportsTemporaryUnavailable()
     {
         _database.Setup(item => item.ScriptEvaluateAsync(
                 It.IsAny<string>(), It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()))
@@ -74,8 +83,11 @@ public sealed class RedisCommentRateLimitStoreTests
             It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()), Times.Once);
     }
 
+    // Chức năng: hoàn tất quota sau khi lưu bình luận. Arrange: Redis trả lỗi I/O ở cả hai lần gọi.
+    // Act: gửi complete với cùng reservation. Assert: thử lại cùng ID và báo chưa xác nhận.
     [TestMethod]
-    public async Task CompleteAsync_AmbiguousIoFailure_RetriesSameReservationThenRemainsUnconfirmed()
+    [TestCategory("UT358-04")]
+    public async Task UT358_04_RedisCommentRateLimitStore_AmbiguousIoFailure_RetriesWithoutConfirming()
     {
         _database.Setup(item => item.ScriptEvaluateAsync(
                 It.IsAny<string>(), It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()))
@@ -92,8 +104,11 @@ public sealed class RedisCommentRateLimitStoreTests
             It.IsAny<CommandFlags>()), Times.Exactly(2));
     }
 
+    // Chức năng: trả reservation khi thao tác bình luận thất bại. Arrange: Redis trả lỗi I/O hai lần.
+    // Act: gọi release. Assert: thử lại một lần và để lease tự hết hạn nếu vẫn lỗi.
     [TestMethod]
-    public async Task ReleaseAsync_TransientFailure_RetriesThenReliesOnLeaseExpiry()
+    [TestCategory("UT358-05")]
+    public async Task UT358_05_RedisCommentRateLimitStore_TransientFailure_RetriesBeforeLeaseExpiry()
     {
         _database.Setup(item => item.ScriptEvaluateAsync(
                 It.IsAny<string>(), It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()))

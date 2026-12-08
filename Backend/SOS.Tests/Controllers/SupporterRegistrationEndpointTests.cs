@@ -11,6 +11,7 @@ using SOS.BLL.DTOs.SupporterRegistration;
 using SOS.BLL.Services.Interfaces;
 namespace SOS.Tests.Controllers;
 [TestClass]
+[TestCategory("Integration")]
 public sealed class SupporterRegistrationEndpointTests
 {
     [TestMethod]

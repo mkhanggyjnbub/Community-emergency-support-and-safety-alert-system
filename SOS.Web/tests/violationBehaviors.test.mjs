@@ -1,3 +1,11 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "lists violation behaviors with filters and administrator token": "[UT587-01] List_ListsViolationBehaviorsWithFiltersAndAdministratorToken_ListsViolationBehaviorsWithFiltersAndAdministratorToken",
+  "creates a normalized violation behavior": "[UT586-01] Create_ANormalizedViolationBehavior_CreatesANormalizedViolationBehavior",
+  "updates and deletes the selected behavior": "[UT589-01] Update_AndDeletesTheSelectedBehavior_UpdatesAndDeletesTheSelectedBehavior",
+  "rejects an invalid list contract and preserves API errors": "[UT587-02] List_AnInvalidListContractAndPreservesAPIErrors_RejectsAnInvalidListContractAndPreservesAPIErrors"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -26,7 +34,7 @@ function json(body, status = 200) {
   });
 }
 
-test("administrator page uses audience tabs without search or filters", async () => {
+test(reportCaseTitle("administrator page uses audience tabs without search or filters", reportTitles), async () => {
   const page = await readFile(
     new URL("../pages/admin/violation-behaviors.html", import.meta.url),
     "utf8",
@@ -38,7 +46,7 @@ test("administrator page uses audience tabs without search or filters", async ()
   assert.doesNotMatch(page, /data-filter-form|type="search"|>Filters</);
 });
 
-test("builds and splits audience-prefixed behavior codes", () => {
+test(reportCaseTitle("builds and splits audience-prefixed behavior codes", reportTitles), () => {
   assert.equal(composeBehaviorCode("customer", "fake_sos"), "CUSTOMER_FAKE_SOS");
   assert.equal(composeBehaviorCode("supporter", "SUPPORTER_ABANDON_MISSION"),
     "SUPPORTER_ABANDON_MISSION");
@@ -48,7 +56,7 @@ test("builds and splits audience-prefixed behavior codes", () => {
   });
 });
 
-test("lists violation behaviors with filters and administrator token", async () => {
+test(reportCaseTitle("lists violation behaviors with filters and administrator token", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -85,7 +93,7 @@ test("lists violation behaviors with filters and administrator token", async () 
   assert.equal(result.items[0].behaviorCode, "FALSE_SOS");
 });
 
-test("creates a normalized violation behavior", async () => {
+test(reportCaseTitle("creates a normalized violation behavior", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -117,7 +125,7 @@ test("creates a normalized violation behavior", async () => {
   assert.equal(created.behaviorId, "behavior-1");
 });
 
-test("updates and deletes the selected behavior", async () => {
+test(reportCaseTitle("updates and deletes the selected behavior", reportTitles), async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -148,7 +156,7 @@ test("updates and deletes the selected behavior", async () => {
   assert.equal(deleted.action, "deactivated");
 });
 
-test("rejects an invalid list contract and preserves API errors", async () => {
+test(reportCaseTitle("rejects an invalid list contract and preserves API errors", reportTitles), async () => {
   globalThis.fetch = async () => json({ success: true, data: { items: null } });
   await assert.rejects(violationBehaviorService.list(), /Unexpected violation behavior list/);
 

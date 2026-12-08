@@ -38,8 +38,11 @@ public sealed class CommentRateLimitControllerTests
                     false));
     }
 
+    // Chức năng: tạo bình luận qua API. Arrange: người dùng đủ điểm uy tín và service trả bình luận.
+    // Act: gọi POST tạo bình luận. Assert: controller kiểm tra và dự trữ lượt sử dụng đúng một lần.
     [TestMethod]
-    public async Task Create_ChecksCurrentCredibilityBeforeCreatingComment()
+    [TestCategory("UT169-01")]
+    public async Task UT169_01_Create_EligibleCredibility_ReservesUsageBeforeCreating()
     {
         _comments
             .Setup(item => item.CreateAsync(
@@ -62,8 +65,11 @@ public sealed class CommentRateLimitControllerTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Chức năng: tạo bình luận qua API. Arrange: điểm uy tín không đạt yêu cầu.
+    // Act: gọi POST tạo bình luận. Assert: trả lỗi quyền truy cập và không gọi service lưu bình luận.
     [TestMethod]
-    public async Task Create_WhenCredibilityDenied_DoesNotCreateComment()
+    [TestCategory("UT169-02")]
+    public async Task UT169_02_Create_CredibilityDenied_RejectsWithoutPersisting()
     {
         var decision = new CredibilityAccessDecision(
             CredibilityFeatureCodes.CommentCreate,
@@ -94,11 +100,28 @@ public sealed class CommentRateLimitControllerTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Chức năng: trả lỗi giới hạn bình luận. Arrange: service yêu cầu chờ 30 giây.
+    // Act: gọi POST. Assert: body 429 và header Retry-After cùng ghi 30 giây.
     [TestMethod]
-    [DataRow(30, "seconds")]
-    [DataRow(2, "seconds")]
-    [DataRow(1, "second")]
-    public async Task Create_RateLimited_ReturnsStableBodyAndRetryAfterHeader(int seconds, string unit)
+    [TestCategory("UT169-03")]
+    public Task UT169_03_Create_ThirtySecondRateLimit_ReturnsMatchingBodyAndHeader() =>
+        AssertRateLimitedResponseAsync(30, "seconds");
+
+    // Chức năng: trả lỗi giới hạn bình luận. Arrange: service yêu cầu chờ 2 giây.
+    // Act: gọi POST. Assert: body 429 và header Retry-After cùng ghi 2 giây với đơn vị số nhiều.
+    [TestMethod]
+    [TestCategory("UT169-04")]
+    public Task UT169_04_Create_TwoSecondRateLimit_ReturnsPluralBodyAndHeader() =>
+        AssertRateLimitedResponseAsync(2, "seconds");
+
+    // Chức năng: trả lỗi giới hạn bình luận. Arrange: service yêu cầu chờ 1 giây.
+    // Act: gọi POST. Assert: body 429 và header Retry-After cùng ghi 1 giây với đơn vị số ít.
+    [TestMethod]
+    [TestCategory("UT169-05")]
+    public Task UT169_05_Create_OneSecondRateLimit_ReturnsSingularBodyAndHeader() =>
+        AssertRateLimitedResponseAsync(1, "second");
+
+    private async Task AssertRateLimitedResponseAsync(int seconds, string unit)
     {
         _comments
             .Setup(item => item.CreateAsync(
@@ -123,8 +146,11 @@ public sealed class CommentRateLimitControllerTests
         Assert.AreEqual(seconds.ToString(), controller.Response.Headers.RetryAfter.ToString());
     }
 
+    // Chức năng: trả lỗi bình luận trùng. Arrange: service ném DuplicateCommentException.
+    // Act: gọi POST trên vùng nguy hiểm. Assert: trả 409 với mã DUPLICATE_COMMENT ổn định.
     [TestMethod]
-    public async Task Create_Duplicate_ReturnsConflictWithStableCode()
+    [TestCategory("UT169-06")]
+    public async Task UT169_06_Create_DuplicateContent_ReturnsStableConflictCode()
     {
         _comments
             .Setup(item => item.CreateAsync(
@@ -145,8 +171,11 @@ public sealed class CommentRateLimitControllerTests
         Assert.IsNull(body.RetryAfterSeconds);
     }
 
+    // Chức năng: xử lý lỗi quota khi Redis ngừng hoạt động. Arrange: service báo không thể xác nhận hạn mức.
+    // Act: gọi POST. Assert: trả 503 với mã COMMENT_RATE_LIMIT_UNAVAILABLE.
     [TestMethod]
-    public async Task Create_RedisUnavailable_ReturnsStableServiceUnavailableBody()
+    [TestCategory("UT169-07")]
+    public async Task UT169_07_Create_RateLimitUnavailable_ReturnsStableServiceError()
     {
         _comments.Setup(item => item.CreateAsync(
                 _userId, It.IsAny<CreateCommentRequest>(), It.IsAny<CancellationToken>()))

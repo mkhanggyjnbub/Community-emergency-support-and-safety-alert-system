@@ -17,8 +17,11 @@ public sealed class FallbackCommentRateLimitStoreTests
         public void Advance(int seconds) => Now = Now.AddSeconds(seconds);
     }
 
+    // Chức năng: chọn store quota bình luận. Arrange: Redis trả Accepted.
+    // Act: đặt chỗ. Assert: dùng reservation Redis và không chuyển sang bộ nhớ.
     [TestMethod]
-    public async Task RedisAvailable_UsesRedisReservation()
+    [TestCategory("UT356-01")]
+    public async Task UT356_01_FallbackCommentRateLimitStore_RedisAvailable_UsesRedisReservation()
     {
         var database = new Mock<IDatabase>();
         database.Setup(item => item.ScriptEvaluateAsync(It.IsAny<string>(), It.IsAny<RedisKey[]>(),
@@ -42,8 +45,11 @@ public sealed class FallbackCommentRateLimitStoreTests
             It.IsAny<RedisKey[]>(), It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()), Times.Once);
     }
 
+    // Chức năng: dự phòng quota khi Redis lỗi. Arrange: Redis ngắt kết nối và đồng hồ giả.
+    // Act: gửi bình luận qua nhiều mốc. Assert: cooldown, quota, chống trùng và cửa sổ dự phòng được giữ nguyên.
     [TestMethod]
-    public async Task RedisUnavailable_UsesMemoryAndRetainsCooldownQuotaAndDuplicateRules()
+    [TestCategory("UT356-02")]
+    public async Task UT356_02_FallbackCommentRateLimitStore_RedisUnavailable_PreservesRulesInMemory()
     {
         var clock = new TestClock();
         var database = new Mock<IDatabase>();
@@ -60,7 +66,7 @@ public sealed class FallbackCommentRateLimitStoreTests
         var user = Guid.NewGuid();
         var target = Guid.NewGuid();
         CommentRateLimitRequest Request(int number) => new(user, "checkpoint", target,
-            $"hash-{number}", 3, 5, 60, 600, 30);
+            $"hash-{number}", 3, 5, 60, 600, 30, PerTargetLimit: 10);
 
         var first = await store.TryReserveAsync(Request(0));
         Assert.AreEqual(CommentRateLimitOutcome.Accepted, first.Outcome);
@@ -86,13 +92,20 @@ public sealed class FallbackCommentRateLimitStoreTests
         Assert.AreEqual(30, quota.RetryAfterSeconds);
         clock.Advance(46);
         Assert.AreEqual(CommentRateLimitOutcome.Accepted, (await store.TryReserveAsync(Request(5))).Outcome);
-        // The user stays on the fallback while its duplicate window is active.
+        // Người dùng vẫn ở store dự phòng trong cửa sổ quota dài nhất là 24 giờ.
+        database.Verify(item => item.ScriptEvaluateAsync(It.IsAny<string>(), It.IsAny<RedisKey[]>(),
+            It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()), Times.Once);
+        clock.Advance(601);
+        Assert.AreEqual(CommentRateLimitOutcome.Accepted, (await store.TryReserveAsync(Request(6))).Outcome);
         database.Verify(item => item.ScriptEvaluateAsync(It.IsAny<string>(), It.IsAny<RedisKey[]>(),
             It.IsAny<RedisValue[]>(), It.IsAny<CommandFlags>()), Times.Once);
     }
 
+    // Chức năng: hoàn tất quota trong bộ nhớ. Arrange: reservation đã được commit.
+    // Act: hoàn tất lại và xóa marker trùng. Assert: không đếm hai lần; sau cooldown có thể đặt chỗ mới.
     [TestMethod]
-    public async Task MemoryCompletion_IsIdempotentAndDeletionClearsOnlyDuplicateMarker()
+    [TestCategory("UT356-03")]
+    public async Task UT356_03_FallbackCommentRateLimitStore_RepeatedCompletion_RemainsIdempotent()
     {
         var clock = new TestClock();
         var store = new InMemoryCommentRateLimitStore(clock);

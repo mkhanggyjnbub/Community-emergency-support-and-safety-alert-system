@@ -393,14 +393,18 @@ class SessionProvider extends ChangeNotifier {
       }
     }
     _signingOut = true;
+    // Đánh dấu phiên cũ hết hiệu lực trước mọi bước bất đồng bộ của đăng xuất.
+    // Một phiên đăng nhập mới không được bị thao tác xóa của phiên cũ ghi đè.
+    final version = ++_sessionVersion;
     try {
       await beforeSignOut?.call();
     } catch (_) {
       // Local sign-out must continue if push token removal cannot reach the API.
     }
-    final version = ++_sessionVersion;
+    if (_disposed || version != _sessionVersion) return;
     if (auth != null) {
       final token = await _repository.readAccessToken();
+      if (_disposed || version != _sessionVersion) return;
       if (token != null) {
         try {
           await auth.logout(token);

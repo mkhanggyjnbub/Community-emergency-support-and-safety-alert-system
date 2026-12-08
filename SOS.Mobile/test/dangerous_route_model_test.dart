@@ -1,8 +1,17 @@
 import 'package:community_emergency_sos/models/dangerous_route_model.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "parses a two-point dangerous route and ownership state": "[UT417-03] DangerousRouteGeometryAndIdentity_ParsesATwoPointDangerousRouteAndOwnershipState_ParsesATwoPointDangerousRouteAndOwnershipState",
+  "rejects a route whose two points are identical": "[UT417-04] DangerousRouteGeometryAndIdentity_ARouteWhoseTwoPointsAreIdentical_RejectsARouteWhoseTwoPointsAreIdentical",
+  "detects dangerous routes sharing the same road segment": "[UT417-02] DangerousRouteGeometryAndIdentity_DetectsDangerousRoutesSharingTheSameRoadSegment_DetectsDangerousRoutesSharingTheSameRoadSegment",
+  "calculates distance from a user to the route path": "[UT417-01] DangerousRouteGeometryAndIdentity_CalculatesDistanceFromAUserToTheRoutePath_CalculatesDistanceFromAUserToTheRoutePath"
+};
+
 
 void main() {
-  test('parses a two-point dangerous route and ownership state', () {
+  test(reportCaseTitle('parses a two-point dangerous route and ownership state', reportTitles), () {
     final route = DangerousRouteModel.fromJson({
       'routeId': 'route-1',
       'routeName': 'Flooded road',
@@ -36,7 +45,7 @@ void main() {
     );
   });
 
-  test('rejects a route whose two points are identical', () {
+  test(reportCaseTitle('rejects a route whose two points are identical', reportTitles), () {
     final route = DangerousRouteModel(
       id: 'route-1',
       name: 'Invalid',
@@ -52,7 +61,7 @@ void main() {
     expect(route.hasValidCoordinates, isFalse);
   });
 
-  test('detects dangerous routes sharing the same road segment', () {
+  test(reportCaseTitle('detects dangerous routes sharing the same road segment', reportTitles), () {
     DangerousRouteModel route(String id, List<DangerousRoutePoint> path) =>
         DangerousRouteModel(
           id: id,
@@ -85,7 +94,7 @@ void main() {
     expect(first.overlaps(separate), isFalse);
   });
 
-  test('calculates distance from a user to the route path', () {
+  test(reportCaseTitle('calculates distance from a user to the route path', reportTitles), () {
     final route = DangerousRouteModel(
       id: 'route-1',
       name: 'Flooded road',

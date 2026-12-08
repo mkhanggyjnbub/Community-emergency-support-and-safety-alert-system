@@ -15,6 +15,7 @@ using SOS.DAL.Repositories.Models;
 using SOS.Shared.Constants;
 namespace SOS.Tests.Controllers;
 [TestClass]
+[TestCategory("Integration")]
 public sealed class ReportDetailEndpointTests
 {
     [TestMethod]

@@ -7,6 +7,14 @@ import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:community_emergency_sos/data/remote/profile_api.dart';
 import 'package:community_emergency_sos/data/repositories/profile_repository.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "profile maps ClientException to safe network feedback": "[UT405-01] ProfileReadFailureMapping_ProfileMapsClientExceptionToSafeNetworkFeedback_ProfileMapsClientExceptionToSafeNetworkFeedback",
+  "profile maps SocketException to safe network feedback": "[UT405-02] ProfileReadFailureMapping_ProfileMapsSocketExceptionToSafeNetworkFeedback_ProfileMapsSocketExceptionToSafeNetworkFeedback",
+  "profile maps TimeoutException to safe network feedback": "[UT405-03] ProfileReadFailureMapping_ProfileMapsTimeoutExceptionToSafeNetworkFeedback_ProfileMapsTimeoutExceptionToSafeNetworkFeedback"
+};
+
 
 void main() {
   for (final error in [
@@ -17,7 +25,7 @@ void main() {
     TimeoutException('internal timeout'),
   ]) {
     test(
-      'profile maps ${error.runtimeType} to safe network feedback',
+      reportCaseTitle('profile maps ${error.runtimeType} to safe network feedback', reportTitles),
       () async {
         final client = ApiClient(
           backgroundClient: MockClient((_) async => throw error),

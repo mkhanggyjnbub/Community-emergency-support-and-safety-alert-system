@@ -10,6 +10,28 @@ import 'package:community_emergency_sos/services/storage_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mocktail/mocktail.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "[UT062-08] TrackSOS_AcknowledgedServerId_UpdatesRemoteWithoutCreateOutbox": "[UT403-01] UpdateLocation_AcknowledgedServerId_UpdatesRemoteWithoutCreateOutbox",
+  "[UT062-09] TrackSOS_ForeignOrUnacknowledgedRequest_RejectsWithoutRemoteCall": "[UT403-02] UpdateLocation_ForeignOrUnacknowledgedRequest_RejectsWithoutRemoteCall",
+  "[UT062-01] TriggerSOS_PendingCreate_SyncsAndMarksSuccess": "[UT062-01] TrySyncRequest_PendingCreate_SyncsAndMarksSuccess",
+  "[UT062-02] TriggerSOS_MissingOrForeignOwner_PausesWithoutCreate": "[UT062-02] TrySyncRequest_MissingOrForeignOwner_PausesWithoutCreate",
+  "[UT062-03] TriggerSOS_MissingLocalRequest_StopsBeforeOwnerLookup": "[UT062-03] TrySyncRequest_MissingLocalRequest_StopsBeforeOwnerLookup",
+  "[UT062-04] TriggerSOS_ExpiredSession_MarksAuthRequired": "[UT062-04] TrySyncRequest_ExpiredSession_MarksAuthRequired",
+  "[UT062-05] TriggerSOS_Timeout_StoresRetryableError": "[UT062-05] TrySyncRequest_Timeout_StoresRetryableError",
+  "[UT062-07] TriggerSOS_ConnectionFailure_HidesRawEndpointDetails": "[UT062-07] TrySyncRequest_ConnectionFailure_HidesRawEndpointDetails",
+  "[UT062-06] TriggerSOS_PermanentFailure_MarksCreateAndCloseFailed": "[UT062-06] TrySyncRequest_PermanentFailure_MarksCreateAndCloseFailed",
+  "[UT063-01] CancelSOS_OwnedServerRequest_ClosesAndMarksSuccess": "[UT063-01] TrySyncClose_OwnedServerRequest_ClosesAndMarksSuccess",
+  "[UT063-02] CancelSOS_UnacknowledgedRequest_CreatesBeforeClose": "[UT063-02] TrySyncClose_UnacknowledgedRequest_CreatesBeforeClose",
+  "[UT063-03] CancelSOS_PermanentCreateFailure_StopsBeforeClose": "[UT063-03] TrySyncClose_PermanentCreateFailure_StopsBeforeClose",
+  "[UT063-04] CancelSOS_ForeignOwner_PausesWithoutRemoteClose": "[UT063-04] TrySyncClose_ForeignOwner_PausesWithoutRemoteClose",
+  "[UT063-05] CancelSOS_Timeout_StoresRetryableError": "[UT063-05] TrySyncClose_Timeout_StoresRetryableError",
+  "[UT064-01] TriggerAndCancelSOS_PendingCreateAndClose_ReturnsProcessedCount": "[UT064-01] SynchronizePendingRequests_PendingCreateAndClose_ReturnsProcessedCount",
+  "[UT064-02] TriggerAndCancelSOS_MissingUser_SkipsPendingQueue": "[UT064-02] SynchronizePendingRequests_MissingUser_SkipsPendingQueue",
+  "[UT064-03] TriggerAndCancelSOS_EmptyQueues_ReturnsZero": "[UT064-03] SynchronizePendingRequests_EmptyQueues_ReturnsZero"
+};
+
 
 void main() {
   setUpAll(() {
@@ -18,8 +40,10 @@ void main() {
     registerFallbackValue(StateError('fallback'));
   });
 
+  // Chức năng UC-5.6 View SOS Tracking. Mục đích: kiểm tra SOS đã có mã server thuộc chủ hiện tại; kết quả mong đợi: gửi vị trí bằng mã server một lần và không ghi lại hàng đợi tạo.
+  // Arrange: chuẩn bị SOS đã có mã server thuộc chủ hiện tại; Act: gọi repository theo tình huống; Assert: gửi vị trí bằng mã server một lần và không ghi lại hàng đợi tạo.
   test(
-    'live location uses acknowledged server ID without changing the create outbox',
+    reportCaseTitle('[UT062-08] TrackSOS_AcknowledgedServerId_UpdatesRemoteWithoutCreateOutbox', reportTitles),
     () async {
       final request = _sos(serverSosId: 'server-1');
       final harness = _Harness(sos: request, user: _user());
@@ -54,8 +78,10 @@ void main() {
     },
   );
 
+  // Chức năng UC-5.6 View SOS Tracking. Mục đích: kiểm tra người dùng khác, SOS chưa có mã server hoặc SOS không tồn tại; kết quả mong đợi: báo StateError và không gọi API cập nhật vị trí.
+  // Arrange: chuẩn bị người dùng khác, SOS chưa có mã server hoặc SOS không tồn tại; Act: gọi repository theo tình huống; Assert: báo StateError và không gọi API cập nhật vị trí.
   test(
-    'live location rejects foreign users and SOS without acknowledgement',
+    reportCaseTitle('[UT062-09] TrackSOS_ForeignOrUnacknowledgedRequest_RejectsWithoutRemoteCall', reportTitles),
     () async {
       for (final harness in [
         _Harness(
@@ -88,7 +114,9 @@ void main() {
     },
   );
 
-  test('UT062-01 trySyncRequest marks a successful create', () async {
+  // Chức năng UC-5.2 Trigger SOS. Mục đích: kiểm tra SOS cục bộ chờ tạo và API trả mã server; kết quả mong đợi: đánh dấu đồng bộ thành công với mã server.
+  // Arrange: chuẩn bị SOS cục bộ chờ tạo và API trả mã server; Act: gọi repository theo tình huống; Assert: đánh dấu đồng bộ thành công với mã server.
+  test(reportCaseTitle('[UT062-01] TriggerSOS_PendingCreate_SyncsAndMarksSuccess', reportTitles), () async {
     final harness = _Harness(sos: _sos(), user: _user());
     harness.stubCreateClaim();
     when(() => harness.api.create(any())).thenAnswer((_) async => 'server-1');
@@ -107,8 +135,10 @@ void main() {
     ).called(1);
   });
 
+  // Chức năng UC-5.2 Trigger SOS. Mục đích: kiểm tra chưa đăng nhập hoặc người dùng không sở hữu SOS; kết quả mong đợi: đánh dấu cần xác thực và không gửi yêu cầu tạo.
+  // Arrange: chuẩn bị chưa đăng nhập hoặc người dùng không sở hữu SOS; Act: gọi repository theo tình huống; Assert: đánh dấu cần xác thực và không gửi yêu cầu tạo.
   test(
-    'UT062-02 trySyncRequest pauses work for a missing or foreign user',
+    reportCaseTitle('[UT062-02] TriggerSOS_MissingOrForeignOwner_PausesWithoutCreate', reportTitles),
     () async {
       for (final user in <UserModel?>[null, _user(id: 'other-user')]) {
         final harness = _Harness(sos: _sos(), user: user);
@@ -124,7 +154,9 @@ void main() {
     },
   );
 
-  test('UT062-03 trySyncRequest stops when the local SOS is missing', () async {
+  // Chức năng UC-5.2 Trigger SOS. Mục đích: kiểm tra không có SOS cục bộ; kết quả mong đợi: trả false trước khi đọc người dùng hoặc gọi API.
+  // Arrange: chuẩn bị không có SOS cục bộ; Act: gọi repository theo tình huống; Assert: trả false trước khi đọc người dùng hoặc gọi API.
+  test(reportCaseTitle('[UT062-03] TriggerSOS_MissingLocalRequest_StopsBeforeOwnerLookup', reportTitles), () async {
     final harness = _Harness(sos: null, user: _user());
 
     expect(await harness.repository.trySyncRequest('missing'), isFalse);
@@ -132,7 +164,9 @@ void main() {
     verifyNever(() => harness.api.create(any()));
   });
 
-  test('UT062-04 trySyncRequest maps HTTP 401 to AUTH_REQUIRED', () async {
+  // Chức năng UC-5.2 Trigger SOS. Mục đích: kiểm tra API tạo SOS trả HTTP 401; kết quả mong đợi: đánh dấu cần xác thực và không ghi lỗi thử lại.
+  // Arrange: chuẩn bị API tạo SOS trả HTTP 401; Act: gọi repository theo tình huống; Assert: đánh dấu cần xác thực và không ghi lỗi thử lại.
+  test(reportCaseTitle('[UT062-04] TriggerSOS_ExpiredSession_MarksAuthRequired', reportTitles), () async {
     final harness = _Harness(sos: _sos(), user: _user());
     harness.stubCreateClaim();
     when(
@@ -145,7 +179,9 @@ void main() {
     verifyNever(() => harness.dao.markSyncRetry(any(), any()));
   });
 
-  test('UT062-05 trySyncRequest stores a retryable timeout', () async {
+  // Chức năng UC-5.2 Trigger SOS. Mục đích: kiểm tra API tạo SOS hết thời gian chờ; kết quả mong đợi: ghi thông báo thử lại an toàn.
+  // Arrange: chuẩn bị API tạo SOS hết thời gian chờ; Act: gọi repository theo tình huống; Assert: ghi thông báo thử lại an toàn.
+  test(reportCaseTitle('[UT062-05] TriggerSOS_Timeout_StoresRetryableError', reportTitles), () async {
     final harness = _Harness(sos: _sos(), user: _user());
     harness.stubCreateClaim();
     final timeout = TimeoutException('Timed out.');
@@ -163,7 +199,9 @@ void main() {
     ).called(1);
   });
 
-  test('UT062-05b trySyncRequest hides raw connection details', () async {
+  // Chức năng UC-5.2 Trigger SOS. Mục đích: kiểm tra API ném lỗi kết nối chứa địa chỉ nội bộ; kết quả mong đợi: lưu thông báo thân thiện, không lộ địa chỉ hay tên exception.
+  // Arrange: chuẩn bị API ném lỗi kết nối chứa địa chỉ nội bộ; Act: gọi repository theo tình huống; Assert: lưu thông báo thân thiện, không lộ địa chỉ hay tên exception.
+  test(reportCaseTitle('[UT062-07] TriggerSOS_ConnectionFailure_HidesRawEndpointDetails', reportTitles), () async {
     final harness = _Harness(sos: _sos(), user: _user());
     harness.stubCreateClaim();
     final connectionError = http.ClientException(
@@ -185,8 +223,10 @@ void main() {
     expect(captured, isNot(contains('ClientException')));
   });
 
+  // Chức năng UC-5.2 Trigger SOS; UC-5.3 Cancel SOS. Mục đích: kiểm tra lỗi tạo SOS vĩnh viễn từ API; kết quả mong đợi: đánh dấu lỗi vĩnh viễn cho CREATE và UPDATE.
+  // Arrange: chuẩn bị lỗi tạo SOS vĩnh viễn từ API; Act: gọi repository theo tình huống; Assert: đánh dấu lỗi vĩnh viễn cho CREATE và UPDATE.
   test(
-    'UT062-06 trySyncRequest stores permanent create and close failures',
+    reportCaseTitle('[UT062-06] TriggerSOS_PermanentFailure_MarksCreateAndCloseFailed', reportTitles),
     () async {
       final harness = _Harness(sos: _sos(), user: _user());
       harness.stubCreateClaim();
@@ -206,7 +246,9 @@ void main() {
     },
   );
 
-  test('UT063-01 trySyncClose closes an owned server SOS', () async {
+  // Chức năng UC-5.3 Cancel SOS. Mục đích: kiểm tra SOS có mã server và thuộc chủ hiện tại; kết quả mong đợi: đóng SOS với lý do đã chọn và đánh dấu đồng bộ thành công.
+  // Arrange: chuẩn bị SOS có mã server và thuộc chủ hiện tại; Act: gọi repository theo tình huống; Assert: đóng SOS với lý do đã chọn và đánh dấu đồng bộ thành công.
+  test(reportCaseTitle('[UT063-01] CancelSOS_OwnedServerRequest_ClosesAndMarksSuccess', reportTitles), () async {
     final harness = _Harness(
       sos: _sos(serverSosId: 'server-1'),
       user: _user(),
@@ -236,8 +278,10 @@ void main() {
     verify(() => harness.dao.markCloseSyncSuccess('sos-1')).called(1);
   });
 
+  // Chức năng UC-5.3 Cancel SOS. Mục đích: kiểm tra SOS đã yêu cầu đóng nhưng chưa có mã server; kết quả mong đợi: tạo trên server trước rồi mới đóng.
+  // Arrange: chuẩn bị SOS đã yêu cầu đóng nhưng chưa có mã server; Act: gọi repository theo tình huống; Assert: tạo trên server trước rồi mới đóng.
   test(
-    'UT063-02 trySyncClose creates before closing when server ID is absent',
+    reportCaseTitle('[UT063-02] CancelSOS_UnacknowledgedRequest_CreatesBeforeClose', reportTitles),
     () async {
       final dao = _SosDaoMock();
       final api = _SosApiMock();
@@ -285,8 +329,10 @@ void main() {
     },
   );
 
+  // Chức năng UC-5.3 Cancel SOS. Mục đích: kiểm tra lượt tạo trước đó lỗi vĩnh viễn; kết quả mong đợi: đánh dấu lỗi UPDATE vĩnh viễn và không gọi API đóng.
+  // Arrange: chuẩn bị lượt tạo trước đó lỗi vĩnh viễn; Act: gọi repository theo tình huống; Assert: đánh dấu lỗi UPDATE vĩnh viễn và không gọi API đóng.
   test(
-    'UT063-03 trySyncClose propagates a permanent create rejection',
+    reportCaseTitle('[UT063-03] CancelSOS_PermanentCreateFailure_StopsBeforeClose', reportTitles),
     () async {
       final harness = _Harness(sos: _sos(), user: _user());
       when(
@@ -315,7 +361,9 @@ void main() {
     },
   );
 
-  test('UT063-04 trySyncClose pauses a foreign owner close', () async {
+  // Chức năng UC-5.3 Cancel SOS. Mục đích: kiểm tra SOS thuộc người khác; kết quả mong đợi: đánh dấu cần xác thực và không gọi API đóng.
+  // Arrange: chuẩn bị SOS thuộc người khác; Act: gọi repository theo tình huống; Assert: đánh dấu cần xác thực và không gọi API đóng.
+  test(reportCaseTitle('[UT063-04] CancelSOS_ForeignOwner_PausesWithoutRemoteClose', reportTitles), () async {
     final harness = _Harness(
       sos: _sos(serverSosId: 'server-1'),
       user: _user(id: 'other-user'),
@@ -338,7 +386,9 @@ void main() {
     );
   });
 
-  test('UT063-05 trySyncClose stores a retryable timeout', () async {
+  // Chức năng UC-5.3 Cancel SOS. Mục đích: kiểm tra API đóng SOS hết thời gian chờ; kết quả mong đợi: ghi thông báo thử lại an toàn.
+  // Arrange: chuẩn bị API đóng SOS hết thời gian chờ; Act: gọi repository theo tình huống; Assert: ghi thông báo thử lại an toàn.
+  test(reportCaseTitle('[UT063-05] CancelSOS_Timeout_StoresRetryableError', reportTitles), () async {
     final harness = _Harness(
       sos: _sos(serverSosId: 'server-1'),
       user: _user(),
@@ -366,8 +416,10 @@ void main() {
     ).called(1);
   });
 
+  // Chức năng UC-5.2 Trigger SOS; UC-5.3 Cancel SOS. Mục đích: kiểm tra hai yêu cầu tạo và một yêu cầu đóng đang chờ; kết quả mong đợi: đồng bộ ba yêu cầu và trả số lượng ba.
+  // Arrange: chuẩn bị hai yêu cầu tạo và một yêu cầu đóng đang chờ; Act: gọi repository theo tình huống; Assert: đồng bộ ba yêu cầu và trả số lượng ba.
   test(
-    'UT064-01 synchronizePendingRequests counts creates and closes',
+    reportCaseTitle('[UT064-01] TriggerAndCancelSOS_PendingCreateAndClose_ReturnsProcessedCount', reportTitles),
     () async {
       final harness = _Harness(sos: _sos(), user: _user());
       when(
@@ -419,7 +471,9 @@ void main() {
     },
   );
 
-  test('UT064-02 synchronizePendingRequests skips without a user', () async {
+  // Chức năng UC-5.2 Trigger SOS; UC-5.3 Cancel SOS. Mục đích: kiểm tra không có người dùng đăng nhập; kết quả mong đợi: trả không và không đọc hàng đợi.
+  // Arrange: chuẩn bị không có người dùng đăng nhập; Act: gọi repository theo tình huống; Assert: trả không và không đọc hàng đợi.
+  test(reportCaseTitle('[UT064-02] TriggerAndCancelSOS_MissingUser_SkipsPendingQueue', reportTitles), () async {
     final harness = _Harness(sos: null, user: null);
 
     expect(await harness.repository.synchronizePendingRequests(), 0);
@@ -427,8 +481,10 @@ void main() {
     verifyNever(() => harness.dao.getReadySosIds(any()));
   });
 
+  // Chức năng UC-5.2 Trigger SOS; UC-5.3 Cancel SOS. Mục đích: kiểm tra các hàng đợi tạo và đóng đều rỗng; kết quả mong đợi: trả không và không gọi API.
+  // Arrange: chuẩn bị các hàng đợi tạo và đóng đều rỗng; Act: gọi repository theo tình huống; Assert: trả không và không gọi API.
   test(
-    'UT064-03 synchronizePendingRequests returns zero for empty queues',
+    reportCaseTitle('[UT064-03] TriggerAndCancelSOS_EmptyQueues_ReturnsZero', reportTitles),
     () async {
       final harness = _Harness(sos: null, user: _user());
       when(

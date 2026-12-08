@@ -7,6 +7,13 @@ import 'package:path/path.dart' as path;
 import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:community_emergency_sos/data/remote/profile_api.dart';
 import 'package:community_emergency_sos/data/repositories/profile_repository.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "profile upload sends authenticated multipart avatar and maps Cloudinary URL": "[UT404-02] ProfileAvatarUploadAndRetry_ProfileUploadSendsAuthenticatedMultipartAvatarAndMapsCloudinaryURL_ProfileUploadSendsAuthenticatedMultipartAvatarAndMapsCloudinaryURL",
+  "expired-token retry rebuilds the avatar stream without losing file bytes": "[UT404-01] ProfileAvatarUploadAndRetry_ExpiredTokenRetryRebuildsTheAvatarStreamWithoutLosingFileBytes_ExpiredTokenRetryRebuildsTheAvatarStreamWithoutLosingFileBytes"
+};
+
 
 class _MultipartClient extends http.BaseClient {
   _MultipartClient(this.handle);
@@ -61,7 +68,7 @@ void main() {
   });
 
   test(
-    'profile upload sends authenticated multipart avatar and maps Cloudinary URL',
+    reportCaseTitle('profile upload sends authenticated multipart avatar and maps Cloudinary URL', reportTitles),
     () async {
       final transport = _MultipartClient((request) async {
         expect(request.method, 'PUT');
@@ -91,7 +98,7 @@ void main() {
   );
 
   test(
-    'expired-token retry rebuilds the avatar stream without losing file bytes',
+    reportCaseTitle('expired-token retry rebuilds the avatar stream without losing file bytes', reportTitles),
     () async {
       var calls = 0;
       var refreshes = 0;

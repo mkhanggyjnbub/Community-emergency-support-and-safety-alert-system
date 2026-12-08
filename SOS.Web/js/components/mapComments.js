@@ -209,7 +209,7 @@ export function createMapComments(targetType, targetId, session, access = {}) {
         const created = await commentService.create(targetType, targetId, input.value);
         const updatedAccess = await access.onUsageRecorded?.();
         if (updatedAccess) renderAccessHint(updatedAccess);
-        startCooldown(created?.cooldownSeconds || 3);
+        startCooldown(created?.cooldownSeconds || 10);
         input.value = "";
         input.dispatchEvent(new Event("input"));
         await syncLoadedPages();

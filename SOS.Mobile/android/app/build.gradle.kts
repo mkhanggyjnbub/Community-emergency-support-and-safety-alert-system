@@ -42,7 +42,7 @@ val checkStaffFirebase by tasks.registering {
     doLast {
         check(firebaseConfigSupports(file("src/staff/google-services.json"), staffApplicationId) ||
             firebaseConfigSupports(legacyFirebase, staffApplicationId)) {
-            "Staff release requires src/staff/google-services.json with Android package $staffApplicationId."
+            "Staff push requires src/staff/google-services.json with Android package $staffApplicationId."
         }
     }
 }
@@ -236,6 +236,9 @@ tasks.matching { it.name == "preUserReleaseBuild" }.configureEach {
 }
 tasks.matching { it.name == "preStaffReleaseBuild" }.configureEach {
     dependsOn(checkStaffReleaseKey, checkReleaseConnection, checkStaffFirebase)
+}
+tasks.matching { it.name == "preStaffDebugBuild" }.configureEach {
+    dependsOn(checkStaffFirebase)
 }
 
 kotlin {
