@@ -9,18 +9,21 @@
     "footer";
 }
 
+.app-shell[data-layout="profile"],
 .app-shell[data-layout="staff"] {
-  grid-template-columns: 17.5rem minmax(0, 1fr);
+  grid-template-columns: 15rem minmax(0, 1fr);
   grid-template-areas:
     "navbar navbar"
     "sidebar content"
     "footer footer";
 }
 
-@media (width > 48rem) {
-  .app-shell[data-layout="staff"][data-sidebar-collapsed] {
-    grid-template-columns: 5rem minmax(0, 1fr);
-  }
+.app-shell[data-layout="staff"] {
+  grid-template-columns: 17.5rem minmax(0, 1fr);
+}
+
+.app-shell[data-layout="staff"][data-sidebar-collapsed] {
+  grid-template-columns: 5rem minmax(0, 1fr);
 }
 
 .app-shell[data-layout="staff"] > [data-component="sidebar"] {

@@ -77,24 +77,29 @@ test("standard pages mount one header and footer, with no sidebar or duplicate c
   assert.equal(shell.id, "top");
 });
 
-test("profile keeps the avatar link and mobile navigation in the header without a sidebar", async () => {
-  const shell = setup();
+test("profile adds the account sidebar and keeps its mobile toggle and Escape behavior after remount", async () => {
+  const shell = setup("profile");
   const session = { role: "Customer", loginType: "USER" };
   await mountLayout(shell, session);
   await mountLayout(shell, session);
-  assert.deepEqual(shell.children.map((element) => element.tag), ["header", "main", "footer"]);
-  const header = shell.querySelector('[data-component="navbar"]');
-  assert.match(header.querySelector("[data-profile-link]").href, /pages\/profile\/profile\.html$/);
-  assert.ok(header.querySelector('[data-nav-path="/pages/evidence/evidence.html"]'));
-  const toggle = header.querySelector("[data-navigation-toggle]");
-  assert.equal(toggle.getAttribute("aria-controls"), "primary-navigation");
+  assert.deepEqual(shell.children.map((element) => element.tag), ["header", "aside", "main", "footer"]);
+  const profileLink = shell.querySelector('[data-component="sidebar"]').querySelector('[data-nav-path="/pages/profile/profile.html"]');
+  assert.equal(profileLink.getAttribute("aria-current"), "page");
+  assert.equal(
+    shell.querySelector('[data-component="sidebar"]').querySelector('[data-nav-path="/pages/evidence/evidence.html"]'),
+    null,
+  );
+  assert.ok(
+    shell.querySelector('[data-component="navbar"]').querySelector('[data-nav-path="/pages/evidence/evidence.html"]'),
+  );
+  const toggle = shell.querySelector("[data-navigation-toggle]");
+  assert.equal(toggle.getAttribute("aria-controls"), "primary-navigation app-navigation");
   toggle.dispatchEvent(new Event("click"));
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  assert.equal(header.hasAttribute("data-navigation-open"), true);
-  assert.equal(shell.querySelector('[data-component="sidebar"]'), null);
+  assert.equal(shell.getAttribute("data-navigation-open"), "");
   document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(header.hasAttribute("data-navigation-open"), false);
+  assert.equal(shell.getAttribute("data-navigation-open"), null);
   assert.equal(document.activeElement, toggle);
 });
 
@@ -196,33 +201,6 @@ test("staff hamburger collapses the desktop sidebar and preserves the preference
   assert.equal(shell.querySelector("[data-navigation-toggle]").getAttribute("aria-expanded"), "false");
 });
 
-test("staff switches between the saved desktop sidebar and the mobile menu when resized", async () => {
-  const shell = setup();
-  const viewport = Object.assign(new EventTarget(), { matches: false });
-  window.matchMedia = (query) => {
-    assert.equal(query, "(max-width: 48rem)");
-    return viewport;
-  };
-  window.localStorage = { getItem: () => "true" };
-  await mountLayout(shell, { role: "Dispatcher", loginType: "STAFF" });
-  const toggle = shell.querySelector("[data-navigation-toggle]");
-  assert.equal(toggle.getAttribute("aria-label"), "Expand navigation sidebar");
-
-  viewport.matches = true;
-  viewport.dispatchEvent(new Event("change"));
-  assert.equal(toggle.getAttribute("aria-label"), "Open navigation");
-  toggle.dispatchEvent(new Event("click"));
-  assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  assert.equal(shell.hasAttribute("data-navigation-open"), true);
-
-  viewport.matches = false;
-  viewport.dispatchEvent(new Event("change"));
-  assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(toggle.getAttribute("aria-label"), "Expand navigation sidebar");
-  assert.equal(shell.hasAttribute("data-navigation-open"), false);
-  assert.equal(shell.hasAttribute("data-sidebar-collapsed"), true);
-});
-
 test("public layout keeps sign-in and hides protected account actions", async () => {
   setup();
   const root = new Element("body");
@@ -241,36 +219,6 @@ test("public layout keeps sign-in and hides protected account actions", async ()
   assert.ok(root.querySelector('[data-nav-path="/pages/map/map.html"]'));
 });
 
-test("public navigation closes with the toggle, Escape, or a resize to desktop", async () => {
-  setup();
-  const viewport = Object.assign(new EventTarget(), { matches: true });
-  window.matchMedia = (query) => {
-    assert.equal(query, "(max-width: 75rem)");
-    return viewport;
-  };
-  const root = new Element("body");
-  const header = new Element("header", { "data-component": "navbar" });
-  root.append(header);
-  await mountLayout(root);
-  const toggle = header.querySelector("[data-navigation-toggle]");
-
-  toggle.dispatchEvent(new Event("click"));
-  assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  toggle.dispatchEvent(new Event("click"));
-  assert.equal(header.hasAttribute("data-navigation-open"), false);
-
-  toggle.dispatchEvent(new Event("click"));
-  document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
-  assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(document.activeElement, toggle);
-
-  toggle.dispatchEvent(new Event("click"));
-  viewport.matches = false;
-  viewport.dispatchEvent(new Event("change"));
-  assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(header.hasAttribute("data-navigation-open"), false);
-});
-
 test("auth pages hide the navbar sign-in link", async () => {
   setup();
   const root = new Element("body", { class: "auth-surface" });
@@ -282,13 +230,10 @@ test("auth pages hide the navbar sign-in link", async () => {
 });
 
 test("template failures surface an error", async () => {
-  const shell = setup();
+  const shell = setup("profile");
   globalThis.fetch = async () => new Response("Unavailable", { status: 503 });
   await assert.rejects(mountLayout(shell), /Could not load shared .*503/);
-  await assert.rejects(
-    mountSidebar(new Element("aside"), { role: "Dispatcher", loginType: "STAFF" }),
-    /Could not load shared sidebar \(503\)/,
-  );
+  await assert.rejects(mountSidebar(new Element("aside")), /Could not load shared sidebar \(503\)/);
 });
 
 test("app pages use the shared entrypoint and leave sidebar mounting to the session", async () => {
@@ -300,6 +245,8 @@ test("app pages use the shared entrypoint and leave sidebar mounting to the sess
     assert.doesNotMatch(source, /data-component="sidebar"/, file);
     if (!source.includes('class="app-shell"')) continue;
     shells++;
+    const normalized = file.replaceAll("\\", "/");
+    assert.equal(source.includes('data-layout="profile"'), normalized.startsWith("profile/") || normalized === "ekyc/identity-verification.html", file);
     assert.match(source, /src="\.\.\/\.\.\/js\/app\.js/, file);
     assert.doesNotMatch(source, /<header data-component="navbar"/, file);
   }

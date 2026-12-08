@@ -1,5 +1,5 @@
-import { mountNavbar } from "./navbar.js?v=20261208.2";
-import { mountSidebar } from "./sidebar.js?v=20261208.2";
+import { mountNavbar } from "./navbar.js?v=20261116.2";
+import { mountSidebar } from "./sidebar.js?v=20261019.2";
 import { mountFooter } from "./footer.js?v=20261116.1";
 
 /** Mount shared chrome and the sidebar appropriate for the signed-in session. */
@@ -13,7 +13,7 @@ export async function mountLayout(root = document, session = null) {
       header.dataset.component = "navbar";
       root.prepend(header);
     }
-    if (root.dataset.layout === "staff" && !root.querySelector(':scope > [data-component="sidebar"]')) {
+    if (["profile", "staff"].includes(root.dataset.layout) && !root.querySelector(':scope > [data-component="sidebar"]')) {
       const sidebar = document.createElement("aside");
       sidebar.dataset.component = "sidebar";
       header.after(sidebar);

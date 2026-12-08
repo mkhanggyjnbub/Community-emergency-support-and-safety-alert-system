@@ -43,25 +43,22 @@ export const authService = {
   googleLogin(idToken, existingPassword, loginType = "USER") {
     return this.login({ idToken, existingPassword, loginType });
   },
-  async login(credentials) {
+  async login({ username, password, loginType, idToken, existingPassword }) {
     clearAuthSession();
     const loginGeneration = getAuthGeneration();
-    let deviceIdentifier = storage.get("loginDeviceIdentifier");
-    if (!deviceIdentifier) {
-      deviceIdentifier = crypto.randomUUID();
-      storage.set("loginDeviceIdentifier", deviceIdentifier);
-    }
-    const request = { ...credentials, deviceIdentifier, deviceName: "Web browser", platform: "web" };
-    const response = await (credentials.idToken ? authApi.googleLogin(request) : authApi.login(request));
+    storage.remove("loginDeviceIdentifier");
+    const credentials = idToken ? { idToken, existingPassword } : { username, password };
+    const request = { ...credentials, loginType, platform: "web" };
+    const response = await (idToken ? authApi.googleLogin(request) : authApi.login(request));
     if (loginGeneration !== getAuthGeneration() || storage.get("accessToken")) {
       throw new Error("Session changed. Please try signing in again.");
     }
     const result = response?.data;
-    if (credentials.idToken && result?.loginType && result.loginType !== credentials.loginType) {
+    if (idToken && result?.loginType && result.loginType !== loginType) {
       throw new Error("You do not have permission to access this application.");
     }
     const expiresAt = Date.parse(result?.expiresAt);
-    if (response?.success !== true || !result?.token || !result.refreshToken || result.loginType !== credentials.loginType
+    if (response?.success !== true || !result?.token || !result.refreshToken || result.loginType !== loginType
         || !result.userId || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
       throw new Error("The login response is invalid.");
     }
@@ -74,7 +71,7 @@ export const authService = {
     const loginIdentity = sessionIdentity();
     try {
       const session = await this.getSession({ force: true });
-      if (!session || session.loginType !== credentials.loginType
+      if (!session || session.loginType !== loginType
           || session.userId !== result.userId || !roleDestination(session)) {
         throw new Error("The account role is not supported.");
       }

@@ -8,12 +8,12 @@
   <link rel="stylesheet" href="../../css/layout/layout.css">
   <link rel="stylesheet" href="../../css/components/components.css">
   <link rel="stylesheet" href="../../css/responsive/responsive.css">
-  <link rel="stylesheet" href="../../css/pages/profile.css?v=20261208.1">
+  <link rel="stylesheet" href="../../css/pages/profile.css?v=20261119.1">
   <link rel="stylesheet" href="../../css/components/ui.css">
   <link rel="icon" type="image/png" href="../../assets/images/SOS_Community.png">
 </head>
 <body class="profile-page">
-  <div class="app-shell">
+  <div class="app-shell" data-layout="profile">
 
     <main class="page-content">
       <div class="profile-container">
@@ -63,9 +63,31 @@
                   </span>
                 </a>
               </li>
+              <li class="profile-info-item profile-info-item--email">
+                <div class="info-label">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75" />
+                  </svg>
+                  Email
+                </div>
+                <div class="info-value-verified">
+                  <span id="profileEmail">...</span>
+                </div>
+              </li>
               <li class="profile-info-item" id="itemEkyc" hidden>
                 <div class="info-label">eKYC</div>
                 <span id="profileEkycStatus" class="profile-ekyc-status">Not verified</span>
+              </li>
+              <li class="profile-info-item">
+                <div class="info-label">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-2.896-1.596-5.432-4.099-7.03-6.996l1.306-1.05c.35-.283.513-.736.4-1.174L6.87 4.41c-.13-.501-.587-.862-1.11-.862H4.5A2.25 2.25 0 0 0 2.25 6.75Z" />
+                  </svg>
+                  Phone
+                </div>
+                <div class="info-value-verified">
+                  <span id="profilePhone">...</span>
+                </div>
               </li>
               <li class="profile-info-item" id="itemJurisdiction" style="display: none;">
                 <div class="info-label">
@@ -151,11 +173,11 @@
 
                 <div class="form-group">
                   <label for="commonEmail">Email</label>
-                  <input type="email" id="commonEmail" value="" readonly>
+                  <input type="email" id="commonEmail" value="" disabled readonly>
                 </div>
                 <div class="form-group">
                   <label for="contactPhone">Contact Phone</label>
-                  <input type="tel" id="contactPhone" value="" readonly>
+                  <input type="tel" id="contactPhone" value="" disabled>
                 </div>
               </div>
 
@@ -356,6 +378,9 @@
 
           // --- LEFT COLUMN ---
           document.getElementById('profileName').textContent = profile.fullName || 'Unknown';
+          document.getElementById('profileEmail').textContent = profile.email || 'N/A';
+          document.getElementById('profileEmail').title = profile.email || '';
+          document.getElementById('profilePhone').textContent = profile.phoneNumber || 'N/A';
           document.getElementById('itemEkyc').hidden = isStaff;
           const ekycStatus = document.getElementById('profileEkycStatus');
           ekycStatus.textContent = profile.isEkycVerified === true ? 'Verified' : 'Not verified';
@@ -423,12 +448,8 @@
 
           document.getElementById('firstName').value = firstName;
           document.getElementById('lastName').value = lastName;
-          const emailField = document.getElementById('commonEmail');
-          emailField.value = profile.email || '';
-          emailField.title = emailField.value;
-          const phoneField = document.getElementById('contactPhone');
-          phoneField.value = profile.phoneNumber || '';
-          phoneField.title = phoneField.value;
+          document.getElementById('commonEmail').value = profile.email || '';
+          document.getElementById('contactPhone').value = profile.phoneNumber || '';
 
           if (profile.dateOfBirth) {
             document.getElementById('dob').value = profile.dateOfBirth.split('T')[0];

@@ -35,7 +35,7 @@ const roleDestinations = [
   ["STAFF", "Dispatcher", "pages/dashboard/dashboard.html"],
 ];
 
-test("UT074-01 password login stores a valid Customer session and creates a device identifier", async () => {
+test("UT074-01 password login stores a valid Customer session without a browser device identifier", async () => {
   values.clear();
   const calls = [];
   globalThis.fetch = async (url, options) => {
@@ -55,9 +55,13 @@ test("UT074-01 password login stores a valid Customer session and creates a devi
   assert.equal(calls[0].url, "http://localhost:5080/api/auth/login");
   assert.equal(calls[1].url, "http://localhost:5080/api/auth/session");
   assert.equal(calls[1].options.headers.Authorization, "Bearer test-token");
-  assert.equal(request.deviceIdentifier, values.get("loginDeviceIdentifier"));
-  assert.equal(request.deviceName, "Web browser");
-  assert.equal(request.platform, "web");
+  assert.deepEqual(request, {
+    username: "a@example.test",
+    password: "secret",
+    loginType: "USER",
+    platform: "web",
+  });
+  assert.equal(values.has("loginDeviceIdentifier"), false);
   assert.equal(values.get("accessToken"), "test-token");
   assert.equal(values.get("refreshToken"), "refresh-token");
   assert.equal(values.get("authUserId"), "user-id");
@@ -65,28 +69,35 @@ test("UT074-01 password login stores a valid Customer session and creates a devi
   assert.ok(values.get("authSessionId"));
 });
 
-test("UT074-02 Google login reuses the device identifier and stores the existing user identity", async () => {
-  values.clear();
-  values.set("loginDeviceIdentifier", "known-device");
-  const calls = [];
-  globalThis.fetch = async (url, options) => {
-    calls.push({ url, options });
-    return url.endsWith("/auth/google")
-      ? json({ success: true, data: { token: "google-session", refreshToken: "refresh", userId: "existing-user", loginType: "USER", expiresAt: new Date(Date.now() + 60000).toISOString() } })
-      : json({ success: true, data: { userId: "existing-user", loginType: "USER", role: "Customer" } });
-  };
-  const result = await authService.googleLogin("google-id-token");
-  assert.equal(result.userId, "existing-user");
-  assert.equal(calls[0].url, "http://localhost:5080/api/auth/google");
-  assert.deepEqual(JSON.parse(calls[0].options.body), {
-    idToken: "google-id-token",
-    loginType: "USER",
-    deviceIdentifier: "known-device",
-    deviceName: "Web browser",
-    platform: "web",
-  });
-  assert.equal(values.get("authUserId"), "existing-user");
-});
+test.each([["USER", "Customer"], ["STAFF", "Dispatcher"]])(
+  "UT074-02 Google login for %s removes the legacy browser device identifier",
+  async (loginType, role) => {
+    values.clear();
+    values.set("loginDeviceIdentifier", "known-device");
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/auth/google")) {
+        return json({ success: true, data: {
+          token: "google-session", refreshToken: "refresh", userId: "existing-user", loginType,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        } });
+      }
+      return json({ success: true, data: { userId: "existing-user", loginType, role } });
+    };
+
+    const result = await authService.googleLogin("google-id-token", undefined, loginType);
+    assert.equal(result.userId, "existing-user");
+    assert.equal(calls[0].url, "http://localhost:5080/api/auth/google");
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      idToken: "google-id-token",
+      loginType,
+      platform: "web",
+    });
+    assert.equal(values.has("loginDeviceIdentifier"), false);
+    assert.equal(values.get("authUserId"), "existing-user");
+  },
+);
 
 test("loginPage resolves user and staff login paths at both Web roots", () => {
   for (const base of ["http://localhost:8080/", "http://localhost:8080/SOS.Web/"]) {
