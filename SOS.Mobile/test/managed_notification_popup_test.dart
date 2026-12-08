@@ -2,6 +2,12 @@ import 'package:community_emergency_sos/models/notification_model.dart';
 import 'package:community_emergency_sos/presentation/components/managed_notification_popup.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "managed popup accepts emergency and SOS lifecycle notifications": "[UT421-01] OpenTheManagedNotificationPopup_EmergencyAndSOSLifecycleNotifications_AcceptsEmergencyAndSOSLifecycleNotifications"
+};
+
 
 void main() {
   NotificationModel notification(String type) => NotificationModel(
@@ -15,7 +21,7 @@ void main() {
     senderRole: 'Administrator',
   );
 
-  test('managed popup accepts emergency and SOS lifecycle notifications', () {
+  test(reportCaseTitle('managed popup accepts emergency and SOS lifecycle notifications', reportTitles), () {
     expect(shouldShowManagedNotificationPopup(notification('normal')), isFalse);
     expect(
       shouldShowManagedNotificationPopup(notification('emergency')),
@@ -63,7 +69,7 @@ void main() {
     );
   });
 
-  testWidgets('emergency notification opens a mobile dialog', (tester) async {
+  testWidgets(reportCaseTitle('emergency notification opens a mobile dialog', reportTitles), (tester) async {
     late BuildContext context;
     var acknowledged = false;
     await tester.pumpWidget(

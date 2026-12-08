@@ -5,10 +5,16 @@ import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/sos_provider.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "SOS takes priority before waiting for local configuration and releases it on failure": "[UT494-01] PrioritizeSOSStartAndReleaseOnFailure_SOSTakesPriorityBeforeWaitingForLocalConfigurationAndReleasesItOnFailure_SOSTakesPriorityBeforeWaitingForLocalConfigurationAndReleasesItOnFailure"
+};
+
 
 void main() {
   test(
-    'SOS takes priority before waiting for local configuration and releases it on failure',
+    reportCaseTitle('SOS takes priority before waiting for local configuration and releases it on failure', reportTitles),
     () async {
       final repository = HeldSosRepository();
       final priority = <bool>[];

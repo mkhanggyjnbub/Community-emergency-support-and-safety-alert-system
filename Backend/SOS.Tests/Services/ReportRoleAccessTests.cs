@@ -16,7 +16,8 @@ namespace SOS.Tests.Services;
 public sealed class ReportRoleAccessTests
 {
     [TestMethod]
-    public void AdministratorReviewedQueryIncludesOnlyOwnReportTypesAndBothDecisions()
+    [TestCategory("UT376-01")]
+    public void UT376_01_SubjectSummaryQuery_AdministratorReviewedQueryIncludesOnlyOwnReportTypesAndBothDecisions_AdministratorReviewedQueryIncludesOnlyOwnReportTypesAndBothDecisions()
     {
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
             .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);
@@ -33,9 +34,9 @@ public sealed class ReportRoleAccessTests
     }
 
     [TestMethod]
-    [DataRow("Dispatcher", "sos_request_id")]
-    [DataRow("Dispatcher", "reported_app_user_id")]
-    [DataRow("MapModerator", "checkpoint_id")]
+    [DataRow("Dispatcher", "sos_request_id", DisplayName = "UT376_03_SubjectSummaryQuery_Request_Id")]
+    [DataRow("Dispatcher", "reported_app_user_id", DisplayName = "UT376_02_SubjectSummaryQuery_App_UserId")]
+    [DataRow("MapModerator", "checkpoint_id", DisplayName = "UT376_04_SubjectSummaryQuery_SubjectCountsAreScopedInSqlBeforeGroupingMapModeratorCheckpointId_SubjectCountsAreScopedInSqlBeforeGrouping")]
     public void SubjectCountsAreScopedInSqlBeforeGrouping(string role, string column)
     {
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
@@ -51,12 +52,12 @@ public sealed class ReportRoleAccessTests
     }
 
     [TestMethod]
-    [DataRow("Administrator", "checkpoint")]
-    [DataRow("Administrator", "sos")]
-    [DataRow("Administrator", "app_user")]
-    [DataRow("Administrator", "staff")]
-    [DataRow("Dispatcher", "comment")]
-    [DataRow("MapModerator", "comment")]
+    [DataRow("Administrator", "checkpoint", DisplayName = "UT301_22_UpdateStatusAsync_ReviewOutsideRoleIsRejectedBeforeWritingAdministratorCheckpoint_ReviewOutsideRoleIsRejectedBeforeWriting")]
+    [DataRow("Administrator", "sos", DisplayName = "UT301_23_UpdateStatusAsync_ReviewOutsideRoleIsRejectedBeforeWritingAdministratorSos_ReviewOutsideRoleIsRejectedBeforeWriting")]
+    [DataRow("Administrator", "app_user", DisplayName = "UT301_21_UpdateStatusAsync_ReviewOutsideRoleIsRejectedBeforeWritingAdministratorAppUser_ReviewOutsideRoleIsRejectedBeforeWriting")]
+    [DataRow("Administrator", "staff", DisplayName = "UT301_24_UpdateStatusAsync_ReviewOutsideRoleIsRejectedBeforeWritingAdministratorStaff_ReviewOutsideRoleIsRejectedBeforeWriting")]
+    [DataRow("Dispatcher", "comment", DisplayName = "UT301_25_UpdateStatusAsync_ReviewOutsideRoleIsRejectedBeforeWritingDispatcherComment_ReviewOutsideRoleIsRejectedBeforeWriting")]
+    [DataRow("MapModerator", "comment", DisplayName = "UT301_26_UpdateStatusAsync_ReviewOutsideRoleIsRejectedBeforeWritingMapModeratorComment_ReviewOutsideRoleIsRejectedBeforeWriting")]
     public async Task ReviewOutsideRoleIsRejectedBeforeWriting(string role, string type)
     {
         var id = Guid.NewGuid();

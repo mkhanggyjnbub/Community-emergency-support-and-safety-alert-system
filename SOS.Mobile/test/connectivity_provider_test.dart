@@ -3,9 +3,15 @@ import 'dart:async';
 import 'package:community_emergency_sos/data/repositories/connectivity_repository.dart';
 import 'package:community_emergency_sos/providers/connectivity_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "reads initial connectivity and follows repository changes": "[UT433-01] ConnectivityProvider_ReadsInitialConnectivityAndFollowsRepositoryChanges_ReadsInitialConnectivityAndFollowsRepositoryChanges"
+};
+
 
 void main() {
-  test('reads initial connectivity and follows repository changes', () async {
+  test(reportCaseTitle('reads initial connectivity and follows repository changes', reportTitles), () async {
     final repository = _FakeConnectivityRepository(initiallyOnline: false);
     final provider = ConnectivityProvider(repository);
     addTearDown(() async {

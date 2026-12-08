@@ -4,10 +4,18 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "at most two background reads; SOS and writes bypass their queue": "[UT389-09] ApiClient_AtMostTwoBackgroundReadsSOSAndWritesBypassTheirQueue_AtMostTwoBackgroundReadsSOSAndWritesBypassTheirQueue",
+  "SOS aborts active display reads and prevents queued or new reads until resumed": "[UT389-08] ApiClient_SOSAbortsActiveDisplayReadsAndPreventsQueuedOrNewReadsUntilResumed_SOSAbortsActiveDisplayReadsAndPreventsQueuedOrNewReadsUntilResumed",
+  "session invalidation prevents queued request acquiring a new account token": "[UT389-10] ApiClient_SessionInvalidationPreventsQueuedRequestAcquiringANewAccountToken_SessionInvalidationPreventsQueuedRequestAcquiringANewAccountToken"
+};
+
 
 void main() {
   test(
-    'at most two background reads; SOS and writes bypass their queue',
+    reportCaseTitle('at most two background reads; SOS and writes bypass their queue', reportTitles),
     () async {
       final background = HeldClient();
       final foreground = <String>[];
@@ -43,7 +51,7 @@ void main() {
   );
 
   test(
-    'SOS aborts active display reads and prevents queued or new reads until resumed',
+    reportCaseTitle('SOS aborts active display reads and prevents queued or new reads until resumed', reportTitles),
     () async {
       final background = HeldClient();
       final client = ApiClient(
@@ -76,7 +84,7 @@ void main() {
   );
 
   test(
-    'session invalidation prevents queued request acquiring a new account token',
+    reportCaseTitle('session invalidation prevents queued request acquiring a new account token', reportTitles),
     () async {
       var token = 'A';
       final background = HeldClient();

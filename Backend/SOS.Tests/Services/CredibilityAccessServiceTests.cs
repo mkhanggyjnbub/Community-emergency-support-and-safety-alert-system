@@ -13,8 +13,12 @@ namespace SOS.Tests.Services;
 public sealed class CredibilityAccessServiceTests
 {
     [TestMethod]
-    public async Task CheckAsync_ReadsCurrentDatabaseValueForEachDecision()
+    [TestCategory("UT216-01")]
+    public async Task UT216_01_CheckAsync_ChangedScore_RereadsAccount()
     {
+        // Arrange: Chuẩn bị điểm uy tín thay đổi giữa hai lần đọc.
+        // Act: Gọi CheckAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh tra cứu lại tài khoản ở mỗi lần kiểm tra.
         var user = ActiveUser(49);
         var repository = new Mock<ICredibilityRepository>();
         repository
@@ -35,8 +39,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task EnsureAllowedAsync_DeniedDecision_ThrowsForbiddenException()
+    [TestCategory("UT217-01")]
+    public async Task UT217_01_EnsureAllowedAsync_RestrictedRescue_ThrowsFeatureRestricted()
     {
+        // Arrange: Chuẩn bị người hỗ trợ có 19 điểm.
+        // Act: Gọi EnsureAllowedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả mã hạn chế khi nhận cứu hộ.
         var user = ActiveUser(19, "Supporter");
         var repository = RepositoryFor(user);
         var service = CreateService(repository.Object);
@@ -48,8 +56,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task CheckAsync_SuspendedUser_IsDenied()
+    [TestCategory("UT216-02")]
+    public async Task UT216_02_CheckAsync_PermanentSuspension_DeniesFeature()
     {
+        // Arrange: Chuẩn bị tài khoản bị đình chỉ vĩnh viễn.
+        // Act: Gọi CheckAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối truy cập.
         var user = ActiveUser(100);
         user.SuspensionIsPermanent = true;
         var service = CreateService(RepositoryFor(user).Object);
@@ -61,8 +73,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task EnsureAllowedAsync_SuspendedUser_UsesStableAccountSuspendedCode()
+    [TestCategory("UT217-03")]
+    public async Task UT217_03_EnsureAllowedAsync_SuspendedAccount_ReturnsStableErrorCode()
     {
+        // Arrange: Chuẩn bị đình chỉ vẫn đang hiệu lực.
+        // Act: Gọi EnsureAllowedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng mã AccountSuspended.
         var user = ActiveUser(100);
         user.SuspendedUntil = DateTime.UtcNow.AddHours(1);
         var service = CreateService(RepositoryFor(user).Object);
@@ -74,8 +90,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task CheckAsync_ExpiredTemporarySuspension_IsActiveWithoutWaitingForBackgroundWork()
+    [TestCategory("UT216-03")]
+    public async Task UT216_03_CheckAsync_ExpiredSuspension_AllowsWithoutWorker()
     {
+        // Arrange: Chuẩn bị đình chỉ tạm thời đã hết hạn.
+        // Act: Gọi CheckAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh cho phép truy cập ngay.
         var user = ActiveUser(100);
         user.Status = "suspended";
         user.SuspendedUntil = DateTime.UtcNow.AddMinutes(-1);
@@ -88,8 +108,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task CheckAsync_PermanentSuspension_WithExpiredTimestamp_RemainsDenied()
+    [TestCategory("UT216-04")]
+    public async Task UT216_04_CheckAsync_PermanentSuspension_IgnoresExpiredTimestamp()
     {
+        // Arrange: Chuẩn bị đình chỉ vĩnh viễn có mốc thời gian đã qua.
+        // Act: Gọi CheckAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh vẫn từ chối truy cập.
         var user = ActiveUser(100);
         user.Status = "suspended";
         user.SuspensionIsPermanent = true;
@@ -102,8 +126,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task GetCurrentAccessAsync_ForCustomer_ReturnsCommonAndCustomerFeaturesOnly()
+    [TestCategory("UT220-01")]
+    public async Task UT220_01_GetCurrentAccessAsync_Customer_ReturnsApplicableFeatures()
     {
+        // Arrange: Chuẩn bị tài khoản Customer đang hoạt động.
+        // Act: Gọi GetCurrentAccessAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng chín tính năng và không chứa thao tác riêng cho Supporter.
         var user = ActiveUser(75);
         var repository = RepositoryFor(user);
         var service = CreateService(repository.Object);
@@ -128,8 +156,11 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task GetAccessStatusAsync_ForCustomer_ReturnsRoleApplicableFeatureDecisions()
+    [TestCategory("UT219-01")]
+    public async Task UT219_01_GetAccessStatusAsync_RestrictedCustomer_ReturnsApplicableDecisions()
     {
+        // Chức năng và mục đích: xem quyền truy cập hiện tại theo điểm uy tín của Customer.
+        // Arrange: Customer có 35 điểm. Act: xem trạng thái truy cập. Assert: đúng cấp Restricted, ngưỡng và giới hạn từng chức năng.
         var user = ActiveUser(35);
         var repository = RepositoryFor(user);
         var service = CreateService(repository.Object);
@@ -160,8 +191,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task GetAccessPreviewAsync_UsesSelectedScoreWithoutReadingUsageOrChangingCurrentAccess()
+    [TestCategory("UT218-01")]
+    public async Task UT218_01_GetAccessPreviewAsync_SelectedScore_LeavesStoredScoreUnchanged()
     {
+        // Arrange: Chuẩn bị xem thử điểm 20 trong khi điểm lưu là 85.
+        // Act: Gọi GetAccessPreviewAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ xem trước và không thay dữ liệu hiện tại.
         var user = ActiveUser(85);
         var rules = new Mock<ICredibilityAccessRuleRepository>(MockBehavior.Strict);
         rules.Setup(repo => repo.GetEffectiveAsync(It.IsAny<string>(), 20, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -182,8 +217,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task GetAccessStatusAsync_ForSupporter_ReturnsSupporterFeaturesWithoutRegistration()
+    [TestCategory("UT219-02")]
+    public async Task UT219_02_GetAccessStatusAsync_Supporter_ReturnsTenApplicableFeatures()
     {
+        // Arrange: Chuẩn bị tài khoản Supporter có 49 điểm.
+        // Act: Gọi GetAccessStatusAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng mười tính năng và không có đăng ký lại.
         var user = ActiveUser(49, "Supporter");
         var service = CreateService(RepositoryFor(user).Object);
 
@@ -208,8 +247,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task EnsureAllowedAsync_FeatureForAnotherActorType_IsRejected()
+    [TestCategory("UT217-02")]
+    public async Task UT217_02_EnsureAllowedAsync_WrongRole_DeniesSupporterFeature()
     {
+        // Arrange: Chuẩn bị Customer yêu cầu chức năng chỉ dành cho Supporter.
+        // Act: Gọi EnsureAllowedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối theo vai trò.
         var customer = ActiveUser(100, "Customer");
         var service = CreateService(RepositoryFor(customer).Object);
 
@@ -222,8 +265,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public void FeatureCatalog_DoesNotExposeStaffOnlyDangerZoneWrite()
+    [TestCategory("UT203-01")]
+    public void UT203_01_GetForActorType_CommunityCatalog_OmitsStaffDangerZoneWrite()
     {
+        // Arrange: Chuẩn bị danh sách tính năng của Customer và Supporter.
+        // Act: Gọi GetForActorType với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không hiển thị thao tác sửa vùng nguy hiểm dành cho nhân viên.
         Assert.IsFalse(CredibilityFeatureCodes.All.Contains("DANGER_ZONE_WRITE"));
         Assert.IsFalse(CredibilityFeatureCodes.GetForActorType("Customer")
             .Contains("DANGER_ZONE_WRITE"));
@@ -232,8 +279,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task CheckAsync_MissingUser_ThrowsKeyNotFoundException()
+    [TestCategory("UT216-05")]
+    public async Task UT216_05_CheckAsync_MissingUser_ReturnsNotFound()
     {
+        // Arrange: Chuẩn bị không tìm thấy tài khoản.
+        // Act: Gọi CheckAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả lỗi không tìm thấy.
         var repository = new Mock<ICredibilityRepository>();
         repository
             .Setup(item => item.GetUserByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -245,8 +296,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task CheckAndReserveUsageAsync_DatabaseLimit_ReservesAtomicallyWithRequestId()
+    [TestCategory("UT215-01")]
+    public async Task UT215_01_CheckAndReserveUsageAsync_QuotaAvailable_UsesRequestId()
     {
+        // Arrange: Chuẩn bị hạn mức còn chỗ với mã yêu cầu duy nhất.
+        // Act: Gọi CheckAndReserveUsageAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh giữ chỗ theo mã yêu cầu và trả một lượt còn lại.
         var user = ActiveUser(35);
         var rule = RestrictedCommentRule();
         var rules = new Mock<ICredibilityAccessRuleRepository>();
@@ -272,8 +327,12 @@ public sealed class CredibilityAccessServiceTests
     }
 
     [TestMethod]
-    public async Task CheckAndReserveUsageAsync_QuotaExhausted_ThrowsRateLimitWithoutReservationSuccess()
+    [TestCategory("UT215-02")]
+    public async Task UT215_02_CheckAndReserveUsageAsync_QuotaExhausted_ReturnsResetTime()
     {
+        // Arrange: Chuẩn bị đã dùng hết hạn mức.
+        // Act: Gọi CheckAndReserveUsageAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối giữ chỗ và trả đúng thời điểm làm mới.
         var user = ActiveUser(35);
         var rule = RestrictedCommentRule();
         var resetAt = DateTime.UtcNow.AddMinutes(10);

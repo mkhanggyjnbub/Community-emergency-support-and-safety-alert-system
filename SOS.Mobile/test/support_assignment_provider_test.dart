@@ -12,6 +12,13 @@ import 'package:community_emergency_sos/data/repositories/session_repository.dar
 import 'package:community_emergency_sos/data/repositories/support_assignment_repository.dart';
 import 'package:community_emergency_sos/models/support_assignment.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "pending responses are guarded against duplicates and old account results": "[UT502-02] ListAndRespondToSupportRequests_PendingResponsesAreGuardedAgainstDuplicatesAndOldAccountResults_PendingResponsesAreGuardedAgainstDuplicatesAndOldAccountResults",
+  "offline blocks writes and account switch discards in-flight list": "[UT502-01] ListAndRespondToSupportRequests_WritesAndAccountSwitchDiscardsInFlightList_BlocksWritesAndAccountSwitchDiscardsInFlightList"
+};
+
 
 class _Profile extends Mock implements ProfileProvider {}
 
@@ -60,7 +67,7 @@ class _Repo implements SupportAssignmentRepository {
 }
 
 void main() {
-  testWidgets('requester name opens the matching SOS mini profile', (
+  testWidgets(reportCaseTitle('requester name opens the matching SOS mini profile', reportTitles), (
     tester,
   ) async {
     final session = _Session(), repo = _Repo();
@@ -102,7 +109,7 @@ void main() {
   });
 
   testWidgets(
-    'Dispatcher request offers Accept and Decline with confirmation',
+    reportCaseTitle('Dispatcher request offers Accept and Decline with confirmation', reportTitles),
     (tester) async {
       final session = _Session(), repo = _Repo();
       final p = SupportAssignmentProvider(repo, session);
@@ -133,7 +140,7 @@ void main() {
     },
   );
   test(
-    'pending responses are guarded against duplicates and old account results',
+    reportCaseTitle('pending responses are guarded against duplicates and old account results', reportTitles),
     () async {
       final session = _Session(), repo = _Repo();
       final p = SupportAssignmentProvider(repo, session);
@@ -152,7 +159,7 @@ void main() {
     },
   );
   test(
-    'offline blocks writes and account switch discards in-flight list',
+    reportCaseTitle('offline blocks writes and account switch discards in-flight list', reportTitles),
     () async {
       final session = _Session(), repo = _Repo();
       final p = SupportAssignmentProvider(repo, session);

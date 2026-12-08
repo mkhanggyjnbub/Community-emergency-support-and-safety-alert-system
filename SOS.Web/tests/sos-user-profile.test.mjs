@@ -13,7 +13,9 @@ globalThis.document = { createElement: tag => new Element(tag) };
 const sample = { fullName: 'Nguyễn Minh Ánh', address: 'Phường Tân Phú, Quận 7', role: 'Supporter', status: 'Active', isVerified: true };
 function all(element) { return [element, ...element.children.flatMap(all)]; }
 
-test('popup preserves original names and addresses and includes no legend or contact data', () => {
+// Mục đích: xác minh ViewUserProfile_ValidData_ShowsPermittedFields khi hồ sơ có tên, địa chỉ, vai trò, eKYC.
+// Arrange: hồ sơ có tên, địa chỉ, vai trò, eKYC. Act: hiển thị hồ sơ. Assert: giữ dữ liệu gốc và ẩn dữ liệu liên hệ.
+test('[UT135-03] ViewUserProfile_ValidData_ShowsPermittedFields', () => {
   const content = new Element('div');
   renderSosUserProfile(content, sample);
   const texts = all(content).map(item => item.textContent);
@@ -25,7 +27,9 @@ test('popup preserves original names and addresses and includes no legend or con
   assert.equal(all(content).filter(item => item.className?.includes('is-active')).length, 1);
 });
 
-test('suspended and inactive use their own status classes and missing eKYC is not verified', () => {
+// Mục đích: xác minh ViewUserProfile_InactiveStatus_ShowsCorrectStateSafely khi tài khoản Suspended/Inactive chưa xác minh.
+// Arrange: tài khoản Suspended/Inactive chưa xác minh. Act: hiển thị hồ sơ. Assert: trạng thái đúng và tên nhập vào không thành mã HTML.
+test('[UT135-04] ViewUserProfile_InactiveStatus_ShowsCorrectStateSafely', () => {
   for (const status of ['Suspended', 'Inactive']) {
     const content = new Element('div');
     renderSosUserProfile(content, { ...sample, fullName: '<script>test</script>', status, isVerified: false });
@@ -36,7 +40,9 @@ test('suspended and inactive use their own status classes and missing eKYC is no
   }
 });
 
-test('unsafe or missing avatar uses local initials', () => {
+// Mục đích: xác minh ViewUserProfile_UnsafeAvatar_UsesLocalInitials khi avatar thiếu hoặc URL không an toàn.
+// Arrange: avatar thiếu hoặc URL không an toàn. Act: hiển thị ảnh đại diện. Assert: dùng ảnh chữ cái cục bộ.
+test('[UT135-05] ViewUserProfile_UnsafeAvatar_UsesLocalInitials', () => {
   for (const avatarUrl of [null, 'javascript:alert(1)']) {
     const image = profileAvatar({ ...sample, avatarUrl });
     assert.ok(image.src.startsWith('data:image/svg+xml'));

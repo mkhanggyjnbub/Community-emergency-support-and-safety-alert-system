@@ -1,8 +1,16 @@
 import 'package:community_emergency_sos/models/map_directions_model.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "parses route geometry, travel time, arrival and steps": "[UT419-01] RouteAndGuidanceResponseParsing_ParsesRouteGeometryTravelTimeArrivalAndSteps_ParsesRouteGeometryTravelTimeArrivalAndSteps",
+  "rejects a route with fewer than two coordinates": "[UT419-03] RouteAndGuidanceResponseParsing_ARouteWithFewerThanTwoCoordinates_RejectsARouteWithFewerThanTwoCoordinates",
+  "parses the recommended safe route and hazard warnings": "[UT419-02] RouteAndGuidanceResponseParsing_ParsesTheRecommendedSafeRouteAndHazardWarnings_ParsesTheRecommendedSafeRouteAndHazardWarnings"
+};
+
 
 void main() {
-  test('parses route geometry, travel time, arrival and steps', () {
+  test(reportCaseTitle('parses route geometry, travel time, arrival and steps', reportTitles), () {
     final route = MapDirectionsPlan.fromJson({
       'geometry': {
         'type': 'LineString',
@@ -32,7 +40,7 @@ void main() {
     expect(route.steps.single.instruction, 'Turn right');
   });
 
-  test('rejects a route with fewer than two coordinates', () {
+  test(reportCaseTitle('rejects a route with fewer than two coordinates', reportTitles), () {
     expect(
       () => MapDirectionsPlan.fromJson({
         'geometry': {
@@ -50,7 +58,7 @@ void main() {
     );
   });
 
-  test('parses the recommended safe route and hazard warnings', () {
+  test(reportCaseTitle('parses the recommended safe route and hazard warnings', reportTitles), () {
     final route = MapDirectionsPlan.fromSafeDirectionsJson({
       'recommendedRouteId': 'safe-1',
       'recommendationReason': 'Avoids the highest-risk area.',

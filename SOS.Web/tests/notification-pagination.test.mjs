@@ -1,3 +1,9 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "notification list reveals five items at a time": "[UT593-02] NotificationListPagination_NotificationListRevealsFiveItemsAtATime_NotificationListRevealsFiveItemsAtATime",
+  "notification list does not count duplicate IDs twice": "[UT593-01] NotificationListPagination_NotificationListDoesNotCountDuplicateIDsTwice_NotificationListDoesNotCountDuplicateIDsTwice"
+};
+
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -10,7 +16,7 @@ const notifications = Array.from({ length: 12 }, (_, index) => ({
   notificationId: `notification-${index + 1}`,
 }));
 
-test('notification list reveals five items at a time', () => {
+test(reportCaseTitle('notification list reveals five items at a time', reportTitles), () => {
   const first = paginateNotifications(notifications);
   assert.equal(first.items.length, 5);
   assert.equal(first.remaining, 7);
@@ -31,7 +37,7 @@ test('notification list reveals five items at a time', () => {
   assert.equal(third.hasMore, false);
 });
 
-test('notification list does not count duplicate IDs twice', () => {
+test(reportCaseTitle('notification list does not count duplicate IDs twice', reportTitles), () => {
   const page = paginateNotifications([
     notifications[0],
     notifications[0],
@@ -42,7 +48,7 @@ test('notification list does not count duplicate IDs twice', () => {
   assert.equal(page.remaining, 1);
 });
 
-test('staff notification page uses a dedicated scroll panel and pagination controls', async () => {
+test(reportCaseTitle('staff notification page uses a dedicated scroll panel and pagination controls', reportTitles), async () => {
   const [html, source] = await Promise.all([
     readFile(new URL('../pages/notification/notification.html', import.meta.url), 'utf8'),
     readFile(new URL('../js/pages/notificationPage.js', import.meta.url), 'utf8'),

@@ -7,6 +7,17 @@ import 'package:community_emergency_sos/services/iot_ble_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "screen and SOS coordinator share one native event subscription": "[UT451-06] IoTDeviceStateAndScanning_ScreenAndSOSCoordinatorShareOneNativeEventSubscription_ScreenAndSOSCoordinatorShareOneNativeEventSubscription",
+  "disconnect preserves saved device; forget removes it": "[UT451-02] IoTDeviceStateAndScanning_SavedDeviceForgetRemovesIt_PreservesSavedDeviceForgetRemovesIt",
+  "battery data is optional and only accepts connected percentages": "[UT451-01] IoTDeviceStateAndScanning_ConnectedPercentages_AcceptsConnectedPercentages",
+  "live SOS signal events do not reset connection or saved devices": "[UT451-03] IoTDeviceStateAndScanning_LiveSOSSignalEventsDoNotResetConnectionOrSavedDevices_LiveSOSSignalEventsDoNotResetConnectionOrSavedDevices",
+  "permission denial does not start scanning and remains retryable": "[UT451-04] IoTDeviceStateAndScanning_PermissionDenialDoesNotStartScanningAndRemainsRetryable_PermissionDenialDoesNotStartScanningAndRemainsRetryable",
+  "scan deduplicates discoveries and preserves connected state": "[UT451-05] IoTDeviceStateAndScanning_ConnectedState_PreservesConnectedState"
+};
+
 
 class FakeIotGateway implements IotBleGateway {
   final controller = StreamController<Map<Object?, Object?>>.broadcast();
@@ -56,7 +67,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'screen and SOS coordinator share one native event subscription',
+    reportCaseTitle('screen and SOS coordinator share one native event subscription', reportTitles),
     () async {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -80,7 +91,7 @@ void main() {
     },
   );
 
-  test('disconnect preserves saved device; forget removes it', () async {
+  test(reportCaseTitle('disconnect preserves saved device; forget removes it', reportTitles), () async {
     final gateway = FakeIotGateway();
     final provider = IotDevicesProvider(gateway);
     await provider.initialize();
@@ -95,7 +106,7 @@ void main() {
   });
 
   test(
-    'battery data is optional and only accepts connected percentages',
+    reportCaseTitle('battery data is optional and only accepts connected percentages', reportTitles),
     () async {
       final gateway = FakeIotGateway();
       final provider = IotDevicesProvider(gateway);
@@ -116,7 +127,7 @@ void main() {
   );
 
   test(
-    'live SOS signal events do not reset connection or saved devices',
+    reportCaseTitle('live SOS signal events do not reset connection or saved devices', reportTitles),
     () async {
       final gateway = FakeIotGateway();
       final provider = IotDevicesProvider(gateway);
@@ -135,7 +146,7 @@ void main() {
   );
 
   test(
-    'permission denial does not start scanning and remains retryable',
+    reportCaseTitle('permission denial does not start scanning and remains retryable', reportTitles),
     () async {
       final gateway = FakeIotGateway()..denyPermissions = true;
       final provider = IotDevicesProvider(gateway);
@@ -153,7 +164,7 @@ void main() {
     },
   );
 
-  test('scan deduplicates discoveries and preserves connected state', () async {
+  test(reportCaseTitle('scan deduplicates discoveries and preserves connected state', reportTitles), () async {
     final gateway = FakeIotGateway();
     final provider = IotDevicesProvider(gateway);
     await provider.initialize();
@@ -180,7 +191,7 @@ void main() {
   });
 
   testWidgets(
-    'screen confirms removal and allows disconnect without forgetting',
+    reportCaseTitle('screen confirms removal and allows disconnect without forgetting', reportTitles),
     (tester) async {
       final gateway = FakeIotGateway();
       await tester.pumpWidget(

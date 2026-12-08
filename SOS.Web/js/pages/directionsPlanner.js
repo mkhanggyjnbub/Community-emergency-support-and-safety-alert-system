@@ -7,8 +7,19 @@ const ALTERNATIVE_LAYER_ID = "navigation-directions-alternatives";
 const MINIMUM_SEARCH_LENGTH = 2;
 const MINIMUM_ROUTE_DISTANCE_METERS = 10;
 const ROUTE_ACCURACY_TARGET_METERS = 30;
+const LOCATION_OVERLAP_MESSAGE =
+  "Your estimated location overlaps the destination. Try your current location again or pick a starting point on the map.";
 
-export async function resolveCurrentPosition(geolocation, { forDirections = false } = {}) {
+function locationOverlapsDestination({ coords }, destination) {
+  return destination && Number.isFinite(coords.accuracy)
+    && coords.accuracy > MINIMUM_ROUTE_DISTANCE_METERS
+    && distanceMeters(coords, destination) <= coords.accuracy;
+}
+
+export async function resolveCurrentPosition(
+  geolocation,
+  { forDirections = false, destination = null } = {},
+) {
   if (!geolocation?.getCurrentPosition) {
     throw Object.assign(new Error("Location services are unavailable."), { code: 0 });
   }
@@ -28,21 +39,27 @@ export async function resolveCurrentPosition(geolocation, { forDirections = fals
   };
 
   let position;
+  let canRefine = forDirections;
   try {
     position = await request(forDirections ? preciseOptions : standardOptions);
   } catch (error) {
     if (error?.code === 1) throw error;
-    return request(forDirections ? standardOptions : preciseOptions);
+    position = await request(forDirections ? standardOptions : preciseOptions);
+    canRefine = false;
   }
 
   const accuracy = position.coords.accuracy;
-  if (!forDirections || !Number.isFinite(accuracy) || accuracy <= ROUTE_ACCURACY_TARGET_METERS) return position;
-  try {
-    const refined = await request({ ...preciseOptions, timeout: 5_000 });
-    if (refined.coords.accuracy < accuracy) return refined;
-  } catch (error) {
-    if (error?.code === 1) throw error;
-    // A refinement failure can still leave a usable first estimate.
+  if (canRefine && (accuracy > ROUTE_ACCURACY_TARGET_METERS || locationOverlapsDestination(position, destination))) {
+    try {
+      const refined = await request({ ...preciseOptions, timeout: 5_000 });
+      if (refined.coords.accuracy < accuracy) position = refined;
+    } catch (error) {
+      if (error?.code === 1) throw error;
+      // A refinement failure can still leave a usable first estimate.
+    }
+  }
+  if (forDirections && locationOverlapsDestination(position, destination)) {
+    throw Object.assign(new Error(LOCATION_OVERLAP_MESSAGE), { code: "LOCATION_OVERLAP" });
   }
   return position;
 }
@@ -571,7 +588,7 @@ export function mountDirectionsPlanner(root, map, options = {}) {
       currentLocationButton.disabled = false;
       const accuracy = origin.accuracy ?? destination.accuracy;
       status.textContent = accuracy > MINIMUM_ROUTE_DISTANCE_METERS
-        ? "Your estimated location overlaps the destination. Try your current location again or pick a starting point on the map."
+        ? LOCATION_OVERLAP_MESSAGE
         : "The starting point is less than 10 m from the destination. Pick a different starting point to get directions.";
       return;
     }
@@ -622,7 +639,10 @@ export function mountDirectionsPlanner(root, map, options = {}) {
     currentLocationButton.disabled = true;
     status.textContent = "Finding your current location...";
     try {
-      const { coords } = await resolveCurrentPosition(navigator.geolocation, { forDirections: true });
+      const { coords } = await resolveCurrentPosition(navigator.geolocation, {
+        forDirections: true,
+        destination,
+      });
       if (!panel.classList.contains("is-open") || revision !== originSearchRevision) return;
       const label = Number.isFinite(coords.accuracy) && coords.accuracy > 0
         ? `My current location (±${Math.ceil(coords.accuracy)} m)`
@@ -632,6 +652,11 @@ export function mountDirectionsPlanner(root, map, options = {}) {
       if (destination) await calculate();
     } catch (error) {
       if (revision !== originSearchRevision) return;
+      if (error?.code === "LOCATION_OVERLAP") {
+        invalidateRoute();
+        status.textContent = LOCATION_OVERLAP_MESSAGE;
+        return;
+      }
       status.textContent = error?.code === 1
         ? "Location permission was not granted. Allow location access for this site and try again."
         : error?.code === 3

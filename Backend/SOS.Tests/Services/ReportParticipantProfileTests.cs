@@ -9,7 +9,8 @@ public sealed class ReportParticipantProfileTests
     private readonly Mock<IReportRepository> reports = new();
     private ReportService Service() => new(reports.Object, Mock.Of<ICommentRepository>(), TimeProvider.System, Mock.Of<IUserRepository>());
     [TestMethod]
-    public async Task Reporter_ProfilePreservesDbValuesAndUsesEkycVerification()
+    [TestCategory("UT296-03")]
+    public async Task UT296_03_GetParticipantProfileAsync_ReporterProfilePreservesDbValuesAndUsesEkycVerification_ReporterProfilePreservesDbValuesAndUsesEkycVerification()
     {
         var id = Guid.NewGuid();
         reports.Setup(r => r.GetParticipantAsync(id, "reporter", It.IsAny<CancellationToken>()))
@@ -19,7 +20,8 @@ public sealed class ReportParticipantProfileTests
         Assert.AreEqual("User", p.Role); Assert.IsTrue(p.IsVerified); Assert.AreEqual("Active", p.Status);
     }
     [TestMethod]
-    public async Task Reviewer_ProfileUsesStaffRoleAndDoesNotInventEkyc()
+    [TestCategory("UT296-04")]
+    public async Task UT296_04_GetParticipantProfileAsync_ReviewerProfileUsesStaffRoleAndDoesNotInventEkyc_ReviewerProfileUsesStaffRoleAndDoesNotInventEkyc()
     {
         var id = Guid.NewGuid();
         reports.Setup(r => r.GetParticipantAsync(id, "reviewer", It.IsAny<CancellationToken>()))
@@ -29,12 +31,14 @@ public sealed class ReportParticipantProfileTests
         Assert.IsNull(p.IsVerified); Assert.AreEqual("Suspended", p.Status);
     }
     [TestMethod]
-    public async Task MissingReviewerOrReport_ReturnsUnavailable()
+    [TestCategory("UT296-02")]
+    public async Task UT296_02_GetParticipantProfileAsync_MissingReviewerOrReportReturnsUnavailable_MissingReviewerOrReportReturnsUnavailable()
     {
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetParticipantProfileAsync(Guid.NewGuid(), "reviewer", default));
     }
     [TestMethod]
-    public async Task InvalidParticipantCannotQueryArbitraryAccounts()
+    [TestCategory("UT296-01")]
+    public async Task UT296_01_GetParticipantProfileAsync_InvalidParticipantCannotQueryArbitraryAccounts_InvalidParticipantCannotQueryArbitraryAccounts()
     {
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().GetParticipantProfileAsync(Guid.NewGuid(), "other", default));
         reports.VerifyNoOtherCalls();

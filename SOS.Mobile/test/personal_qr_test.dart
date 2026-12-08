@@ -104,22 +104,30 @@ void main() {
     notifications.dispose();
   });
 
-  testWidgets('shared header puts personal QR to the left of notifications', (
+  // Mục đích: nút QR cá nhân xuất hiện ở vị trí dễ thấy trên header dùng chung.
+  testWidgets('[UT096-03] ViewPersonalQr_SharedHeader_PlacesQrBeforeNotifications', (
     tester,
   ) async {
+    // Arrange: Tạo màn hình có phiên đăng nhập và header chung.
+    // Act: Mở widget màn hình.
     await mount(tester);
+    // Assert: Nút QR nằm bên trái thông báo và không có lỗi layout.
     expect(
       tester.getCenter(find.byTooltip('View Personal QR')).dx,
       lessThan(tester.getCenter(find.byIcon(Icons.notifications_outlined)).dx),
     );
     expect(tester.takeException(), isNull);
   });
+  // Mục đích: QR chỉ chứa connection code, không tiết lộ email cá nhân.
   testWidgets(
-    'opens one QR dialog with original name and only connection code payload',
+    '[UT096-04] ViewPersonalQr_OpenDialog_ShowsCodeWithoutPrivateEmail',
     (tester) async {
+      // Arrange: Profile có tên, connection code và email riêng tư.
       await mount(tester);
+      // Act: Mở hộp QR.
       await tester.tap(find.byTooltip('View Personal QR'));
       await tester.pumpAndSettle();
+      // Assert: Chỉ tên và connection code xuất hiện trong payload QR.
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(find.text('Nguyễn Văn An'), findsOneWidget);
       expect(
@@ -134,32 +142,40 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     },
   );
+  // Mục đích: thao tác quét từ hộp QR dùng lại luồng Safety Circle hiện hành.
   testWidgets(
-    'scan action closes QR popup and opens the existing scan-on-entry flow',
+    '[UT096-05] ViewPersonalQr_ScanAction_OpensExistingScannerFlow',
     (tester) async {
+      // Arrange: Mở hộp QR trong phiên đăng nhập hợp lệ.
       await mount(tester);
       await tester.tap(find.byTooltip('View Personal QR'));
       await tester.pumpAndSettle();
+      // Act: Nhấn Scan QR Code.
       await tester.tap(find.text('Scan QR Code'));
       await tester.pumpAndSettle();
+      // Assert: Hộp QR đóng và luồng quét hiện hữu được mở.
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Existing Safety Circle scanner flow'), findsOneWidget);
       expect(scannerArguments, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('QR popup and scan button fit a compact phone viewport', (
+  // Mục đích: hộp QR và nút quét vẫn vừa màn hình điện thoại nhỏ.
+  testWidgets('[UT096-06] ViewPersonalQr_CompactViewport_KeepsQrAndScanVisible', (
     tester,
   ) async {
+    // Arrange: Cấu hình viewport 320x480.
     tester.view.physicalSize = const Size(320, 480);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    // Act: Mở hộp QR và cuộn tới nút quét.
     await mount(tester);
     await tester.tap(find.byTooltip('View Personal QR'));
     await tester.pumpAndSettle();
     final scan = find.text('Scan QR Code');
     await tester.ensureVisible(scan);
+    // Assert: Nút quét nhìn thấy và QR không vượt chiều rộng giới hạn.
     expect(scan, findsOneWidget);
     expect(
       tester.getSize(find.byType(PersonalQrImage)).width,
@@ -167,13 +183,17 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
-  testWidgets('retries a missing profile code and closes the popup on logout', (
+  // Mục đích: thử lại khi thiếu mã QR và đóng dữ liệu nhạy cảm sau logout.
+  testWidgets('[UT096-07] ViewPersonalQr_MissingCodeRetryAndLogout_ClosesDialog', (
     tester,
   ) async {
+    // Arrange: Phiên chưa có mã cache và repository tạm lỗi.
     await mount(tester, cached: false);
     repository.fail = true;
+    // Act: Mở hộp QR rồi thử lại khi repository phục hồi.
     await tester.tap(find.byTooltip('View Personal QR'));
     await tester.pumpAndSettle();
+    // Assert: Lỗi được hiển thị; retry khôi phục QR rồi logout đóng hộp.
     expect(find.textContaining('Unable to load profile'), findsOneWidget);
     expect(find.byType(QrImageView), findsNothing);
     repository.fail = false;

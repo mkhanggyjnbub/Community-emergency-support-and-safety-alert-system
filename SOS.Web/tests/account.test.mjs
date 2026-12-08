@@ -1,3 +1,25 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "UT079-01 fetchAccounts sends filters as data and returns the paged contract": "[UT079-01] FetchAccounts_ThePagedContract_ReturnsThePagedContract",
+  "UT078-01 requireAccess enforces Administrator-only access for Administrator": "[UT078-01] RequireAccess_RequireAccessEnforcesAdministratorOnlyAccessForAdministrator_UT07801RequireAccessEnforcesAdministratorOnlyAccessForAdministrator",
+  "UT078-02 requireAccess enforces Administrator-only access for Dispatcher": "[UT078-02] RequireAccess_RequireAccessEnforcesAdministratorOnlyAccessForDispatcher_UT07802RequireAccessEnforcesAdministratorOnlyAccessForDispatcher",
+  "UT078-03 requireAccess enforces Administrator-only access for MapModerator": "[UT078-03] RequireAccess_RequireAccessEnforcesAdministratorOnlyAccessForMapModerator_UT07803RequireAccessEnforcesAdministratorOnlyAccessForMapModerator",
+  "UT078-04 requireAccess allows an Administrator to create accounts": "[UT078-04] RequireAccess_AnAdministratorToCreateAccounts_AllowsAnAdministratorToCreateAccounts",
+  "UT078-05 requireAccess rejects account creation by Dispatcher": "[UT078-05] RequireAccess_AccountCreationByDispatcher_RejectsAccountCreationByDispatcher",
+  "UT078-06 requireAccess rejects account creation by MapModerator": "[UT078-06] RequireAccess_AccountCreationByMapModerator_RejectsAccountCreationByMapModerator",
+  "UT078-07 requireAccess rejects a USER login even with an Administrator role": "[UT078-07] RequireAccess_AUSERLoginEvenWithAnAdministratorRole_RejectsAUSERLoginEvenWithAnAdministratorRole",
+  "UT078-08 requireAccess rejects an absent session as unauthenticated": "[UT078-08] RequireAccess_AnAbsentSessionAsUnauthenticated_RejectsAnAbsentSessionAsUnauthenticated",
+  "UT078-09 requireAccess rejects an unsupported STAFF role": "[UT078-09] RequireAccess_AnUnsupportedSTAFFRole_RejectsAnUnsupportedSTAFFRole",
+  "UT079-02 fetchAccounts rejects a missing response envelope": "[UT079-02] FetchAccounts_AMissingResponseEnvelope_RejectsAMissingResponseEnvelope",
+  "UT079-03 fetchAccounts rejects an unsuccessful response envelope": "[UT079-03] FetchAccounts_AnUnsuccessfulResponseEnvelope_RejectsAnUnsuccessfulResponseEnvelope",
+  "UT079-04 fetchAccounts rejects a non-array items value": "[UT079-04] FetchAccounts_ANonArrayItemsValue_RejectsANonArrayItemsValue",
+  "UT079-05 fetchAccounts rejects a non-integer total count": "[UT079-05] FetchAccounts_ANonIntegerTotalCount_RejectsANonIntegerTotalCount",
+  "UT079-06 fetchAccounts forwards filters and cancellation options unchanged": "[UT079-06] FetchAccounts_FetchAccountsForwardsFiltersAndCancellationOptionsUnchanged_UT07906FetchAccountsForwardsFiltersAndCancellationOptionsUnchanged",
+  "UT079-07 fetchAccounts propagates an API rejection unchanged": "[UT079-07] FetchAccounts_FetchAccountsPropagatesAnAPIRejectionUnchanged_UT07907FetchAccountsPropagatesAnAPIRejectionUnchanged",
+  "account identity and type survive the static server clean-URL redirect": "[UT590-01] AccountPageLink_AccountIdentityAndTypeSurviveTheStaticServerCleanURLRedirect_AccountIdentityAndTypeSurviveTheStaticServerCleanURLRedirect",
+  "edit, delete and restore retain the selected code and account type in API requests": "[UT522-01] SendTheSelectedCodeAndTypeForAccountMutations_EditDeleteAndRestoreRetainTheSelectedCodeAndAccountTypeInAPIRequests_EditDeleteAndRestoreRetainTheSelectedCodeAndAccountTypeInAPIRequests"
+};
+
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -25,7 +47,7 @@ class Element {
 
 afterEach(() => vi.restoreAllMocks());
 
-test('UT079-01 fetchAccounts sends filters as data and returns the paged contract', async () => {
+test(reportCaseTitle('UT079-01 fetchAccounts sends filters as data and returns the paged contract', reportTitles), async () => {
   let url;
   globalThis.fetch = async value => { url = value; return new Response(JSON.stringify({ success: true, data: { items: [], totalCount: 0, page: 2, pageSize: 20 } }), { status: 200 }); };
   const result = await accountService.fetchAccounts('user', { search: "O'Connor & other", ekyc: false, page: 2 });
@@ -41,7 +63,7 @@ for (const [id, role] of [
   ['UT078-02', 'Dispatcher'],
   ['UT078-03', 'MapModerator'],
 ]) {
-  test(`${id} requireAccess enforces Administrator-only access for ${role}`, async () => {
+  test(reportCaseTitle(`${id} requireAccess enforces Administrator-only access for ${role}`, reportTitles), async () => {
     vi.spyOn(authService, 'getSession').mockResolvedValue({ role, loginType: 'STAFF' });
     if (role === 'Administrator') {
       assert.deepEqual(await accountService.requireAccess(), { role, loginType: 'STAFF' });
@@ -51,7 +73,7 @@ for (const [id, role] of [
   });
 }
 
-test('UT078-04 requireAccess allows an Administrator to create accounts', async () => {
+test(reportCaseTitle('UT078-04 requireAccess allows an Administrator to create accounts', reportTitles), async () => {
   vi.spyOn(authService, 'getSession').mockResolvedValue({ role: 'Administrator', loginType: 'STAFF' });
   assert.equal((await accountService.requireAccess({ create: true })).role, 'Administrator');
 });
@@ -60,7 +82,7 @@ for (const [id, role] of [
   ['UT078-05', 'Dispatcher'],
   ['UT078-06', 'MapModerator'],
 ]) {
-  test(`${id} requireAccess rejects account creation by ${role}`, async () => {
+  test(reportCaseTitle(`${id} requireAccess rejects account creation by ${role}`, reportTitles), async () => {
     vi.spyOn(authService, 'getSession').mockResolvedValue({ role, loginType: 'STAFF' });
     await assert.rejects(
       accountService.requireAccess({ create: true }),
@@ -69,7 +91,7 @@ for (const [id, role] of [
   });
 }
 
-test('UT078-07 requireAccess rejects a USER login even with an Administrator role', async () => {
+test(reportCaseTitle('UT078-07 requireAccess rejects a USER login even with an Administrator role', reportTitles), async () => {
   vi.spyOn(authService, 'getSession').mockResolvedValue({ role: 'Administrator', loginType: 'USER' });
   await assert.rejects(
     accountService.requireAccess(),
@@ -77,7 +99,7 @@ test('UT078-07 requireAccess rejects a USER login even with an Administrator rol
   );
 });
 
-test('UT078-08 requireAccess rejects an absent session as unauthenticated', async () => {
+test(reportCaseTitle('UT078-08 requireAccess rejects an absent session as unauthenticated', reportTitles), async () => {
   vi.spyOn(authService, 'getSession').mockResolvedValue(null);
   await assert.rejects(
     accountService.requireAccess(),
@@ -85,7 +107,7 @@ test('UT078-08 requireAccess rejects an absent session as unauthenticated', asyn
   );
 });
 
-test('UT078-09 requireAccess rejects an unsupported STAFF role', async () => {
+test(reportCaseTitle('UT078-09 requireAccess rejects an unsupported STAFF role', reportTitles), async () => {
   vi.spyOn(authService, 'getSession').mockResolvedValue({ role: 'Customer', loginType: 'STAFF' });
   await assert.rejects(
     accountService.requireAccess(),
@@ -93,27 +115,27 @@ test('UT078-09 requireAccess rejects an unsupported STAFF role', async () => {
   );
 });
 
-test('UT079-02 fetchAccounts rejects a missing response envelope', async () => {
+test(reportCaseTitle('UT079-02 fetchAccounts rejects a missing response envelope', reportTitles), async () => {
   vi.spyOn(accountApi, 'getAccounts').mockResolvedValue(null);
   await assert.rejects(accountService.fetchAccounts('user'), error => error.message === 'Invalid account list response.');
 });
 
-test('UT079-03 fetchAccounts rejects an unsuccessful response envelope', async () => {
+test(reportCaseTitle('UT079-03 fetchAccounts rejects an unsuccessful response envelope', reportTitles), async () => {
   vi.spyOn(accountApi, 'getAccounts').mockResolvedValue({ success: false, data: { items: [], totalCount: 0 } });
   await assert.rejects(accountService.fetchAccounts('user'), error => error.message === 'Invalid account list response.');
 });
 
-test('UT079-04 fetchAccounts rejects a non-array items value', async () => {
+test(reportCaseTitle('UT079-04 fetchAccounts rejects a non-array items value', reportTitles), async () => {
   vi.spyOn(accountApi, 'getAccounts').mockResolvedValue({ success: true, data: { items: null, totalCount: 0 } });
   await assert.rejects(accountService.fetchAccounts('user'), error => error.message === 'Invalid account list response.');
 });
 
-test('UT079-05 fetchAccounts rejects a non-integer total count', async () => {
+test(reportCaseTitle('UT079-05 fetchAccounts rejects a non-integer total count', reportTitles), async () => {
   vi.spyOn(accountApi, 'getAccounts').mockResolvedValue({ success: true, data: { items: [], totalCount: 1.5 } });
   await assert.rejects(accountService.fetchAccounts('user'), error => error.message === 'Invalid account list response.');
 });
 
-test('UT079-06 fetchAccounts forwards filters and cancellation options unchanged', async () => {
+test(reportCaseTitle('UT079-06 fetchAccounts forwards filters and cancellation options unchanged', reportTitles), async () => {
   const controller = new AbortController();
   const getAccounts = vi.spyOn(accountApi, 'getAccounts').mockResolvedValue({
     success: true,
@@ -128,12 +150,12 @@ test('UT079-06 fetchAccounts forwards filters and cancellation options unchanged
   ]);
 });
 
-test('UT079-07 fetchAccounts propagates an API rejection unchanged', async () => {
+test(reportCaseTitle('UT079-07 fetchAccounts propagates an API rejection unchanged', reportTitles), async () => {
   const failure = Object.assign(new Error('Network unavailable'), { status: 503 });
   vi.spyOn(accountApi, 'getAccounts').mockRejectedValue(failure);
   await assert.rejects(accountService.fetchAccounts('user'), error => error === failure);
 });
-test('account table renders untrusted fields as text and encodes detail links', () => {
+test(reportCaseTitle('account table renders untrusted fields as text and encodes detail links', reportTitles), () => {
   const body = new Element();
   const payload = '<img src=x onerror=alert(1)>';
   renderAccountRows(body, [{ code: "A'&B", fullName: payload, email: payload, role: 'Customer', status: 'active' }], 'user');
@@ -142,7 +164,7 @@ test('account table renders untrusted fields as text and encodes detail links', 
   const link = body.children[0].children[1].children[0];
   assert.equal(accountPageParameters(new URL(link.href, 'http://localhost')).get('id'), "A'&B");
 });
-test('an older user response cannot overwrite the newer staff tab', async () => {
+test(reportCaseTitle('an older user response cannot overwrite the newer staff tab', reportTitles), async () => {
   const originalAccess = accountService.requireAccess, originalFetch = accountService.fetchAccounts;
   const ids = ['accountTableBody', 'searchAccount', 'roleFilter', 'statusFilter', 'ekycFilter', 'btnCreateAccount', 'previousPage', 'nextPage', 'pageInfo', 'thEkyc', 'thEvidenceAccess', 'userTabs', 'btnFilterSearch'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
@@ -164,7 +186,7 @@ test('an older user response cannot overwrite the newer staff tab', async () => 
   } finally { accountService.requireAccess = originalAccess; accountService.fetchAccounts = originalFetch; }
 });
 
-test('create preview stays text-only and Staff tab keeps the relaxed password contract', async () => {
+test(reportCaseTitle('create preview stays text-only and Staff tab keeps the relaxed password contract', reportTitles), async () => {
   const originalDocument = globalThis.document, originalAccess = accountService.requireAccess, originalCreate = accountService.createAccount;
   const ids = ['accountType', 'role', 'createAccountForm', 'btnSubmit', 'createError', 'fullName', 'email', 'phoneNumber', 'password', 'passwordHint', 'previewName', 'previewInitials', 'previewEmail', 'previewPhone', 'previewRole', 'previewType', 'toggleAccountPassword'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
@@ -197,7 +219,7 @@ test('create preview stays text-only and Staff tab keeps the relaxed password co
   } finally { globalThis.document = originalDocument; accountService.requireAccess = originalAccess; accountService.createAccount = originalCreate; }
 });
 
-test('account identity and type survive the static server clean-URL redirect', () => {
+test(reportCaseTitle('account identity and type survive the static server clean-URL redirect', reportTitles), () => {
   const original = new URL(accountPageLink('user-detail', { id: "STF-A'&B", type: 'staff' }), 'http://localhost:3000/pages/user/');
   // A 301 Location without a fragment inherits the fragment from the requested URL.
   const redirected = new URL('/pages/user/user-detail', original);
@@ -208,7 +230,7 @@ test('account identity and type survive the static server clean-URL redirect', (
   assert.equal(accountPageParameters(new URL('http://localhost/user-detail?id=legacy&type=user')).get('id'), 'legacy');
   assert.equal(accountPageParameters(new URL('http://localhost/user-create#type=staff')).get('type'), 'staff');
 });
-test('edit, delete and restore retain the selected code and account type in API requests', async () => {
+test(reportCaseTitle('edit, delete and restore retain the selected code and account type in API requests', reportTitles), async () => {
   const calls = [];
   globalThis.fetch = async (url, options) => { calls.push({ url: new URL(url), body: JSON.parse(options.body) }); return new Response(JSON.stringify({ success: true, data: true }), { status: 200 }); };
   await accountService.updateAccountBasicInfo("STF-A'&B", 'staff', { fullName: 'Test', email: 'test@example.test' });
@@ -222,7 +244,7 @@ test('edit, delete and restore retain the selected code and account type in API 
   assert.equal(calls[1].body.status, 'deleted');
   assert.equal(calls[2].body.status, 'active');
 });
-test('opening detail without an account shows an inline message and does not call detail API', async () => {
+test(reportCaseTitle('opening detail without an account shows an inline message and does not call detail API', reportTitles), async () => {
   const originalDocument = globalThis.document, originalAccess = accountService.requireAccess, originalDetail = accountService.getAccountDetail;
   const loading = new Element();
   let requested = false;
@@ -241,7 +263,7 @@ test('opening detail without an account shows an inline message and does not cal
   } finally { globalThis.document = originalDocument; accountService.requireAccess = originalAccess; accountService.getAccountDetail = originalDetail; }
 });
 
-test('user detail credibility panels follow staff permissions', async () => {
+test(reportCaseTitle('user detail credibility panels follow staff permissions', reportTitles), async () => {
   const originalDocument = globalThis.document;
   try {
     globalThis.document = { getElementById: () => null, querySelectorAll: () => [] };
@@ -265,13 +287,13 @@ test('user detail credibility panels follow staff permissions', async () => {
   } finally { globalThis.document = originalDocument; }
 });
 
-test('credibility detail sections stay in the main column', async () => {
+test(reportCaseTitle('credibility detail sections stay in the main column', reportTitles), async () => {
   const css = await readFile(new URL('../css/pages/user-detail.css', import.meta.url), 'utf8');
   assert.match(css, /\.account-page \.credibility-section\s*\{[^}]*grid-column:2/);
   assert.match(css, /@media\(max-width:800px\)[^{]*\{[^}]*\.account-page \.detail-container[^}]*\}[^}]*\.account-page \.profile-header-card[^}]*\}[^}]*\.account-page \.credibility-section\s*\{[^}]*grid-column:1/);
 });
 
-test('supporter account detail groups both point histories in one section', async () => {
+test(reportCaseTitle('supporter account detail groups both point histories in one section', reportTitles), async () => {
   const html = await readFile(new URL('../pages/user/user-detail.html', import.meta.url), 'utf8');
   assert.match(html, /data-account-point-history="credibility"/);
   assert.match(html, /data-account-point-history="support"/);
@@ -281,7 +303,7 @@ test('supporter account detail groups both point histories in one section', asyn
   assert.match(html, />Point History</);
 });
 
-test('account detail links to the standalone point restore workspace', async () => {
+test(reportCaseTitle('account detail links to the standalone point restore workspace', reportTitles), async () => {
   const detail = await readFile(new URL('../pages/user/user-detail.html', import.meta.url), 'utf8');
   const restore = await readFile(new URL('../pages/credibility/restore-requests.html', import.meta.url), 'utf8');
   assert.match(detail, /id="accountRestoreRequestsLink"/);
@@ -293,7 +315,7 @@ test('account detail links to the standalone point restore workspace', async () 
   assert.match(restore, /id="viewOriginalReport"/);
 });
 
-test('list has no action column and exposes a native detail link for every staff role', () => {
+test(reportCaseTitle('list has no action column and exposes a native detail link for every staff role', reportTitles), () => {
   const body = new Element();
   const account = { id: 'self', code: 'ADMIN', fullName: 'Admin', role: 'Administrator', status: 'active' };
   for (const role of ['Dispatcher', 'Administrator']) {

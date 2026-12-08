@@ -1,3 +1,19 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "loads current credibility and paged history for the signed-in user": "[UT538-01] ReadCurrentScoreAndHistory_LoadsCurrentCredibilityAndPagedHistoryForTheSignedInUser_LoadsCurrentCredibilityAndPagedHistoryForTheSignedInUser",
+  "loads the current user's computed feature access status": "[UT540-02] GetAccess_LoadsTheCurrentUserSComputedFeatureAccessStatus_LoadsTheCurrentUserSComputedFeatureAccessStatus",
+  "submits a restore request for one credibility deduction": "[UT541-01] RequestRestore_SubmitsARestoreRequestForOneCredibilityDeduction_SubmitsARestoreRequestForOneCredibilityDeduction",
+  "UT093-01 administrator updates a user's score with a trimmed audit reason": "[UT093-01] UpdatePoints_AUserSScoreWithATrimmedAuditReason_UpdatesAUserSScoreWithATrimmedAuditReason",
+  "UT093-02 updatePoints rejects a missing target user before the API call": "[UT093-02] UpdatePoints_AMissingTargetUserBeforeTheAPICall_RejectsAMissingTargetUserBeforeTheAPICall",
+  "UT093-03 updatePoints rejects a zero point change before the API call": "[UT093-03] UpdatePoints_AZeroPointChangeBeforeTheAPICall_RejectsAZeroPointChangeBeforeTheAPICall",
+  "UT093-04 updatePoints rejects a fractional point change before the API call": "[UT093-04] UpdatePoints_AFractionalPointChangeBeforeTheAPICall_RejectsAFractionalPointChangeBeforeTheAPICall",
+  "UT093-05 updatePoints rejects a non-numeric point change before the API call": "[UT093-05] UpdatePoints_ANonNumericPointChangeBeforeTheAPICall_RejectsANonNumericPointChangeBeforeTheAPICall",
+  "UT093-06 updatePoints rejects a blank reason before the API call": "[UT093-06] UpdatePoints_ABlankReasonBeforeTheAPICall_RejectsABlankReasonBeforeTheAPICall",
+  "UT093-07 updatePoints rejects an unsuccessful API envelope": "[UT093-07] UpdatePoints_AnUnsuccessfulAPIEnvelope_RejectsAnUnsuccessfulAPIEnvelope",
+  "UT093-08 updatePoints propagates an API rejection unchanged": "[UT093-08] UpdatePoints_UpdatePointsPropagatesAnAPIRejectionUnchanged_UT09308UpdatePointsPropagatesAnAPIRejectionUnchanged",
+  "loads active violation behaviors for the profile": "[UT588-01] ListActive_LoadsActiveViolationBehaviorsForTheProfile_LoadsActiveViolationBehaviorsForTheProfile"
+};
+
 import { afterEach, test, vi } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -29,7 +45,7 @@ function json(data, status = 200) {
   });
 }
 
-test("hides the technical restore request id from legacy history reasons", () => {
+test(reportCaseTitle("hides the technical restore request id from legacy history reasons", reportTitles), () => {
   assert.equal(
     formatCredibilityHistoryReason(
       "Credibility restored after request 76adb3e0-55a0-4cd6-8b03-335f5a49789b: okkk bạn",
@@ -39,7 +55,7 @@ test("hides the technical restore request id from legacy history reasons", () =>
   assert.equal(formatCredibilityHistoryReason("mmm"), "mmm");
 });
 
-test("blocks duplicate restore requests while pending or after approval", () => {
+test(reportCaseTitle("blocks duplicate restore requests while pending or after approval", reportTitles), () => {
   assert.deepEqual(
     restoreStatus({ restoreRequestStatus: "pending" }),
     { status: "pending", label: "Pending review", blocksRequest: true },
@@ -54,7 +70,7 @@ test("blocks duplicate restore requests while pending or after approval", () => 
   );
 });
 
-test("loads current credibility and paged history for the signed-in user", async () => {
+test(reportCaseTitle("loads current credibility and paged history for the signed-in user", reportTitles), async () => {
   const requests = [];
   globalThis.fetch = async (url) => {
     requests.push(new URL(url));
@@ -86,7 +102,7 @@ test("loads current credibility and paged history for the signed-in user", async
   assert.equal(requests[1].searchParams.get("pageNumber"), "2");
 });
 
-test("loads the current user's computed feature access status", async () => {
+test(reportCaseTitle("loads the current user's computed feature access status", reportTitles), async () => {
   let requestUrl;
   globalThis.fetch = async (url) => {
     requestUrl = new URL(url);
@@ -114,7 +130,7 @@ test("loads the current user's computed feature access status", async () => {
   assert.equal(access.features[0].accessMode, "Deny");
 });
 
-test("submits a restore request for one credibility deduction", async () => {
+test(reportCaseTitle("submits a restore request for one credibility deduction", reportTitles), async () => {
   let captured;
   globalThis.fetch = async (url, options) => {
     captured = { url: new URL(url), options };
@@ -131,7 +147,7 @@ test("submits a restore request for one credibility deduction", async () => {
   });
 });
 
-test("UT093-01 administrator updates a user's score with a trimmed audit reason", async () => {
+test(reportCaseTitle("UT093-01 administrator updates a user's score with a trimmed audit reason", reportTitles), async () => {
   const update = vi.spyOn(credibilityApi, "updatePoints").mockResolvedValue({
     success: true,
     data: { credibilityScore: 74, credibilityStatus: "good" },
@@ -152,7 +168,7 @@ test("UT093-01 administrator updates a user's score with a trimmed audit reason"
   });
 });
 
-test("UT093-02 updatePoints rejects a missing target user before the API call", async () => {
+test(reportCaseTitle("UT093-02 updatePoints rejects a missing target user before the API call", reportTitles), async () => {
   const update = vi.spyOn(credibilityApi, "updatePoints");
   await assert.rejects(
     credibilityService.updatePoints({ targetUserId: "", pointDelta: 1, reason: "Valid reason" }),
@@ -161,7 +177,7 @@ test("UT093-02 updatePoints rejects a missing target user before the API call", 
   assert.equal(update.mock.calls.length, 0);
 });
 
-test("UT093-03 updatePoints rejects a zero point change before the API call", async () => {
+test(reportCaseTitle("UT093-03 updatePoints rejects a zero point change before the API call", reportTitles), async () => {
   const update = vi.spyOn(credibilityApi, "updatePoints");
   await assert.rejects(
     credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 0, reason: "Valid reason" }),
@@ -170,7 +186,7 @@ test("UT093-03 updatePoints rejects a zero point change before the API call", as
   assert.equal(update.mock.calls.length, 0);
 });
 
-test("UT093-04 updatePoints rejects a fractional point change before the API call", async () => {
+test(reportCaseTitle("UT093-04 updatePoints rejects a fractional point change before the API call", reportTitles), async () => {
   const update = vi.spyOn(credibilityApi, "updatePoints");
   await assert.rejects(
     credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 1.5, reason: "Valid reason" }),
@@ -179,7 +195,7 @@ test("UT093-04 updatePoints rejects a fractional point change before the API cal
   assert.equal(update.mock.calls.length, 0);
 });
 
-test("UT093-05 updatePoints rejects a non-numeric point change before the API call", async () => {
+test(reportCaseTitle("UT093-05 updatePoints rejects a non-numeric point change before the API call", reportTitles), async () => {
   const update = vi.spyOn(credibilityApi, "updatePoints");
   await assert.rejects(
     credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: "1", reason: "Valid reason" }),
@@ -188,7 +204,7 @@ test("UT093-05 updatePoints rejects a non-numeric point change before the API ca
   assert.equal(update.mock.calls.length, 0);
 });
 
-test("UT093-06 updatePoints rejects a blank reason before the API call", async () => {
+test(reportCaseTitle("UT093-06 updatePoints rejects a blank reason before the API call", reportTitles), async () => {
   const update = vi.spyOn(credibilityApi, "updatePoints");
   await assert.rejects(
     credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: -1, reason: "   " }),
@@ -197,7 +213,7 @@ test("UT093-06 updatePoints rejects a blank reason before the API call", async (
   assert.equal(update.mock.calls.length, 0);
 });
 
-test("UT093-07 updatePoints rejects an unsuccessful API envelope", async () => {
+test(reportCaseTitle("UT093-07 updatePoints rejects an unsuccessful API envelope", reportTitles), async () => {
   vi.spyOn(credibilityApi, "updatePoints").mockResolvedValue({ success: false, data: null });
   await assert.rejects(
     credibilityService.updatePoints({ targetUserId: "user-1", pointDelta: 1, reason: "Valid reason" }),
@@ -205,7 +221,7 @@ test("UT093-07 updatePoints rejects an unsuccessful API envelope", async () => {
   );
 });
 
-test("UT093-08 updatePoints propagates an API rejection unchanged", async () => {
+test(reportCaseTitle("UT093-08 updatePoints propagates an API rejection unchanged", reportTitles), async () => {
   const failure = Object.assign(new Error("Credibility API unavailable"), { status: 503 });
   vi.spyOn(credibilityApi, "updatePoints").mockRejectedValue(failure);
   await assert.rejects(
@@ -214,7 +230,7 @@ test("UT093-08 updatePoints propagates an API rejection unchanged", async () => 
   );
 });
 
-test("loads active violation behaviors for the profile", async () => {
+test(reportCaseTitle("loads active violation behaviors for the profile", reportTitles), async () => {
   let requestedUrl;
   globalThis.fetch = async (url) => {
     requestedUrl = new URL(url);
@@ -233,7 +249,7 @@ test("loads active violation behaviors for the profile", async () => {
   assert.equal(requestedUrl.searchParams.get("audience"), "customer");
 });
 
-test("profile links open separate credibility and Support Point pages", async () => {
+test(reportCaseTitle("profile links open separate credibility and Support Point pages", reportTitles), async () => {
   const profile = await readFile(new URL("../pages/profile/profile.html", import.meta.url), "utf8");
   const credibilityPage = await readFile(new URL("../pages/profile/credibility_management.html", import.meta.url), "utf8");
   const supportPage = await readFile(new URL("../pages/profile/support_point_management.html", import.meta.url), "utf8");
@@ -283,7 +299,7 @@ test("profile links open separate credibility and Support Point pages", async ()
   assert.doesNotMatch(navbar, /violation-behaviors\.html/);
 });
 
-test("credibility pages do not interpolate API data into innerHTML", async () => {
+test(reportCaseTitle("credibility pages do not interpolate API data into innerHTML", reportTitles), async () => {
   const pages = await Promise.all([
     "../pages/admin/credibility_admin.html",
     "../pages/dashboard/credibility.html",

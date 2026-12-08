@@ -3,10 +3,24 @@ import 'package:community_emergency_sos/models/notification_model.dart';
 import 'package:community_emergency_sos/providers/notification_provider.dart';
 import 'package:community_emergency_sos/services/signalr_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "realtime notification updates the list and emits the parsed model": "[UT471-02] StartRealtime_TheListAndEmitsTheParsedModel_UpdatesTheListAndEmitsTheParsedModel",
+  "initial realtime connection failure is retried": "[UT471-01] StartRealtime_InitialRealtimeConnectionFailureIsRetried_InitialRealtimeConnectionFailureIsRetried",
+  "REST fallback emits only notifications discovered after baseline": "[UT468-01] Load_RESTFallbackEmitsOnlyNotificationsDiscoveredAfterBaseline_RESTFallbackEmitsOnlyNotificationsDiscoveredAfterBaseline",
+  "REST sync does not use the foreground presentation callback": "[UT469-02] Load_RESTSyncDoesNotUseTheForegroundPresentationCallback_RESTSyncDoesNotUseTheForegroundPresentationCallback",
+  "REST fallback does not emit an item already received by SignalR": "[UT469-01] Load_RESTFallbackDoesNotEmitAnItemAlreadyReceivedBySignalR_RESTFallbackDoesNotEmitAnItemAlreadyReceivedBySignalR",
+  "SignalR and FCM delivery of one ID triggers presentation once": "[UT470-01] ReceiveExternalNotification_SignalRAndFCMDeliveryOfOneIDTriggersPresentationOnce_SignalRAndFCMDeliveryOfOneIDTriggersPresentationOnce",
+  "REST fallback retries an unread SOS completion confirmation": "[UT468-02] Load_RESTFallbackRetriesAnUnreadSOSCompletionConfirmation_RESTFallbackRetriesAnUnreadSOSCompletionConfirmation",
+  "initial REST load surfaces an unread Evidence access request": "[UT468-03] Load_InitialRESTLoadSurfacesAnUnreadEvidenceAccessRequest_InitialRESTLoadSurfacesAnUnreadEvidenceAccessRequest",
+  "delete removes the notification from provider state": "[UT467-01] DeleteNotification_DeleteRemovesTheNotificationFromProviderState_DeleteRemovesTheNotificationFromProviderState"
+};
+
 
 void main() {
   test(
-    'realtime notification updates the list and emits the parsed model',
+    reportCaseTitle('realtime notification updates the list and emits the parsed model', reportTitles),
     () async {
       final realtime = _FakeSignalRService();
       NotificationModel? received;
@@ -34,7 +48,7 @@ void main() {
     },
   );
 
-  test('initial realtime connection failure is retried', () async {
+  test(reportCaseTitle('initial realtime connection failure is retried', reportTitles), () async {
     final realtime = _FakeSignalRService(failuresBeforeConnect: 1);
     final provider = NotificationProvider(
       _FakeNotificationRepository(),
@@ -51,7 +65,7 @@ void main() {
   });
 
   test(
-    'REST fallback emits only notifications discovered after baseline',
+    reportCaseTitle('REST fallback emits only notifications discovered after baseline', reportTitles),
     () async {
       final repository = _FakeNotificationRepository();
       final received = <NotificationModel>[];
@@ -76,7 +90,7 @@ void main() {
     },
   );
 
-  test('REST sync does not use the foreground presentation callback', () async {
+  test(reportCaseTitle('REST sync does not use the foreground presentation callback', reportTitles), () async {
     final repository = _FakeNotificationRepository();
     final foreground = <String>[];
     final synced = <String>[];
@@ -100,7 +114,7 @@ void main() {
   });
 
   test(
-    'REST fallback does not emit an item already received by SignalR',
+    reportCaseTitle('REST fallback does not emit an item already received by SignalR', reportTitles),
     () async {
       final repository = _FakeNotificationRepository();
       final received = <NotificationModel>[];
@@ -120,7 +134,7 @@ void main() {
     },
   );
 
-  test('SignalR and FCM delivery of one ID triggers presentation once', () {
+  test(reportCaseTitle('SignalR and FCM delivery of one ID triggers presentation once', reportTitles), () {
     final received = <NotificationModel>[];
     final provider = NotificationProvider(
       _FakeNotificationRepository(),
@@ -136,7 +150,7 @@ void main() {
     expect(provider.notifications, hasLength(1));
   });
 
-  test('REST fallback retries an unread SOS completion confirmation', () async {
+  test(reportCaseTitle('REST fallback retries an unread SOS completion confirmation', reportTitles), () async {
     final repository = _FakeNotificationRepository()
       ..notifications = [
         _notification('completion', 'sos_completion_confirmation'),
@@ -155,7 +169,7 @@ void main() {
   });
 
   test(
-    'initial REST load surfaces an unread Evidence access request',
+    reportCaseTitle('initial REST load surfaces an unread Evidence access request', reportTitles),
     () async {
       final repository = _FakeNotificationRepository()
         ..notifications = [
@@ -174,7 +188,7 @@ void main() {
     },
   );
 
-  test('delete removes the notification from provider state', () async {
+  test(reportCaseTitle('delete removes the notification from provider state', reportTitles), () async {
     final repository = _FakeNotificationRepository()
       ..notifications = [_notification('delete-me', 'emergency')];
     final provider = NotificationProvider(repository);

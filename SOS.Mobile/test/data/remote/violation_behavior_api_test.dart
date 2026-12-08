@@ -5,9 +5,15 @@ import 'package:community_emergency_sos/data/remote/violation_behavior_api.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "requests active violation behaviors with the access token": "[UT401-01] ReadActiveViolationBehaviors_RequestsActiveViolationBehaviorsWithTheAccessToken_RequestsActiveViolationBehaviorsWithTheAccessToken"
+};
+
 
 void main() {
-  test('requests active violation behaviors with the access token', () async {
+  test(reportCaseTitle('requests active violation behaviors with the access token', reportTitles), () async {
     late http.Request captured;
     final client = MockClient((request) async {
       captured = request;

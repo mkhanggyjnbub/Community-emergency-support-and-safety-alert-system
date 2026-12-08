@@ -35,11 +35,14 @@ public sealed class SosLocationTests
     };
 
     [TestMethod]
-    [DataRow("pending")]
-    [DataRow("active")]
-    [DataRow("pending_confirmation")]
+    [DataRow("pending", DisplayName = "UT327_01_UpdateLocationAsync_OwnerWithEligibleStatus_SavesAndPublishes")]
+    [DataRow("active", DisplayName = "UT327_02_UpdateLocationAsync_OwnerWithEligibleStatus_SavesAndPublishes")]
+    [DataRow("pending_confirmation", DisplayName = "UT327_03_UpdateLocationAsync_OwnerWithEligibleStatus_SavesAndPublishes")]
     public async Task OwnedActiveSos_SavesGpsAndSignalsAuthorizedMapReload(string status)
     {
+        // Arrange: Chuẩn bị chủ SOS gửi tọa độ với trạng thái đang theo dõi.
+        // Act: Gọi UpdateLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu đúng tọa độ và gửi một sự kiện cập nhật.
         var service = Service(status);
         var sample = Sample();
         await service.UpdateLocationAsync(_owner, _id, sample);
@@ -51,8 +54,12 @@ public sealed class SosLocationTests
     }
 
     [TestMethod]
-    public async Task AnotherRequester_CannotMoveSos()
+    [TestCategory("UT327-04")]
+    public async Task UT327_04_UpdateLocationAsync_ForeignActor_RejectsLocationUpdate()
     {
+        // Arrange: Chuẩn bị người khác gửi cập nhật vị trí.
+        // Act: Gọi UpdateLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối và không ghi tọa độ.
         var service = Service();
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => service.UpdateLocationAsync(Guid.NewGuid(), _id, Sample()));
         _repository.Verify(r => r.TryUpdateLocationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(),
@@ -60,27 +67,38 @@ public sealed class SosLocationTests
     }
 
     [TestMethod]
-    [DataRow("resolved")]
-    [DataRow("cancelled")]
-    [DataRow("closed")]
+    [DataRow("resolved", DisplayName = "UT327_05_UpdateLocationAsync_ClosedStatus_RejectsLocation")]
+    [DataRow("cancelled", DisplayName = "UT327_06_UpdateLocationAsync_ClosedStatus_RejectsLocation")]
+    [DataRow("closed", DisplayName = "UT327_07_UpdateLocationAsync_ClosedStatus_RejectsLocation")]
     public async Task FinishedSos_RejectsLocation(string status)
     {
+        // Arrange: Chuẩn bị SOS đã giải quyết, hủy hoặc đóng.
+        // Act: Gọi UpdateLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không đổi vị trí hoặc gửi sự kiện.
         var service = Service(status);
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.UpdateLocationAsync(_owner, _id, Sample()));
         _publisher.VerifyNoOtherCalls();
     }
 
     [TestMethod]
-    public async Task OutOfOrderOrConcurrentlyClosedSample_DoesNotPublish()
+    [TestCategory("UT327-08")]
+    public async Task UT327_08_UpdateLocationAsync_StaleWrite_SkipsRealtimeUpdate()
     {
+        // Arrange: Chuẩn bị mẫu đến muộn hoặc SOS bị đóng đồng thời.
+        // Act: Gọi UpdateLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không gửi sự kiện khi không có cập nhật được lưu.
         var service = Service(updated: false);
         await service.UpdateLocationAsync(_owner, _id, Sample());
         _publisher.VerifyNoOtherCalls();
     }
 
     [TestMethod]
-    public async Task InvalidOrOldGps_IsRejectedBeforePersistence()
+    [TestCategory("UT327-09")]
+    public async Task UT327_09_UpdateLocationAsync_InvalidOrOldSample_RejectsBeforeLookup()
     {
+        // Arrange: Chuẩn bị tọa độ, độ chính xác hoặc thời điểm không hợp lệ.
+        // Act: Gọi UpdateLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối mẫu trước khi tra cứu.
         var service = Service();
         UpdateSosLocationRequest[] invalid = [
             new() { Longitude = 106, LocationCapturedAt = DateTimeOffset.UtcNow },
@@ -98,8 +116,12 @@ public sealed class SosLocationTests
     }
 
     [TestMethod]
-    public async Task RealtimeFailure_DoesNotFailSavedLocation()
+    [TestCategory("UT327-10")]
+    public async Task UT327_10_UpdateLocationAsync_RealtimeFailure_ReturnsAfterSave()
     {
+        // Arrange: Chuẩn bị gửi sự kiện thời gian thực thất bại sau khi lưu.
+        // Act: Gọi UpdateLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không trả lỗi cập nhật vị trí.
         var service = Service();
         _publisher.Setup(p => p.PublishSosUpdatedAsync(_id, "active", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("offline"));

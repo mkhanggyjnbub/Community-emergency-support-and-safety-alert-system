@@ -2,10 +2,16 @@ import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:community_emergency_sos/data/repositories/remote_failure.dart';
 import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "preserves rate-limit retry timing as a retryable app failure": "[UT413-08] RemoteFailureMapper_RateLimitRetryTimingAsARetryableAppFailure_PreservesRateLimitRetryTimingAsARetryableAppFailure"
+};
+
 
 void main() {
   test(
-    'preserves rate-limit retry timing as a retryable app failure',
+    reportCaseTitle('preserves rate-limit retry timing as a retryable app failure', reportTitles),
     () async {
       await expectLater(
         guardRemoteRequest<void>(

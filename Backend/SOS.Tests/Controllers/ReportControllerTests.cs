@@ -32,8 +32,12 @@ public sealed class ReportControllerTests
     }
 
     [TestMethod]
-    public async Task Create_UsesAuthenticatedReporterAndReturns201()
+    [TestCategory("UT173-01")]
+    public async Task UT173_01_Create_AuthenticatedCaller_ReturnsCreated()
     {
+        // Arrange: Chuẩn bị người dùng gửi báo cáo đúng định dạng.
+        // Act: Gọi Create với dữ liệu của từng trường hợp.
+        // Assert: Xác minh gọi dịch vụ với mã người báo cáo từ phiên và trả 201.
         var id = Guid.NewGuid();
         var request = new CreateReportRequest("checkpoint", Guid.NewGuid(), "Reason") { BehaviorId = Guid.NewGuid() };
         var service = new Mock<IReportService>();
@@ -46,11 +50,14 @@ public sealed class ReportControllerTests
     }
 
     [TestMethod]
-    [DataRow("STAFF", "valid")]
-    [DataRow("USER", "invalid")]
-    [DataRow("USER", "empty")]
+    [DataRow("STAFF", "valid", DisplayName = "UT173_02_Create_InvalidIdentity_RejectsBeforeService")]
+    [DataRow("USER", "invalid", DisplayName = "UT173_03_Create_InvalidIdentity_RejectsBeforeService")]
+    [DataRow("USER", "empty", DisplayName = "UT173_04_Create_InvalidIdentity_RejectsBeforeService")]
     public async Task Create_InvalidIdentityNeverCallsService(string type, string subject)
     {
+        // Arrange: Chuẩn bị phiên nhân viên hoặc mã người dùng không hợp lệ.
+        // Act: Gọi Create với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối trước khi gọi dịch vụ.
         var id = subject == "valid" ? Guid.NewGuid().ToString() : subject == "empty" ? Guid.Empty.ToString() : "invalid";
         var service = new Mock<IReportService>();
         var result = await Controller(service, id, type).Create(new("checkpoint", Guid.NewGuid(), "Reason"), default);
@@ -59,8 +66,12 @@ public sealed class ReportControllerTests
     }
 
     [TestMethod]
-    public async Task List_RequiresStaffIdentityEvenWithRoleClaim()
+    [TestCategory("UT174-01")]
+    public async Task UT174_01_Get_UserSessionWithStaffRole_RejectsRequest()
     {
+        // Arrange: Chuẩn bị phiên USER có claim vai trò nhân viên.
+        // Act: Gọi Get với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối truy vấn báo cáo.
         var service = new Mock<IReportService>();
         var result = await Controller(service, Guid.NewGuid().ToString(), "USER").Get(new(), default);
         Assert.IsInstanceOfType<UnauthorizedObjectResult>(result);
@@ -68,8 +79,12 @@ public sealed class ReportControllerTests
     }
 
     [TestMethod]
-    public async Task DetailAndUpdate_RequireStaffIdentity()
+    [TestCategory("UT175-01")]
+    public async Task UT175_01_GetById_UserSession_RejectsBothActions()
     {
+        // Arrange: Chuẩn bị phiên USER yêu cầu xem chi tiết và cập nhật.
+        // Act: Gọi GetById / UpdateStatus với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối cả hai thao tác.
         var service = new Mock<IReportService>();
         var controller = Controller(service, Guid.NewGuid().ToString(), "USER");
         Assert.IsInstanceOfType<UnauthorizedObjectResult>(await controller.GetById(Guid.NewGuid(), default));
@@ -79,8 +94,12 @@ public sealed class ReportControllerTests
     }
 
     [TestMethod]
-    public async Task Update_TakesReviewerFromClaimsAndReturns200()
+    [TestCategory("UT176-01")]
+    public async Task UT176_01_UpdateStatus_StaffClaim_ReturnsUpdatedStatus()
     {
+        // Arrange: Chuẩn bị nhân viên cập nhật trạng thái báo cáo.
+        // Act: Gọi UpdateStatus với dữ liệu của từng trường hợp.
+        // Assert: Xác minh dùng mã người xem xét từ phiên và trả 200.
         var reviewer = Guid.NewGuid(); var report = Guid.NewGuid();
         var request = new UpdateReportStatusRequest("reviewing", "pending");
         var service = new Mock<IReportService>();
@@ -92,11 +111,14 @@ public sealed class ReportControllerTests
     }
 
     [TestMethod]
-    [DataRow(400)]
-    [DataRow(404)]
-    [DataRow(409)]
+    [DataRow(400, DisplayName = "UT176_02_UpdateStatus_WorkflowError_MapsHttpStatus")]
+    [DataRow(404, DisplayName = "UT176_03_UpdateStatus_WorkflowError_MapsHttpStatus")]
+    [DataRow(409, DisplayName = "UT176_04_UpdateStatus_WorkflowError_MapsHttpStatus")]
     public async Task Update_MapsWorkflowErrors(int expected)
     {
+        // Arrange: Chuẩn bị dịch vụ cập nhật trả lỗi theo từng trường hợp.
+        // Act: Gọi UpdateStatus với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng mã 400, 404 hoặc 409.
         Exception error = expected switch {
             400 => new ArgumentException("Invalid status"),
             404 => new KeyNotFoundException("Missing report"),
@@ -111,12 +133,15 @@ public sealed class ReportControllerTests
     }
 
     [TestMethod]
-    [DataRow(400)]
-    [DataRow(403)]
-    [DataRow(404)]
-    [DataRow(409)]
+    [DataRow(400, DisplayName = "UT173_05_Create_ServiceError_MapsHttpStatus")]
+    [DataRow(403, DisplayName = "UT173_06_Create_ServiceError_MapsHttpStatus")]
+    [DataRow(404, DisplayName = "UT173_07_Create_ServiceError_MapsHttpStatus")]
+    [DataRow(409, DisplayName = "UT173_08_Create_ServiceError_MapsHttpStatus")]
     public async Task Create_MapsExpectedErrors(int expected)
     {
+        // Arrange: Chuẩn bị dịch vụ tạo trả lỗi nghiệp vụ.
+        // Act: Gọi Create với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng mã HTTP tương ứng.
         Exception error = expected switch {
             400 => new ArgumentException("Invalid target"),
             403 => new UnauthorizedAccessException("Account disabled"),
@@ -132,8 +157,12 @@ public sealed class ReportControllerTests
     }
 
     [TestMethod]
-    public async Task Create_RequiresBehaviorBeforeCallingService()
+    [TestCategory("UT173-09")]
+    public async Task UT173_09_Create_MissingBehavior_ReturnsBadRequest()
     {
+        // Arrange: Chuẩn bị báo cáo thiếu loại hành vi.
+        // Act: Gọi Create với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả lỗi dữ liệu trước khi gọi dịch vụ.
         var service = new Mock<IReportService>();
         var controller = Controller(service, Guid.NewGuid().ToString(), "USER");
         Assert.IsInstanceOfType<BadRequestObjectResult>(await controller.Create(new("checkpoint", Guid.NewGuid(), "Reason"), default));

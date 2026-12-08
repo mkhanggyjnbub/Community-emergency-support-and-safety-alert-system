@@ -9,7 +9,8 @@ namespace SOS.Tests.ExternalServices;
 public sealed class MapboxPlacesClientTests
 {
     [TestMethod]
-    public async Task SearchAsync_UsesPoiCapableSearchBoxAndRestrictsResultsToVietnam()
+    [TestCategory("UT368-01")]
+    public async Task UT368_01_SearchAsync_SearchAsyncUsesPoiCapableSearchBoxAndRestrictsResultsToVietnam_SearchAsyncUsesPoiCapableSearchBoxAndRestrictsResultsToVietnam()
     {
         const string responseJson = """
             {
@@ -44,7 +45,8 @@ public sealed class MapboxPlacesClientTests
     }
 
     [TestMethod]
-    public async Task ReverseGeocodeAsync_UsesReverseEndpointAndMapsAddress()
+    [TestCategory("UT367-01")]
+    public async Task UT367_01_ReverseGeocodeAsync_ReverseGeocodeAsyncUsesReverseEndpointAndMapsAddress_ReverseGeocodeAsyncUsesReverseEndpointAndMapsAddress()
     {
         const string responseJson = """
             {

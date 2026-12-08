@@ -2,9 +2,22 @@ import 'dart:async';
 
 import 'package:community_emergency_sos/services/sync_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "UT060-01 synchronize runs one eligible operation": "[UT513-01] SyncService_SynchronizeRunsOneEligibleOperation_SynchronizeRunsOneEligibleOperation",
+  "UT060-02 synchronize coalesces concurrent calls": "[UT513-02] SyncService_SynchronizeCoalescesConcurrentCalls_SynchronizeCoalescesConcurrentCalls",
+  "UT060-03 synchronize skips when predicate is false": "[UT513-03] SyncService_SynchronizeSkipsWhenPredicateIsFalse_SynchronizeSkipsWhenPredicateIsFalse",
+  "UT060-04 synchronize skips after dispose": "[UT513-04] SyncService_SynchronizeSkipsAfterDispose_SynchronizeSkipsAfterDispose",
+  "UT061-01 scheduleRetry invokes synchronize after its delay": "[UT513-05] SyncService_ScheduleRetryInvokesSynchronizeAfterItsDelay_ScheduleRetryInvokesSynchronizeAfterItsDelay",
+  "UT061-02 scheduleRetry skips when synchronization is disabled": "[UT513-06] SyncService_ScheduleRetrySkipsWhenSynchronizationIsDisabled_ScheduleRetrySkipsWhenSynchronizationIsDisabled",
+  "UT061-03 scheduleRetry replaces the previously scheduled timer": "[UT513-07] SyncService_ScheduleRetryReplacesThePreviouslyScheduledTimer_ScheduleRetryReplacesThePreviouslyScheduledTimer",
+  "reconnect triggers synchronization when work is pending": "[UT513-08] SyncService_ReconnectTriggersSynchronizationWhenWorkIsPending_ReconnectTriggersSynchronizationWhenWorkIsPending"
+};
+
 
 void main() {
-  test('UT060-01 synchronize runs one eligible operation', () async {
+  test(reportCaseTitle('UT060-01 synchronize runs one eligible operation', reportTitles), () async {
     var calls = 0;
     final service = SyncService()
       ..start(
@@ -19,7 +32,7 @@ void main() {
     service.dispose();
   });
 
-  test('UT060-02 synchronize coalesces concurrent calls', () async {
+  test(reportCaseTitle('UT060-02 synchronize coalesces concurrent calls', reportTitles), () async {
     final operation = Completer<void>();
     var calls = 0;
     final service = SyncService()
@@ -41,7 +54,7 @@ void main() {
     service.dispose();
   });
 
-  test('UT060-03 synchronize skips when predicate is false', () async {
+  test(reportCaseTitle('UT060-03 synchronize skips when predicate is false', reportTitles), () async {
     var calls = 0;
     final service = SyncService()
       ..start(
@@ -55,7 +68,7 @@ void main() {
     service.dispose();
   });
 
-  test('UT060-04 synchronize skips after dispose', () async {
+  test(reportCaseTitle('UT060-04 synchronize skips after dispose', reportTitles), () async {
     var calls = 0;
     final service = SyncService()
       ..start(
@@ -69,7 +82,7 @@ void main() {
     expect(calls, 0);
   });
 
-  test('UT061-01 scheduleRetry invokes synchronize after its delay', () async {
+  test(reportCaseTitle('UT061-01 scheduleRetry invokes synchronize after its delay', reportTitles), () async {
     var calls = 0;
     final service = SyncService()
       ..start(
@@ -84,7 +97,7 @@ void main() {
     service.dispose();
   });
 
-  test('UT061-02 scheduleRetry skips when synchronization is disabled', () async {
+  test(reportCaseTitle('UT061-02 scheduleRetry skips when synchronization is disabled', reportTitles), () async {
     var calls = 0;
     final service = SyncService()
       ..start(
@@ -99,7 +112,7 @@ void main() {
     service.dispose();
   });
 
-  test('UT061-03 scheduleRetry replaces the previously scheduled timer', () async {
+  test(reportCaseTitle('UT061-03 scheduleRetry replaces the previously scheduled timer', reportTitles), () async {
     var calls = 0;
     final service = SyncService()
       ..start(
@@ -115,7 +128,7 @@ void main() {
     service.dispose();
   });
 
-  test('reconnect triggers synchronization when work is pending', () async {
+  test(reportCaseTitle('reconnect triggers synchronization when work is pending', reportTitles), () async {
     final connectivity = StreamController<bool>();
     var pending = true;
     var calls = 0;

@@ -4,9 +4,15 @@ import 'package:community_emergency_sos/data/remote/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "uploadFile includes custom headers in the multipart request": "[UT389-07] ApiClient_UploadFileIncludesCustomHeadersInTheMultipartRequest_UploadFileIncludesCustomHeadersInTheMultipartRequest"
+};
+
 
 void main() {
-  test('uploadFile includes custom headers in the multipart request', () async {
+  test(reportCaseTitle('uploadFile includes custom headers in the multipart request', reportTitles), () async {
     late http.BaseRequest capturedRequest;
     final client = MockClient((request) async {
       capturedRequest = request;

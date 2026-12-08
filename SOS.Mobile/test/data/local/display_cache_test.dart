@@ -5,6 +5,16 @@ import 'package:community_emergency_sos/data/local/dao/app_user_cache_dao.dart';
 import 'package:community_emergency_sos/data/local/dao/safety_circle_cache_dao.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/models/safety_circle_model.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "profile display fields survive SQLite reload without altering SOS settings": "[UT388-03] LocalCacheAndMigration_ProfileDisplayFieldsSurviveSQLiteReloadWithoutAlteringSOSSettings_ProfileDisplayFieldsSurviveSQLiteReloadWithoutAlteringSOSSettings",
+  "snapshot upsert replaces complete list and isolates viewer accounts": "[UT388-04] LocalCacheAndMigration_SnapshotUpsertReplacesCompleteListAndIsolatesViewerAccounts_SnapshotUpsertReplacesCompleteListAndIsolatesViewerAccounts",
+  "invalidated in-flight snapshot cannot repopulate disk": "[UT388-02] LocalCacheAndMigration_InvalidatedInFlightSnapshotCannotRepopulateDisk_InvalidatedInFlightSnapshotCannotRepopulateDisk",
+  "expired or corrupt snapshot is removed instead of becoming an empty success": "[UT388-01] LocalCacheAndMigration_ExpiredOrCorruptSnapshotIsRemovedInsteadOfBecomingAnEmptySuccess_ExpiredOrCorruptSnapshotIsRemovedInsteadOfBecomingAnEmptySuccess",
+  "v15 upgrade preserves local profile and adds cache storage": "[UT388-05] LocalCacheAndMigration_LocalProfileAndAddsCacheStorage_PreservesLocalProfileAndAddsCacheStorage"
+};
+
 
 const owner = '018f47a0-7b7c-7000-8000-000000000001';
 const other = '018f47a0-7b7c-7000-8000-000000000002';
@@ -41,7 +51,7 @@ void main() {
   tearDown(() => database.close());
 
   test(
-    'profile display fields survive SQLite reload without altering SOS settings',
+    reportCaseTitle('profile display fields survive SQLite reload without altering SOS settings', reportTitles),
     () async {
       final restored = (await users.getById(owner))!;
       expect(restored.supportPoints, 12);
@@ -54,7 +64,7 @@ void main() {
   );
 
   test(
-    'snapshot upsert replaces complete list and isolates viewer accounts',
+    reportCaseTitle('snapshot upsert replaces complete list and isolates viewer accounts', reportTitles),
     () async {
       final first = SafetyCircleSnapshot(own, const [
         SafetyCircleMembership(
@@ -95,7 +105,7 @@ void main() {
     },
   );
 
-  test('invalidated in-flight snapshot cannot repopulate disk', () async {
+  test(reportCaseTitle('invalidated in-flight snapshot cannot repopulate disk', reportTitles), () async {
     await circles.write(
       owner,
       SafetyCircleSnapshot(own, [], DateTime.now()),
@@ -105,7 +115,7 @@ void main() {
   });
 
   test(
-    'expired or corrupt snapshot is removed instead of becoming an empty success',
+    reportCaseTitle('expired or corrupt snapshot is removed instead of becoming an empty success', reportTitles),
     () async {
       final db = await database.instance;
       await db.insert('safety_circle_snapshot_cache', {
@@ -126,7 +136,7 @@ void main() {
     },
   );
 
-  test('v15 upgrade preserves local profile and adds cache storage', () async {
+  test(reportCaseTitle('v15 upgrade preserves local profile and adds cache storage', reportTitles), () async {
     final db = await database.instance;
     await db.execute('DROP TABLE safety_circle_snapshot_cache');
     for (final column in [

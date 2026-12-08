@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { resolveCurrentPosition } from "../js/pages/directionsPlanner.js?v=20261208.1";
+import { resolveCurrentPosition } from "../js/pages/directionsPlanner.js?v=20261209.2";
 
 describe("resolveCurrentPosition", () => {
   test("uses desktop-friendly positioning first", async () => {
@@ -36,6 +36,36 @@ describe("resolveCurrentPosition", () => {
 
     await expect(resolveCurrentPosition({ getCurrentPosition })).rejects.toBe(denied);
     expect(getCurrentPosition).toHaveBeenCalledOnce();
+  });
+
+  test("requests a fresh precise position when the estimated position overlaps the SOS destination", async () => {
+    const estimated = { coords: { latitude: 10, longitude: 106, accuracy: 2000 } };
+    const precise = { coords: { latitude: 10, longitude: 106, accuracy: 15 } };
+    const getCurrentPosition = vi.fn()
+      .mockImplementationOnce((success) => success(estimated))
+      .mockImplementationOnce((success) => success(precise));
+
+    await expect(resolveCurrentPosition(
+      { getCurrentPosition },
+      { forDirections: true, destination: { latitude: 10.01, longitude: 106 } },
+    )).resolves.toBe(precise);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+    expect(getCurrentPosition.mock.calls[1][2]).toEqual({
+      enableHighAccuracy: true,
+      timeout: 5_000,
+      maximumAge: 0,
+    });
+  });
+
+  test("does not route from a position whose accuracy still overlaps the destination", async () => {
+    const position = { coords: { latitude: 10, longitude: 106, accuracy: 2000 } };
+    const getCurrentPosition = vi.fn((success) => success(position));
+
+    await expect(resolveCurrentPosition(
+      { getCurrentPosition },
+      { forDirections: true, destination: { latitude: 10.01, longitude: 106 } },
+    )).rejects.toMatchObject({ code: "LOCATION_OVERLAP" });
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
   });
 });
 

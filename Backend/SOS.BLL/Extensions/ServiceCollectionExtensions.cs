@@ -27,6 +27,9 @@ public static class ServiceCollectionExtensions
                 "CommentRateLimit:CooldownSeconds must be between 1 and 30.")
             .Validate(options => options.ShortTermLimit > 0 && options.ShortTermWindowSeconds > 0,
                 "CommentRateLimit short-term values must be positive.")
+            .Validate(options => options.DailyLimit > 0 && options.DailyWindowSeconds > 0 &&
+                options.PerTargetLimit > 0 && options.PerTargetWindowSeconds > 0,
+                "CommentRateLimit daily and per-target values must be positive.")
             .Validate(options => options.MaxRetryAfterSeconds >= options.CooldownSeconds && options.MaxRetryAfterSeconds <= 30,
                 "CommentRateLimit:MaxRetryAfterSeconds must cover the cooldown and cannot exceed 30.")
             .Validate(options => options.DuplicateWindowSeconds > 0,

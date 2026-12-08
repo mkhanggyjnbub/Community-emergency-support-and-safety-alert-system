@@ -9,7 +9,7 @@ public sealed class FallbackCommentRateLimitStore(
     TimeProvider clock,
     ILogger<FallbackCommentRateLimitStore> logger) : ICommentRateLimitStore
 {
-    // Keep an affected user on one store until the duplicate window has passed.
+    // Giữ một người dùng trên cùng store đến khi cửa sổ quota dài nhất hết hạn.
     private readonly Dictionary<Guid, DateTimeOffset> _fallbackUsers = [];
     private readonly object _gate = new();
 
@@ -54,7 +54,10 @@ public sealed class FallbackCommentRateLimitStore(
     {
         lock (_gate)
         {
-            var until = clock.GetUtcNow().AddSeconds(request.DuplicateWindowSeconds);
+            var windowSeconds = Math.Max(request.DuplicateWindowSeconds,
+                Math.Max(request.DailyWindowSeconds,
+                    Math.Max(request.ShortTermWindowSeconds, request.PerTargetWindowSeconds)));
+            var until = clock.GetUtcNow().AddSeconds(windowSeconds);
             _fallbackUsers[request.UserId] = until;
             if (_fallbackUsers.Count > 4096)
                 foreach (var expired in _fallbackUsers.Where(item => item.Value <= clock.GetUtcNow())

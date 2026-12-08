@@ -7,6 +7,25 @@ import 'package:community_emergency_sos/models/login_result.dart';
 import 'package:community_emergency_sos/models/user_model.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "restores cached token as offline until backend confirms it": "[UT489-01] Initialize_RestoresCachedTokenAsOfflineUntilBackendConfirmsIt_RestoresCachedTokenAsOfflineUntilBackendConfirmsIt",
+  "fresh installation with no local user stays at login even with a leftover token": "[UT487-02] Initialize_FreshInstallationWithNoLocalUserStaysAtLoginEvenWithALeftoverToken_FreshInstallationWithNoLocalUserStaysAtLoginEvenWithALeftoverToken",
+  "access token becomes online only after backend session validation": "[UT493-01] ValidateOnlineSession_AccessTokenBecomesOnlineOnlyAfterBackendSessionValidation_AccessTokenBecomesOnlineOnlyAfterBackendSessionValidation",
+  "backend unavailable keeps cached session offline without deleting it": "[UT493-02] ValidateOnlineSession_CachedSessionOfflineWithoutDeletingIt_KeepsCachedSessionOfflineWithoutDeletingIt",
+  "exposes repository initialization failure as error state": "[UT487-01] Initialize_RepositoryInitializationFailureAsErrorState_ExposesRepositoryInitializationFailureAsErrorState",
+  "restores an offline session from cached user and refresh token": "[UT490-02] RestoreOfflineSession_RestoresAnOfflineSessionFromCachedUserAndRefreshToken_RestoresAnOfflineSessionFromCachedUserAndRefreshToken",
+  "does not restore an offline session without a refresh token": "[UT490-01] RestoreOfflineSession_DoesNotRestoreAnOfflineSessionWithoutARefreshToken_DoesNotRestoreAnOfflineSessionWithoutARefreshToken",
+  "refresh upgrades an offline session to an online session": "[UT486-02] AttemptRefresh_RefreshUpgradesAnOfflineSessionToAnOnlineSession_RefreshUpgradesAnOfflineSessionToAnOnlineSession",
+  "sign out clears the repository and provider state": "[UT491-03] SignOut_SignOutClearsTheRepositoryAndProviderState_SignOutClearsTheRepositoryAndProviderState",
+  "push unlink runs before local session removal and cannot block logout": "[UT491-01] SignOut_Logout_BlockLogout",
+  "updates and exposes the Safety Circle notification setting": "[UT492-01] UpdateSosSettings_AndExposesTheSafetyCircleNotificationSetting_UpdatesAndExposesTheSafetyCircleNotificationSetting",
+  "token refresh preserves SOS settings saved on this device": "[UT486-03] AttemptRefresh_SOSSettingsSavedOnThisDevice_PreservesSOSSettingsSavedOnThisDevice",
+  "refresh completing after logout cannot restore credentials": "[UT491-02] SignOut_RefreshCompletingAfterLogoutCannotRestoreCredentials_RefreshCompletingAfterLogoutCannotRestoreCredentials",
+  "concurrent refreshes share one rotation and keep the session version": "[UT486-01] AttemptRefresh_TheSessionVersion_KeepTheSessionVersion"
+};
+
 
 void main() {
   const user = UserModel(
@@ -16,7 +35,7 @@ void main() {
     phoneNumber: '0900000000',
   );
 
-  test('restores cached token as offline until backend confirms it', () async {
+  test(reportCaseTitle('restores cached token as offline until backend confirms it', reportTitles), () async {
     final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
@@ -30,7 +49,7 @@ void main() {
   });
 
   test(
-    'fresh installation with no local user stays at login even with a leftover token',
+    reportCaseTitle('fresh installation with no local user stays at login even with a leftover token', reportTitles),
     () async {
       final provider = SessionProvider(
         _FakeSessionRepository(token: _jwt(user.id), refreshToken: 'refresh'),
@@ -41,9 +60,13 @@ void main() {
       expect(await provider.restoreOfflineSession(), isFalse);
     },
   );
-  for (final token in [null, 'not-a-jwt', _jwt('another-user')]) {
+  for (final (caseId, description, token) in [
+    ('UT488-03', 'MissingToken', null),
+    ('UT488-02', 'MalformedToken', 'not-a-jwt'),
+    ('UT488-01', 'ForeignToken', _jwt('another-user')),
+  ]) {
     test(
-      'cached profile cannot authenticate from missing, malformed or foreign token: $token',
+      '[$caseId] Initialize_${description}_RejectsAuthentication',
       () async {
         final provider = SessionProvider(
           _FakeSessionRepository(
@@ -60,7 +83,7 @@ void main() {
     );
   }
   test(
-    'access token becomes online only after backend session validation',
+    reportCaseTitle('access token becomes online only after backend session validation', reportTitles),
     () async {
       final provider = SessionProvider(
         _FakeSessionRepository(
@@ -84,7 +107,7 @@ void main() {
     },
   );
   test(
-    'backend unavailable keeps cached session offline without deleting it',
+    reportCaseTitle('backend unavailable keeps cached session offline without deleting it', reportTitles),
     () async {
       final repository = _FakeSessionRepository(
         user: user,
@@ -107,7 +130,7 @@ void main() {
       expect(repository.didClear, isFalse);
     },
   );
-  test('exposes repository initialization failure as error state', () async {
+  test(reportCaseTitle('exposes repository initialization failure as error state', reportTitles), () async {
     final provider = SessionProvider(_FakeSessionRepository(shouldFail: true));
     addTearDown(provider.dispose);
 
@@ -119,7 +142,7 @@ void main() {
   });
 
   test(
-    'restores an offline session from cached user and refresh token',
+    reportCaseTitle('restores an offline session from cached user and refresh token', reportTitles),
     () async {
       final repository = _FakeSessionRepository(
         user: user,
@@ -144,7 +167,7 @@ void main() {
     },
   );
 
-  test('does not restore an offline session without a refresh token', () async {
+  test(reportCaseTitle('does not restore an offline session without a refresh token', reportTitles), () async {
     final repository = _FakeSessionRepository(user: user, token: null);
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
@@ -155,7 +178,7 @@ void main() {
     expect(provider.state, SessionState.unauthenticated);
   });
 
-  test('refresh upgrades an offline session to an online session', () async {
+  test(reportCaseTitle('refresh upgrades an offline session to an online session', reportTitles), () async {
     final repository = _FakeSessionRepository(
       user: user,
       token: _jwt(
@@ -185,7 +208,7 @@ void main() {
     expect(provider.canUseRemoteServices, isTrue);
   });
 
-  test('sign out clears the repository and provider state', () async {
+  test(reportCaseTitle('sign out clears the repository and provider state', reportTitles), () async {
     final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
@@ -198,7 +221,7 @@ void main() {
     expect(provider.currentUser, isNull);
   });
 
-  test('push unlink runs before local session removal and cannot block logout', () async {
+  test(reportCaseTitle('push unlink runs before local session removal and cannot block logout', reportTitles), () async {
     final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
@@ -217,7 +240,7 @@ void main() {
     expect(provider.currentUser, isNull);
   });
 
-  test('updates and exposes the Safety Circle notification setting', () async {
+  test(reportCaseTitle('updates and exposes the Safety Circle notification setting', reportTitles), () async {
     final repository = _FakeSessionRepository(user: user, token: _jwt(user.id));
     final provider = SessionProvider(repository);
     addTearDown(provider.dispose);
@@ -233,7 +256,7 @@ void main() {
 
     expect(provider.currentUser?.notifySafetyCircle, isTrue);
   });
-  test('token refresh preserves SOS settings saved on this device', () async {
+  test(reportCaseTitle('token refresh preserves SOS settings saved on this device', reportTitles), () async {
     final savedAt = DateTime.utc(2026, 11, 13, 9);
     final localUser = user.copyWith(
       contentTemplate: 'Saved emergency message',
@@ -272,7 +295,7 @@ void main() {
     expect(provider.currentUser?.sosSettingsUpdatedAt, savedAt);
     expect(repository.user, provider.currentUser);
   });
-  test('refresh completing after logout cannot restore credentials', () async {
+  test(reportCaseTitle('refresh completing after logout cannot restore credentials', reportTitles), () async {
     final repository = _FakeSessionRepository(
       user: user,
       token: 'expired',
@@ -299,7 +322,7 @@ void main() {
   });
 
   test(
-    'concurrent refreshes share one rotation and keep the session version',
+    reportCaseTitle('concurrent refreshes share one rotation and keep the session version', reportTitles),
     () async {
       final repository = _FakeSessionRepository(
         user: user,

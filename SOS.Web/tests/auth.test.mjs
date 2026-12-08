@@ -1,3 +1,54 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "UT074-01 password login stores a valid Customer session without a browser device identifier": "[UT074-01] Login_StoresSessionWithoutBrowserDeviceIdentifier",
+  "UT074-02 Google login for USER removes the legacy browser device identifier": "[UT529-01] GoogleLogin_RemovesLegacyBrowserDeviceIdentifier",
+  "loginPage resolves user and staff login paths at both Web roots": "[UT530-01] LoginPage_LoginPageResolvesUserAndStaffLoginPathsAtBothWebRoots_LoginPageResolvesUserAndStaffLoginPathsAtBothWebRoots",
+  "UT091-01 roleDestination resolves Customer for USER": "[UT091-01] RoleDestination_RoleDestinationResolvesCustomerForUSER_RoleDestinationResolvesCustomerForUSER",
+  "UT091-02 roleDestination resolves Supporter for USER": "[UT091-02] RoleDestination_RoleDestinationResolvesSupporterForUSER_RoleDestinationResolvesSupporterForUSER",
+  "UT091-03 roleDestination resolves Administrator for STAFF": "[UT091-03] RoleDestination_RoleDestinationResolvesAdministratorForSTAFF_RoleDestinationResolvesAdministratorForSTAFF",
+  "UT091-04 roleDestination resolves MapModerator for STAFF": "[UT091-04] RoleDestination_RoleDestinationResolvesMapModeratorForSTAFF_RoleDestinationResolvesMapModeratorForSTAFF",
+  "UT091-05 roleDestination resolves Dispatcher for STAFF": "[UT091-05] RoleDestination_RoleDestinationResolvesDispatcherForSTAFF_RoleDestinationResolvesDispatcherForSTAFF",
+  "UT091-06 roleDestination rejects a USER role with STAFF login type": "[UT091-06] RoleDestination_AUSERRoleWithSTAFFLoginType_RejectsAUSERRoleWithSTAFFLoginType",
+  "UT091-07 roleDestination rejects a STAFF role with USER login type": "[UT091-07] RoleDestination_ASTAFFRoleWithUSERLoginType_RejectsASTAFFRoleWithUSERLoginType",
+  "UT091-08 roleDestination rejects an unknown role": "[UT091-08] RoleDestination_AnUnknownRole_RejectsAnUnknownRole",
+  "UT091-09 roleDestination rejects a missing session": "[UT091-09] RoleDestination_AMissingSession_RejectsAMissingSession",
+  "UT074-03 failed backend login clears the previous session": "[UT074-02] Login_FailedBackendLoginClearsThePreviousSession_UT07403FailedBackendLoginClearsThePreviousSession",
+  "UT074-04 login rejects an invalid authentication response": "[UT074-03] Login_AnInvalidAuthenticationResponse_RejectsAnInvalidAuthenticationResponse",
+  "UT074-05 login rejects an invalid authentication response": "[UT074-04] Login_AnInvalidAuthenticationResponse_RejectsAnInvalidAuthenticationResponse",
+  "UT074-06 login rejects an invalid authentication response": "[UT074-05] Login_AnInvalidAuthenticationResponse_RejectsAnInvalidAuthenticationResponse",
+  "UT074-07 login rejects an invalid authentication response": "[UT074-06] Login_AnInvalidAuthenticationResponse_RejectsAnInvalidAuthenticationResponse",
+  "UT074-08 login rejects an unsupported role and clears the created session": "[UT074-07] Login_AnUnsupportedRoleAndClearsTheCreatedSession_RejectsAnUnsupportedRoleAndClearsTheCreatedSession",
+  "UT074-09 login rejects a session belonging to another user and clears credentials": "[UT074-08] Login_ASessionBelongingToAnotherUserAndClearsCredentials_RejectsASessionBelongingToAnotherUserAndClearsCredentials",
+  "login form shows API errors without navigating": "[UT074-09] Login_APIErrorsWithoutNavigating_ShowsAPIErrorsWithoutNavigating",
+  "UT077-03 getSession clears credentials and rethrows a 401 response": "[UT077-03] GetSession_GetSessionClearsCredentialsAndRethrowsA401Response_GetSessionClearsCredentialsAndRethrowsA401Response",
+  "UT075-01 register validates locally and posts a normalized camelCase payload": "[UT075-01] Register_RegisterValidatesLocallyAndPostsANormalizedCamelCasePayload_UT07501RegisterValidatesLocallyAndPostsANormalizedCamelCasePayload",
+  "UT075-02 register rejects a weak password without calling the API": "[UT075-02] Register_AWeakPasswordWithoutCallingTheAPI_RejectsAWeakPasswordWithoutCallingTheAPI",
+  "UT075-03 register rejects a password confirmation mismatch without calling the API": "[UT075-03] Register_APasswordConfirmationMismatchWithoutCallingTheAPI_RejectsAPasswordConfirmationMismatchWithoutCallingTheAPI",
+  "UT075-04 register rejects invalid required identity fields before the API": "[UT075-04] Register_InvalidRequiredIdentityFieldsBeforeTheAPI_RejectsInvalidRequiredIdentityFieldsBeforeTheAPI",
+  "UT075-05 register rejects invalid required identity fields before the API": "[UT075-05] Register_InvalidRequiredIdentityFieldsBeforeTheAPI_RejectsInvalidRequiredIdentityFieldsBeforeTheAPI",
+  "UT075-06 register rejects invalid required identity fields before the API": "[UT075-06] Register_InvalidRequiredIdentityFieldsBeforeTheAPI_RejectsInvalidRequiredIdentityFieldsBeforeTheAPI",
+  "UT075-07 register rejects a successful response without a challenge identifier": "[UT075-07] Register_ASuccessfulResponseWithoutAChallengeIdentifier_RejectsASuccessfulResponseWithoutAChallengeIdentifier",
+  "UT075-08 register propagates a backend rejection without storing a challenge": "[UT075-08] Register_RegisterPropagatesABackendRejectionWithoutStoringAChallenge_UT07508RegisterPropagatesABackendRejectionWithoutStoringAChallenge",
+  "UT076-01 verifyEmail submits the stored challenge and removes it after success": "[UT076-01] VerifyEmail_VerifyEmailSubmitsTheStoredChallengeAndRemovesItAfterSuccess_UT07601VerifyEmailSubmitsTheStoredChallengeAndRemovesItAfterSuccess",
+  "UT076-02 verifyEmail rejects an OTP outside the six ASCII digit contract": "[UT076-02] VerifyEmail_AnOTPOutsideTheSixASCIIDigitContract_RejectsAnOTPOutsideTheSixASCIIDigitContract",
+  "UT076-03 verifyEmail rejects an OTP outside the six ASCII digit contract": "[UT076-03] VerifyEmail_AnOTPOutsideTheSixASCIIDigitContract_RejectsAnOTPOutsideTheSixASCIIDigitContract",
+  "UT076-04 verifyEmail rejects an OTP outside the six ASCII digit contract": "[UT076-04] VerifyEmail_AnOTPOutsideTheSixASCIIDigitContract_RejectsAnOTPOutsideTheSixASCIIDigitContract",
+  "UT076-05 verifyEmail preserves the challenge when the backend rejects verification": "[UT076-05] VerifyEmail_TheChallengeWhenTheBackendRejectsVerification_PreservesTheChallengeWhenTheBackendRejectsVerification",
+  "UT077-01 getSession returns a supported authenticated session": "[UT077-01] GetSession_ASupportedAuthenticatedSession_ReturnsASupportedAuthenticatedSession",
+  "UT077-02 getSession returns null without making a request when no access token exists": "[UT077-02] GetSession_NullWithoutMakingARequestWhenNoAccessTokenExists_ReturnsNullWithoutMakingARequestWhenNoAccessTokenExists",
+  "UT077-04 getSession clears credentials for an invalid successful response": "[UT077-04] GetSession_GetSessionClearsCredentialsForAnInvalidSuccessfulResponse_GetSessionClearsCredentialsForAnInvalidSuccessfulResponse",
+  "UT077-05 getSession preserves credentials and rethrows a 403 response": "[UT077-05] GetSession_CredentialsAndRethrowsA403Response_PreservesCredentialsAndRethrowsA403Response",
+  "UT077-06 getSession preserves credentials for a non-authentication server error": "[UT077-06] GetSession_CredentialsForANonAuthenticationServerError_PreservesCredentialsForANonAuthenticationServerError",
+  "UT077-07 getSession clears credentials for an unsuccessful 200 response envelope": "[UT077-07] GetSession_GetSessionClearsCredentialsForAnUnsuccessful200ResponseEnvelope_GetSessionClearsCredentialsForAnUnsuccessful200ResponseEnvelope",
+  "UT077-08 getSession clears credentials when the successful envelope has no user identifier": "[UT077-08] GetSession_GetSessionClearsCredentialsWhenTheSuccessfulEnvelopeHasNoUserIdentifier_GetSessionClearsCredentialsWhenTheSuccessfulEnvelopeHasNoUserIdentifier",
+  "UT077-09 getSession reuses a valid cached session without another API request": "[UT077-09] GetSession_GetSessionReusesAValidCachedSessionWithoutAnotherAPIRequest_GetSessionReusesAValidCachedSessionWithoutAnotherAPIRequest",
+  "UT077-10 getSession deduplicates concurrent verification for the same identity": "[UT077-10] GetSession_GetSessionDeduplicatesConcurrentVerificationForTheSameIdentity_GetSessionDeduplicatesConcurrentVerificationForTheSameIdentity",
+  "UT077-11 getSession throttles an immediate retry after a 429 response": "[UT077-11] GetSession_GetSessionThrottlesAnImmediateRetryAfterA429Response_GetSessionThrottlesAnImmediateRetryAfterA429Response",
+  "UT077-12 getSession preserves a replacement session when identity changes in flight": "[UT077-12] GetSession_AReplacementSessionWhenIdentityChangesInFlight_PreservesAReplacementSessionWhenIdentityChangesInFlight",
+  "password spaces remain unchanged in registration and reset requests": "[UT531-01] Register_PasswordSpacesRemainUnchangedInRegistrationAndResetRequests_PasswordSpacesRemainUnchangedInRegistrationAndResetRequests",
+  "Google login rejects the opposite account domain before storing tokens": "[UT529-02] GoogleLogin_TheOppositeAccountDomainBeforeStoringTokens_RejectsTheOppositeAccountDomainBeforeStoringTokens"
+};
+
 const registrationValues = new Map();
 globalThis.sessionStorage = { getItem: key => registrationValues.get(key) ?? null, setItem: (key, value) => registrationValues.set(key, value), removeItem: key => registrationValues.delete(key) };
 import { test } from "vitest";
@@ -35,7 +86,7 @@ const roleDestinations = [
   ["STAFF", "Dispatcher", "pages/dashboard/dashboard.html"],
 ];
 
-test("UT074-01 password login stores a valid Customer session without a browser device identifier", async () => {
+test(reportCaseTitle("UT074-01 password login stores a valid Customer session without a browser device identifier", reportTitles), async () => {
   values.clear();
   const calls = [];
   globalThis.fetch = async (url, options) => {
@@ -69,7 +120,7 @@ test("UT074-01 password login stores a valid Customer session without a browser 
   assert.ok(values.get("authSessionId"));
 });
 
-test.each([["USER", "Customer"], ["STAFF", "Dispatcher"]])(
+reportEach(test, reportTitles, [["USER", "Customer"], ["STAFF", "Dispatcher"]])(
   "UT074-02 Google login for %s removes the legacy browser device identifier",
   async (loginType, role) => {
     values.clear();
@@ -99,7 +150,7 @@ test.each([["USER", "Customer"], ["STAFF", "Dispatcher"]])(
   },
 );
 
-test("loginPage resolves user and staff login paths at both Web roots", () => {
+test(reportCaseTitle("loginPage resolves user and staff login paths at both Web roots", reportTitles), () => {
   for (const base of ["http://localhost:8080/", "http://localhost:8080/SOS.Web/"]) {
     assert.equal(loginPage("USER", base), `${base}pages/auth/user_login.html`);
     assert.equal(loginPage("STAFF", base), `${base}pages/auth/staff_login.html`);
@@ -108,30 +159,30 @@ test("loginPage resolves user and staff login paths at both Web roots", () => {
 
 for (const [index, [loginType, role, destination]] of roleDestinations.entries()) {
   const id = `UT091-${String(index + 1).padStart(2, "0")}`;
-  test(`${id} roleDestination resolves ${role} for ${loginType}`, () => {
+  test(reportCaseTitle(`${id} roleDestination resolves ${role} for ${loginType}`, reportTitles), () => {
     for (const base of ["http://localhost:8080/", "http://localhost:8080/SOS.Web/"]) {
       assert.equal(roleDestination({ loginType, role }, base), `${base}${destination}`);
     }
   });
 }
 
-test("UT091-06 roleDestination rejects a USER role with STAFF login type", () => {
+test(reportCaseTitle("UT091-06 roleDestination rejects a USER role with STAFF login type", reportTitles), () => {
   assert.equal(roleDestination({ role: "Customer", loginType: "STAFF" }), null);
 });
 
-test("UT091-07 roleDestination rejects a STAFF role with USER login type", () => {
+test(reportCaseTitle("UT091-07 roleDestination rejects a STAFF role with USER login type", reportTitles), () => {
   assert.equal(roleDestination({ role: "Administrator", loginType: "USER" }), null);
 });
 
-test("UT091-08 roleDestination rejects an unknown role", () => {
+test(reportCaseTitle("UT091-08 roleDestination rejects an unknown role", reportTitles), () => {
   assert.equal(roleDestination({ role: "Unknown", loginType: "USER" }), null);
 });
 
-test("UT091-09 roleDestination rejects a missing session", () => {
+test(reportCaseTitle("UT091-09 roleDestination rejects a missing session", reportTitles), () => {
   assert.equal(roleDestination(null), null);
 });
 
-test("UT074-03 failed backend login clears the previous session", async () => {
+test(reportCaseTitle("UT074-03 failed backend login clears the previous session", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "old-token");
   values.set("refreshToken", "old-refresh");
@@ -148,7 +199,7 @@ for (const [id, overrides] of [
   ["UT074-06", { userId: "" }],
   ["UT074-07", { expiresAt: new Date(Date.now() - 60_000).toISOString() }],
 ]) {
-  test(`${id} login rejects an invalid authentication response`, async () => {
+  test(reportCaseTitle(`${id} login rejects an invalid authentication response`, reportTitles), async () => {
     values.clear();
     let calls = 0;
     globalThis.fetch = async () => {
@@ -172,7 +223,7 @@ for (const [id, overrides] of [
   });
 }
 
-test("UT074-08 login rejects an unsupported role and clears the created session", async () => {
+test(reportCaseTitle("UT074-08 login rejects an unsupported role and clears the created session", reportTitles), async () => {
   values.clear();
   globalThis.fetch = async (url) => url.endsWith("/auth/login")
     ? json({ success: true, data: { token: "token", refreshToken: "refresh-token", userId: "id", loginType: "USER",
@@ -185,7 +236,7 @@ test("UT074-08 login rejects an unsupported role and clears the created session"
   assert.equal(values.has("accessToken"), false);
 });
 
-test("UT074-09 login rejects a session belonging to another user and clears credentials", async () => {
+test(reportCaseTitle("UT074-09 login rejects a session belonging to another user and clears credentials", reportTitles), async () => {
   values.clear();
   globalThis.fetch = async url => url.endsWith("/auth/login")
     ? json({ success: true, data: {
@@ -200,7 +251,7 @@ test("UT074-09 login rejects a session belonging to another user and clears cred
   assert.equal(values.has("accessToken"), false);
 });
 
-test("login form shows API errors without navigating", async () => {
+test(reportCaseTitle("login form shows API errors without navigating", reportTitles), async () => {
   values.clear();
   const { mountLogin } = await import("../js/pages/auth/login.js");
   let submit;
@@ -223,7 +274,7 @@ test("login form shows API errors without navigating", async () => {
   assert.equal(button.disabled, false);
 });
 
-test("UT077-03 getSession clears credentials and rethrows a 401 response", async () => {
+test(reportCaseTitle("UT077-03 getSession clears credentials and rethrows a 401 response", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "revoked");
   values.set("refreshToken", "refresh");
@@ -233,7 +284,7 @@ test("UT077-03 getSession clears credentials and rethrows a 401 response", async
   assert.equal(values.has("refreshToken"), false);
 });
 
-test("UT075-01 register validates locally and posts a normalized camelCase payload", async () => {
+test(reportCaseTitle("UT075-01 register validates locally and posts a normalized camelCase payload", reportTitles), async () => {
   values.clear();
   registrationValues.delete("registration_challenge_id");
   const calls = [];
@@ -255,7 +306,7 @@ test("UT075-01 register validates locally and posts a normalized camelCase paylo
   assert.equal(sessionStorage.getItem("registration_challenge_id"), "registration-id");
 });
 
-test("UT075-02 register rejects a weak password without calling the API", async () => {
+test(reportCaseTitle("UT075-02 register rejects a weak password without calling the API", reportTitles), async () => {
   let called = false;
   globalThis.fetch = async () => { called = true; return json({}); };
   const base = { fullName: "An", phone: "0918765432", email: "an@example.test" };
@@ -267,7 +318,7 @@ test("UT075-02 register rejects a weak password without calling the API", async 
   assert.equal(called, false);
 });
 
-test("UT075-03 register rejects a password confirmation mismatch without calling the API", async () => {
+test(reportCaseTitle("UT075-03 register rejects a password confirmation mismatch without calling the API", reportTitles), async () => {
   let called = false;
   globalThis.fetch = async () => { called = true; return json({}); };
   const base = { fullName: "An", phone: "0918765432", email: "an@example.test" };
@@ -284,7 +335,7 @@ for (const [id, request, message] of [
   ["UT075-05", { fullName: "An", phone: "123", email: "an@example.test" }, "Phone number is not valid."],
   ["UT075-06", { fullName: "An", phone: "0918765432", email: "invalid" }, "Email is not valid."],
 ]) {
-  test(`${id} register rejects invalid required identity fields before the API`, async () => {
+  test(reportCaseTitle(`${id} register rejects invalid required identity fields before the API`, reportTitles), async () => {
     let called = false;
     globalThis.fetch = async () => { called = true; return json({}); };
     await assert.rejects(authService.register({
@@ -296,7 +347,7 @@ for (const [id, request, message] of [
   });
 }
 
-test("UT075-07 register rejects a successful response without a challenge identifier", async () => {
+test(reportCaseTitle("UT075-07 register rejects a successful response without a challenge identifier", reportTitles), async () => {
   registrationValues.delete("registration_challenge_id");
   globalThis.fetch = async () => json({ success: true, data: {}, message: "OTP sent successfully." });
   await assert.rejects(
@@ -312,7 +363,7 @@ test("UT075-07 register rejects a successful response without a challenge identi
   assert.equal(sessionStorage.getItem("registration_challenge_id"), null);
 });
 
-test("UT075-08 register propagates a backend rejection without storing a challenge", async () => {
+test(reportCaseTitle("UT075-08 register propagates a backend rejection without storing a challenge", reportTitles), async () => {
   registrationValues.delete("registration_challenge_id");
   globalThis.fetch = async () => json({ success: false, message: "Email is already registered." }, 409);
   await assert.rejects(
@@ -328,7 +379,7 @@ test("UT075-08 register propagates a backend rejection without storing a challen
   assert.equal(sessionStorage.getItem("registration_challenge_id"), null);
 });
 
-test("UT076-01 verifyEmail submits the stored challenge and removes it after success", async () => {
+test(reportCaseTitle("UT076-01 verifyEmail submits the stored challenge and removes it after success", reportTitles), async () => {
   registrationValues.set("registration_challenge_id", "challenge-1");
   let request;
   globalThis.fetch = async (_url, options) => {
@@ -349,7 +400,7 @@ for (const [id, otp] of [
   ["UT076-03", "1234567"],
   ["UT076-04", "12a456"],
 ]) {
-  test(`${id} verifyEmail rejects an OTP outside the six ASCII digit contract`, async () => {
+  test(reportCaseTitle(`${id} verifyEmail rejects an OTP outside the six ASCII digit contract`, reportTitles), async () => {
     registrationValues.set("registration_challenge_id", "challenge-1");
     let called = false;
     globalThis.fetch = async () => { called = true; return json({}); };
@@ -362,7 +413,7 @@ for (const [id, otp] of [
   });
 }
 
-test("UT076-05 verifyEmail preserves the challenge when the backend rejects verification", async () => {
+test(reportCaseTitle("UT076-05 verifyEmail preserves the challenge when the backend rejects verification", reportTitles), async () => {
   registrationValues.set("registration_challenge_id", "challenge-1");
   globalThis.fetch = async () => json({ success: false, message: "Email is already registered." }, 409);
   await assert.rejects(
@@ -372,7 +423,7 @@ test("UT076-05 verifyEmail preserves the challenge when the backend rejects veri
   assert.equal(sessionStorage.getItem("registration_challenge_id"), "challenge-1");
 });
 
-test("UT077-01 getSession returns a supported authenticated session", async () => {
+test(reportCaseTitle("UT077-01 getSession returns a supported authenticated session", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "token");
   values.set("authUserId", "user-id");
@@ -389,7 +440,7 @@ test("UT077-01 getSession returns a supported authenticated session", async () =
   assert.equal(values.get("accessToken"), "token");
 });
 
-test("UT077-02 getSession returns null without making a request when no access token exists", async () => {
+test(reportCaseTitle("UT077-02 getSession returns null without making a request when no access token exists", reportTitles), async () => {
   values.clear();
   let called = false;
   globalThis.fetch = async () => { called = true; return json({}); };
@@ -397,7 +448,7 @@ test("UT077-02 getSession returns null without making a request when no access t
   assert.equal(called, false);
 });
 
-test("UT077-04 getSession clears credentials for an invalid successful response", async () => {
+test(reportCaseTitle("UT077-04 getSession clears credentials for an invalid successful response", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "token");
   values.set("refreshToken", "refresh");
@@ -407,7 +458,7 @@ test("UT077-04 getSession clears credentials for an invalid successful response"
   assert.equal(values.has("refreshToken"), false);
 });
 
-test("UT077-05 getSession preserves credentials and rethrows a 403 response", async () => {
+test(reportCaseTitle("UT077-05 getSession preserves credentials and rethrows a 403 response", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "token");
   values.set("refreshToken", "refresh");
@@ -417,7 +468,7 @@ test("UT077-05 getSession preserves credentials and rethrows a 403 response", as
   assert.equal(values.get("refreshToken"), "refresh");
 });
 
-test("UT077-06 getSession preserves credentials for a non-authentication server error", async () => {
+test(reportCaseTitle("UT077-06 getSession preserves credentials for a non-authentication server error", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "token");
   values.set("refreshToken", "refresh");
@@ -427,7 +478,7 @@ test("UT077-06 getSession preserves credentials for a non-authentication server 
   assert.equal(values.get("refreshToken"), "refresh");
 });
 
-test("UT077-07 getSession clears credentials for an unsuccessful 200 response envelope", async () => {
+test(reportCaseTitle("UT077-07 getSession clears credentials for an unsuccessful 200 response envelope", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "token");
   values.set("refreshToken", "refresh");
@@ -440,7 +491,7 @@ test("UT077-07 getSession clears credentials for an unsuccessful 200 response en
   assert.equal(values.has("refreshToken"), false);
 });
 
-test("UT077-08 getSession clears credentials when the successful envelope has no user identifier", async () => {
+test(reportCaseTitle("UT077-08 getSession clears credentials when the successful envelope has no user identifier", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "token");
   values.set("refreshToken", "refresh");
@@ -453,7 +504,7 @@ test("UT077-08 getSession clears credentials when the successful envelope has no
   assert.equal(values.has("refreshToken"), false);
 });
 
-test("UT077-09 getSession reuses a valid cached session without another API request", async () => {
+test(reportCaseTitle("UT077-09 getSession reuses a valid cached session without another API request", reportTitles), async () => {
   values.clear();
   values.set("accessToken", unsignedToken({
     sub: "cached-user",
@@ -481,7 +532,7 @@ test("UT077-09 getSession reuses a valid cached session without another API requ
   assert.equal(calls, 1);
 });
 
-test("UT077-10 getSession deduplicates concurrent verification for the same identity", async () => {
+test(reportCaseTitle("UT077-10 getSession deduplicates concurrent verification for the same identity", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "concurrent-token");
   values.set("authUserId", "concurrent-user");
@@ -507,7 +558,7 @@ test("UT077-10 getSession deduplicates concurrent verification for the same iden
   assert.equal(calls, 1);
 });
 
-test("UT077-11 getSession throttles an immediate retry after a 429 response", async () => {
+test(reportCaseTitle("UT077-11 getSession throttles an immediate retry after a 429 response", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "rate-token");
   values.set("refreshToken", "rate-refresh");
@@ -530,7 +581,7 @@ test("UT077-11 getSession throttles an immediate retry after a 429 response", as
   assert.equal(values.get("refreshToken"), "rate-refresh");
 });
 
-test("UT077-12 getSession preserves a replacement session when identity changes in flight", async () => {
+test(reportCaseTitle("UT077-12 getSession preserves a replacement session when identity changes in flight", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "old-token");
   values.set("authUserId", "old-user");
@@ -561,7 +612,7 @@ test("UT077-12 getSession preserves a replacement session when identity changes 
 });
 
 
-test("password spaces remain unchanged in registration and reset requests", async () => {
+test(reportCaseTitle("password spaces remain unchanged in registration and reset requests", reportTitles), async () => {
   const password = " Aa1! xyz ";
   const sent = [];
   globalThis.fetch = async (url, options) => {
@@ -575,7 +626,7 @@ test("password spaces remain unchanged in registration and reset requests", asyn
 });
 
 
-test("reset page restarts OTP only for an expired reset session", async () => {
+test(reportCaseTitle("reset page restarts OTP only for an expired reset session", reportTitles), async () => {
   const originalDocument = globalThis.document;
   const originalAlert = globalThis.alert;
   const originalLocation = window.location;
@@ -609,7 +660,7 @@ test("reset page restarts OTP only for an expired reset session", async () => {
   }
 });
 
-test("Google login rejects the opposite account domain before storing tokens", async () => {
+test(reportCaseTitle("Google login rejects the opposite account domain before storing tokens", reportTitles), async () => {
   for (const loginType of ['USER', 'STAFF']) {
     globalThis.fetch = async () => json({ success: true, data: { token: 'other-token', refreshToken: 'other-refresh', loginType: loginType === 'USER' ? 'STAFF' : 'USER', userId: 'id', expiresAt: new Date(Date.now() + 60000).toISOString() } });
     await assert.rejects(authService.googleLogin('google-test-token', undefined, loginType), /You do not have permission to access this application/);

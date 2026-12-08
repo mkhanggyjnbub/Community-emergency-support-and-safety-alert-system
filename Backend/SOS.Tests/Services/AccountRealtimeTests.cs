@@ -16,7 +16,8 @@ namespace SOS.Tests.Services;
 public sealed class AccountRealtimeTests
 {
     [TestMethod]
-    public async Task SupporterLifecycleInvalidationTargetsSubjectAndAccountViewers()
+    [TestCategory("UT195-01")]
+    public async Task UT195_01_PublishSupporterLifecycleChangedAsync_SupporterLifecycleInvalidationTargetsSubjectAndAccountViewers_SupporterLifecycleInvalidationTargetsSubjectAndAccountViewers()
     {
         var subjectUserId = Guid.NewGuid();
         var change = new AccountMetricChangedDto(
@@ -47,7 +48,8 @@ public sealed class AccountRealtimeTests
     }
 
     [TestMethod]
-    public async Task RegistrationChangesNotifyOnlyApplicantAfterCommit()
+    [TestCategory("UT192-01")]
+    public async Task UT192_01_Capture_RegistrationChangesNotifyOnlyApplicantAfterCommit_RegistrationChangesNotifyOnlyApplicantAfterCommit()
     {
         using var db = Context();
         var publisher = new Mock<IAccountRealtimePublisher>();
@@ -66,7 +68,8 @@ public sealed class AccountRealtimeTests
         .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);
 
     [TestMethod]
-    public async Task PublisherTargetsOnlyAccountStaffAndContainsNoAccountData()
+    [TestCategory("UT193-02")]
+    public async Task UT193_02_PublishChangedAsync_PublisherTargetsOnlyAccountStaffAndContainsNoAccountData_PublisherTargetsOnlyAccountStaffAndContainsNoAccountData()
     {
         var hub = new Mock<IHubContext<SafetyAlertHub>>();
         var clients = new Mock<IHubClients>();
@@ -83,7 +86,8 @@ public sealed class AccountRealtimeTests
     }
 
     [TestMethod]
-    public async Task RegistrationInvalidationTargetsApplicantAndDispatcherGroupWithoutPersonalData()
+    [TestCategory("UT194-01")]
+    public async Task UT194_01_PublishRegistrationChangedAsync_RegistrationInvalidationTargetsApplicantAndDispatcherGroupWithoutPersonalData_RegistrationInvalidationTargetsApplicantAndDispatcherGroupWithoutPersonalData()
     {
         var applicant = Guid.NewGuid();
         var hub = new Mock<IHubContext<SafetyAlertHub>>(); var clients = new Mock<IHubClients>();
@@ -98,7 +102,8 @@ public sealed class AccountRealtimeTests
     }
 
     [TestMethod]
-    public async Task DeliveryFailureDoesNotFailTheCommittedOperation()
+    [TestCategory("UT193-01")]
+    public async Task UT193_01_PublishChangedAsync_DeliveryFailureDoesNotFailTheCommittedOperation_DeliveryFailureDoesNotFailTheCommittedOperation()
     {
         var hub = new Mock<IHubContext<SafetyAlertHub>>();
         hub.SetupGet(h => h.Clients).Throws(new InvalidOperationException("Unavailable"));
@@ -106,7 +111,8 @@ public sealed class AccountRealtimeTests
     }
 
     [TestMethod]
-    public async Task AccountAndEkycChangesAreCoalescedAndWaitUntilCommit()
+    [TestCategory("UT191-01")]
+    public async Task UT191_01_Capture_AccountAndEkycChangesAreCoalescedAndWaitUntilCommit_AccountAndEkycChangesAreCoalescedAndWaitUntilCommit()
     {
         using var db = Context();
         var publisher = new Mock<IAccountRealtimePublisher>();
@@ -125,7 +131,8 @@ public sealed class AccountRealtimeTests
     }
 
     [TestMethod]
-    public async Task RollbackAndFailedSaveDoNotPublishChanges()
+    [TestCategory("UT189-01")]
+    public async Task UT189_01_Capture_RollbackAndFailedSaveDoNotPublishChanges_RollbackAndFailedSaveDoNotPublishChanges()
     {
         using var db = Context();
         db.AppUsers.Add(new AppUser { AppUserId = Guid.NewGuid() });
@@ -142,7 +149,8 @@ public sealed class AccountRealtimeTests
     }
 
     [TestMethod]
-    public async Task ProfileStatusAndRoleChangesPublishButLocationAndCredentialsDoNot()
+    [TestCategory("UT190-01")]
+    public async Task UT190_01_Capture_ProfileStatusAndRoleChangesPublishButLocationAndCredentialsDoNot_ProfileStatusAndRoleChangesPublishButLocationAndCredentialsDoNot()
     {
         using var db = Context();
         var user = new AppUser { AppUserId = Guid.NewGuid(), FullName = "Before", Status = "active", UserType = "Customer" };
@@ -159,12 +167,12 @@ public sealed class AccountRealtimeTests
     }
 
     [TestMethod]
-    [DataRow("STAFF", "Administrator", true)]
-    [DataRow("STAFF", "Dispatcher", true)]
-    [DataRow("STAFF", "MapModerator", true)]
-    [DataRow("USER", "Customer", false)]
-    [DataRow("USER", "Supporter", false)]
-    [DataRow("USER", "Administrator", false)]
+    [DataRow("STAFF", "Administrator", true, DisplayName = "UT197_01_CanViewAccounts_OnlyAuthorizedStaffJoinAccountGroupSTAFFAdministratorTrue_OnlyAuthorizedStaffJoinAccountGroupSTAFFAdministratorTrue")]
+    [DataRow("STAFF", "Dispatcher", true, DisplayName = "UT197_02_CanViewAccounts_OnlyAuthorizedStaffJoinAccountGroupSTAFFDispatcherTrue_OnlyAuthorizedStaffJoinAccountGroupSTAFFDispatcherTrue")]
+    [DataRow("STAFF", "MapModerator", true, DisplayName = "UT197_03_CanViewAccounts_OnlyAuthorizedStaffJoinAccountGroupSTAFFMapModeratorTrue_OnlyAuthorizedStaffJoinAccountGroupSTAFFMapModeratorTrue")]
+    [DataRow("USER", "Customer", false, DisplayName = "UT197_05_CanViewAccounts_OnlyAuthorizedStaffJoinAccountGroupUSERCustomerFalse_OnlyAuthorizedStaffJoinAccountGroupUSERCustomerFalse")]
+    [DataRow("USER", "Supporter", false, DisplayName = "UT197_06_CanViewAccounts_OnlyAuthorizedStaffJoinAccountGroupUSERSupporterFalse_OnlyAuthorizedStaffJoinAccountGroupUSERSupporterFalse")]
+    [DataRow("USER", "Administrator", false, DisplayName = "UT197_04_CanViewAccounts_OnlyAuthorizedStaffJoinAccountGroupUSERAdministratorFalse_OnlyAuthorizedStaffJoinAccountGroupUSERAdministratorFalse")]
     public void OnlyAuthorizedStaffJoinAccountGroup(string loginType, string role, bool expected)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity([

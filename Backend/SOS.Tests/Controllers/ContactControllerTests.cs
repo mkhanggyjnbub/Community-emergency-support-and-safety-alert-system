@@ -12,8 +12,12 @@ namespace SOS.Tests.Controllers;
 [TestClass]
 public sealed class ContactControllerTests
 {
+    // Chức năng UC-4.1 View Contacts. Mục đích: xác minh chủ tài khoản hợp lệ chỉ xem danh bạ của mình.
+    // Arrange: claim chủ sở hữu và dịch vụ trả danh sách rỗng; Act: gọi GetContacts; Assert: truy vấn đúng chủ và trả 200 với danh sách rỗng.
+    [TestCategory("UT017-05")]
     [TestMethod]
-    public async Task GetContacts_UsesAuthenticatedSubjectAndReturnsEmpty200()
+    [TestCategory("UT170-01")]
+    public async Task UT170_01_GetContacts_AuthenticatedOwner_ReturnsOwnEmptyList()
     {
         var ownerId = Guid.NewGuid();
         var service = new ContactServiceStub();
@@ -28,8 +32,12 @@ public sealed class ContactControllerTests
         Assert.HasCount(0, (IReadOnlyList<ContactResponse>)ok.Value!);
     }
 
+    // Chức năng UC-4.1 View Contacts. Mục đích: ngăn truy cập khi claim định danh không hợp lệ.
+    // Arrange: claim sai định dạng; Act: gọi GetContacts; Assert: trả 401 và không gọi dịch vụ danh bạ.
+    [TestCategory("UT017-06")]
     [TestMethod]
-    public async Task GetContacts_WithInvalidSubject_ReturnsUnauthorizedWithoutQuery()
+    [TestCategory("UT170-02")]
+    public async Task UT170_02_GetContacts_InvalidSubject_RejectsWithoutServiceCall()
     {
         var service = new ContactServiceStub();
         var controller = CreateController(service, "invalid");
@@ -40,8 +48,12 @@ public sealed class ContactControllerTests
         Assert.IsNull(service.RequestedOwnerId);
     }
 
+    // Chức năng UC-4.1 View Contacts. Mục đích: kiểm tra khai báo quyền của controller liên hệ.
+    // Arrange: lấy thuộc tính Authorize bằng reflection; Act: đọc danh sách vai trò; Assert: chỉ Customer và Supporter được khai báo.
+    [TestCategory("UT017-07")]
+    [TestCategory("Architecture")]
     [TestMethod]
-    public void Controller_RequiresCustomerOrSupporterRole()
+    public void UT017_07_ViewContacts_ControllerRolePolicy_RequiresCustomerOrSupporter()
     {
         var policy = (AuthorizeAttribute?)Attribute.GetCustomAttribute(
             typeof(ContactController), typeof(AuthorizeAttribute));

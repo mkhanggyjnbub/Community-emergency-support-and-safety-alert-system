@@ -1,3 +1,23 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "UT072-01 apiClient.request preserves FormData and lets the browser set its content type": "[UT523-01] ApiClient_FormDataAndLetsTheBrowserSetItsContentType_PreservesFormDataAndLetsTheBrowserSetItsContentType",
+  "UT072-02 apiClient.request aborts requests after the configured timeout": "[UT523-02] ApiClient_ApiClientRequestAbortsRequestsAfterTheConfiguredTimeout_ApiClientRequestAbortsRequestsAfterTheConfiguredTimeout",
+  "UT072-03 apiClient.request returns null for a 204 response": "[UT523-03] ApiClient_NullForA204Response_ReturnsNullForA204Response",
+  "UT072-04 apiClient.request rejects a successful response whose body is not JSON": "[UT523-04] ApiClient_ASuccessfulResponseWhoseBodyIsNotJSON_RejectsASuccessfulResponseWhoseBodyIsNotJSON",
+  "UT072-05 apiClient.request uses the server message and Retry-After metadata for an error": "[UT523-05] ApiClient_ApiClientRequestUsesTheServerMessageAndRetryAfterMetadataForAnError_ApiClientRequestUsesTheServerMessageAndRetryAfterMetadataForAnError",
+  "UT072-07 apiClient.request returns a Blob for getBlob": "[UT523-07] ApiClient_ABlobForGetBlob_ReturnsABlobForGetBlob",
+  "UT072-08 apiClient.request follows an external AbortSignal": "[UT523-08] ApiClient_ApiClientRequestFollowsAnExternalAbortSignal_ApiClientRequestFollowsAnExternalAbortSignal",
+  "UT072-09 apiClient.request can preserve a session for an expected 401": "[UT523-09] ApiClient_ASessionForAnExpected401_PreserveASessionForAnExpected401",
+  "UT072-10 apiClient.request parses a successful JSON response": "[UT523-10] ApiClient_ApiClientRequestParsesASuccessfulJSONResponse_ApiClientRequestParsesASuccessfulJSONResponse",
+  "UT072-11 apiClient.request returns null for an empty successful response body": "[UT523-11] ApiClient_NullForAnEmptySuccessfulResponseBody_ReturnsNullForAnEmptySuccessfulResponseBody",
+  "UT072-12 apiClient.request rejects a response completed after the session changes": "[UT523-12] ApiClient_AResponseCompletedAfterTheSessionChanges_RejectsAResponseCompletedAfterTheSessionChanges",
+  "UT072-13 apiClient.request clears a protected session after a 401 without a refresh token": "[UT523-13] ApiClient_ApiClientRequestClearsAProtectedSessionAfterA401WithoutARefreshToken_ApiClientRequestClearsAProtectedSessionAfterA401WithoutARefreshToken",
+  "UT072-14 apiClient.request uses the first validation error when message is absent": "[UT523-14] ApiClient_ApiClientRequestUsesTheFirstValidationErrorWhenMessageIsAbsent_ApiClientRequestUsesTheFirstValidationErrorWhenMessageIsAbsent",
+  "UT072-15 apiClient.request does not clear credentials for a public authentication 401": "[UT523-15] ApiClient_ApiClientRequestDoesNotClearCredentialsForAPublicAuthentication401_ApiClientRequestDoesNotClearCredentialsForAPublicAuthentication401",
+  "UT072-16 apiClient.request uses the HTTP status fallback for a non-JSON error": "[UT523-16] ApiClient_ApiClientRequestUsesTheHTTPStatusFallbackForANonJSONError_ApiClientRequestUsesTheHTTPStatusFallbackForANonJSONError",
+  "profile service uses the shared client contract": "[UT560-01] GetProfile_ProfileServiceUsesTheSharedClientContract_ProfileServiceUsesTheSharedClientContract"
+};
+
 import { beforeEach, test } from "vitest";
 import assert from "node:assert/strict";
 import { access, readFile, readdir } from "node:fs/promises";
@@ -35,7 +55,7 @@ async function sourceFiles(directory) {
   return files;
 }
 
-test("pages do not call backend APIs directly", async () => {
+test(reportCaseTitle("pages do not call backend APIs directly", reportTitles), async () => {
   const roots = [
     path.join(webRoot, "pages"),
     path.join(webRoot, "js/pages"),
@@ -50,7 +70,7 @@ test("pages do not call backend APIs directly", async () => {
   }
 });
 
-test("HTML pages reference existing local stylesheets and module scripts", async () => {
+test(reportCaseTitle("HTML pages reference existing local stylesheets and module scripts", reportTitles), async () => {
   const htmlFiles = [
     path.join(webRoot, "index.html"),
     ...(await sourceFiles(path.join(webRoot, "pages")))
@@ -72,7 +92,7 @@ test("HTML pages reference existing local stylesheets and module scripts", async
   }
 });
 
-test("UT072-01 apiClient.request preserves FormData and lets the browser set its content type", async () => {
+test(reportCaseTitle("UT072-01 apiClient.request preserves FormData and lets the browser set its content type", reportTitles), async () => {
   const formData = new FormData();
   formData.append("fullName", "Test User");
   let request;
@@ -89,7 +109,7 @@ test("UT072-01 apiClient.request preserves FormData and lets the browser set its
   assert.equal(request.options.headers.Authorization, "Bearer test-token");
 });
 
-test("UT072-02 apiClient.request aborts requests after the configured timeout", async () => {
+test(reportCaseTitle("UT072-02 apiClient.request aborts requests after the configured timeout", reportTitles), async () => {
   globalThis.fetch = async (_url, options) => new Promise((_resolve, reject) => {
     options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
   });
@@ -101,19 +121,19 @@ test("UT072-02 apiClient.request aborts requests after the configured timeout", 
   });
 });
 
-test("UT072-03 apiClient.request returns null for a 204 response", async () => {
+test(reportCaseTitle("UT072-03 apiClient.request returns null for a 204 response", reportTitles), async () => {
   globalThis.fetch = async () => new Response(null, { status: 204 });
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   assert.equal(await client.delete("/resource/1"), null);
 });
 
-test("UT072-04 apiClient.request rejects a successful response whose body is not JSON", async () => {
+test(reportCaseTitle("UT072-04 apiClient.request rejects a successful response whose body is not JSON", reportTitles), async () => {
   globalThis.fetch = async () => new Response("accepted", { status: 200 });
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   await assert.rejects(client.get("/plain-text"), SyntaxError);
 });
 
-test("UT072-05 apiClient.request uses the server message and Retry-After metadata for an error", async () => {
+test(reportCaseTitle("UT072-05 apiClient.request uses the server message and Retry-After metadata for an error", reportTitles), async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ message: "Wait before retrying." }), {
     status: 429,
     headers: { "Content-Type": "application/json", "Retry-After": "7" },
@@ -125,7 +145,7 @@ test("UT072-05 apiClient.request uses the server message and Retry-After metadat
   );
 });
 
-test("UT072-07 apiClient.request returns a Blob for getBlob", async () => {
+test(reportCaseTitle("UT072-07 apiClient.request returns a Blob for getBlob", reportTitles), async () => {
   globalThis.fetch = async () => new Response(new Blob(["binary payload"], { type: "text/plain" }));
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   const result = await client.getBlob("/download");
@@ -133,7 +153,7 @@ test("UT072-07 apiClient.request returns a Blob for getBlob", async () => {
   assert.equal(await result.text(), "binary payload");
 });
 
-test("UT072-08 apiClient.request follows an external AbortSignal", async () => {
+test(reportCaseTitle("UT072-08 apiClient.request follows an external AbortSignal", reportTitles), async () => {
   const controller = new AbortController();
   globalThis.fetch = async (_url, options) => new Promise((_resolve, reject) => {
     options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
@@ -144,7 +164,7 @@ test("UT072-08 apiClient.request follows an external AbortSignal", async () => {
   await assert.rejects(pending, error => error?.name === "AbortError");
 });
 
-test("UT072-09 apiClient.request can preserve a session for an expected 401", async () => {
+test(reportCaseTitle("UT072-09 apiClient.request can preserve a session for an expected 401", reportTitles), async () => {
   values.clear();
   values.set("accessToken", "test-token");
   globalThis.fetch = async () => new Response(JSON.stringify({ message: "PIN is invalid." }), { status: 401 });
@@ -156,19 +176,19 @@ test("UT072-09 apiClient.request can preserve a session for an expected 401", as
   assert.equal(values.get("accessToken"), "test-token");
 });
 
-test("UT072-10 apiClient.request parses a successful JSON response", async () => {
+test(reportCaseTitle("UT072-10 apiClient.request parses a successful JSON response", reportTitles), async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ success: true, data: { id: "resource-1" } }));
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   assert.deepEqual(await client.get("/resource/1"), { success: true, data: { id: "resource-1" } });
 });
 
-test("UT072-11 apiClient.request returns null for an empty successful response body", async () => {
+test(reportCaseTitle("UT072-11 apiClient.request returns null for an empty successful response body", reportTitles), async () => {
   globalThis.fetch = async () => new Response("", { status: 200 });
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   assert.equal(await client.get("/empty"), null);
 });
 
-test("UT072-12 apiClient.request rejects a response completed after the session changes", async () => {
+test(reportCaseTitle("UT072-12 apiClient.request rejects a response completed after the session changes", reportTitles), async () => {
   let finish;
   globalThis.fetch = async () => new Promise(resolve => {
     finish = () => resolve(new Response(JSON.stringify({ success: true })));
@@ -183,7 +203,7 @@ test("UT072-12 apiClient.request rejects a response completed after the session 
   );
 });
 
-test("UT072-13 apiClient.request clears a protected session after a 401 without a refresh token", async () => {
+test(reportCaseTitle("UT072-13 apiClient.request clears a protected session after a 401 without a refresh token", reportTitles), async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 });
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   await assert.rejects(client.get("/protected"), error => error.status === 401);
@@ -191,7 +211,7 @@ test("UT072-13 apiClient.request clears a protected session after a 401 without 
   assert.equal(values.has("authSessionId"), false);
 });
 
-test("UT072-14 apiClient.request uses the first validation error when message is absent", async () => {
+test(reportCaseTitle("UT072-14 apiClient.request uses the first validation error when message is absent", reportTitles), async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ errors: ["Email is invalid."] }), { status: 400 });
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   await assert.rejects(
@@ -200,7 +220,7 @@ test("UT072-14 apiClient.request uses the first validation error when message is
   );
 });
 
-test("UT072-15 apiClient.request does not clear credentials for a public authentication 401", async () => {
+test(reportCaseTitle("UT072-15 apiClient.request does not clear credentials for a public authentication 401", reportTitles), async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ message: "Invalid credentials." }), { status: 401 });
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   await assert.rejects(client.post("/auth/login", {}), error => error.status === 401);
@@ -208,7 +228,7 @@ test("UT072-15 apiClient.request does not clear credentials for a public authent
   assert.equal(values.get("authSessionId"), "session-1");
 });
 
-test("UT072-16 apiClient.request uses the HTTP status fallback for a non-JSON error", async () => {
+test(reportCaseTitle("UT072-16 apiClient.request uses the HTTP status fallback for a non-JSON error", reportTitles), async () => {
   globalThis.fetch = async () => new Response("Bad gateway", { status: 502 });
   const client = new ApiClient("http://localhost:5080/api", 1_000);
   await assert.rejects(
@@ -217,7 +237,7 @@ test("UT072-16 apiClient.request uses the HTTP status fallback for a non-JSON er
   );
 });
 
-test("profile service uses the shared client contract", async () => {
+test(reportCaseTitle("profile service uses the shared client contract", reportTitles), async () => {
   globalThis.fetch = async (url, options) => {
     assert.equal(url, "http://localhost:5080/api/profile");
     assert.equal(options.method, "GET");

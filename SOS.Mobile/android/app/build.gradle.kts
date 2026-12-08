@@ -1,5 +1,4 @@
 import com.google.gms.googleservices.GoogleServicesPlugin
-import com.google.gms.googleservices.GoogleServicesTask
 import groovy.json.JsonSlurper
 import java.io.IOException
 import java.util.Properties
@@ -42,7 +41,7 @@ val checkStaffFirebase by tasks.registering {
     doLast {
         check(firebaseConfigSupports(file("src/staff/google-services.json"), staffApplicationId) ||
             firebaseConfigSupports(legacyFirebase, staffApplicationId)) {
-            "Staff release requires src/staff/google-services.json with Android package $staffApplicationId."
+            "Staff push requires src/staff/google-services.json with Android package $staffApplicationId."
         }
     }
 }
@@ -50,20 +49,6 @@ if (legacyFirebase.isFile || !flavorFirebase.isEmpty) {
     apply(plugin = "com.google.gms.google-services")
     extensions.configure<GoogleServicesPlugin.GoogleServicesPluginConfig> {
         missingGoogleServicesStrategy = GoogleServicesPlugin.MissingGoogleServicesStrategy.WARN
-    }
-    // A legacy root file may contain only the User registration.
-    val legacySupportsStaff = legacyFirebase.isFile && runCatching {
-        val config = JsonSlurper().parse(legacyFirebase) as Map<*, *>
-        (config["client"] as List<*>).any { client ->
-            val clientInfo = (client as Map<*, *>)["client_info"] as? Map<*, *>
-            val androidInfo = clientInfo?.get("android_client_info") as? Map<*, *>
-            androidInfo?.get("package_name") == staffApplicationId
-        }
-    }.getOrDefault(false)
-    if (legacyFirebase.isFile && !legacySupportsStaff) {
-        tasks.withType<GoogleServicesTask>().matching { it.name.startsWith("processStaff") }.configureEach {
-            googleServicesJsonFiles.set(googleServicesJsonFiles.get().filterNot { it == legacyFirebase })
-        }
     }
 }
 
@@ -236,6 +221,9 @@ tasks.matching { it.name == "preUserReleaseBuild" }.configureEach {
 }
 tasks.matching { it.name == "preStaffReleaseBuild" }.configureEach {
     dependsOn(checkStaffReleaseKey, checkReleaseConnection, checkStaffFirebase)
+}
+tasks.matching { it.name == "preStaffDebugBuild" }.configureEach {
+    dependsOn(checkStaffFirebase)
 }
 
 kotlin {
