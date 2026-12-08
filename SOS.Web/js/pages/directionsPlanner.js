@@ -8,31 +8,15 @@ const MINIMUM_SEARCH_LENGTH = 2;
 const MINIMUM_ROUTE_DISTANCE_METERS = 10;
 const ROUTE_ACCURACY_TARGET_METERS = 30;
 
-<<<<<<< HEAD
 function locationOverlapsDestination(position, destination) {
   if (!destination) return false;
-  const latitude = Number(position?.coords?.latitude);
-  const longitude = Number(position?.coords?.longitude);
-  const targetLatitude = Number(destination.latitude);
-  const targetLongitude = Number(destination.longitude);
-  if (![latitude, longitude, targetLatitude, targetLongitude].every(Number.isFinite)) {
-    return false;
-  }
-  const radians = Math.PI / 180;
-  const deltaLatitude = (targetLatitude - latitude) * radians;
-  const deltaLongitude = (targetLongitude - longitude) * radians;
-  const arc = Math.sin(deltaLatitude / 2) ** 2
-    + Math.cos(latitude * radians) * Math.cos(targetLatitude * radians)
-      * Math.sin(deltaLongitude / 2) ** 2;
-  const distance = 6371000 * 2 * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc));
   const accuracy = Number(position.coords.accuracy);
-  return distance <= Math.max(10, Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : 0);
+  // Accurate nearby fixes are handled by the planner's minimum route distance.
+  return Number.isFinite(accuracy) && accuracy > MINIMUM_ROUTE_DISTANCE_METERS
+    && distanceMeters(position.coords, destination) <= accuracy;
 }
 
-export async function resolveCurrentPosition(geolocation, destination = null) {
-=======
-export async function resolveCurrentPosition(geolocation, { forDirections = false } = {}) {
->>>>>>> 49c5b0bad344ac59db34eb3f74fb3c53c1a92ef6
+export async function resolveCurrentPosition(geolocation, { forDirections = false, destination = null } = {}) {
   if (!geolocation?.getCurrentPosition) {
     throw Object.assign(new Error("Location services are unavailable."), { code: 0 });
   }
@@ -52,44 +36,32 @@ export async function resolveCurrentPosition(geolocation, { forDirections = fals
   };
 
   let position;
+  let usedFallback = false;
   try {
-<<<<<<< HEAD
-    // Network/cached positioning is faster and more reliable on desktop devices without GPS.
-    const position = await request({
-      enableHighAccuracy: false,
-      timeout: 15_000,
-      maximumAge: 60_000,
-    });
-    if (!locationOverlapsDestination(position, destination)) return position;
+    position = await request(forDirections ? preciseOptions : standardOptions);
   } catch (error) {
     if (error?.code === 1) throw error;
+    position = await request(forDirections ? standardOptions : preciseOptions);
+    usedFallback = true;
   }
-  const position = await request({
-    enableHighAccuracy: true,
-    timeout: 20_000,
-    maximumAge: 0,
-  });
+
+  const accuracy = position.coords.accuracy;
+  const needsRefinement = locationOverlapsDestination(position, destination)
+    || (forDirections && Number.isFinite(accuracy) && accuracy > ROUTE_ACCURACY_TARGET_METERS);
+  if (!usedFallback && needsRefinement) {
+    try {
+      const refined = await request({ ...preciseOptions, timeout: forDirections ? 5_000 : preciseOptions.timeout });
+      if (refined.coords.accuracy < accuracy) position = refined;
+    } catch (error) {
+      if (error?.code === 1) throw error;
+      // Keep the first estimate only if its uncertainty does not overlap the destination.
+    }
+  }
   if (locationOverlapsDestination(position, destination)) {
     throw Object.assign(
       new Error("Your estimated location overlaps the destination. Try your current location again or pick a starting point on the map."),
       { code: "LOCATION_OVERLAP" },
     );
-=======
-    position = await request(forDirections ? preciseOptions : standardOptions);
-  } catch (error) {
-    if (error?.code === 1) throw error;
-    return request(forDirections ? standardOptions : preciseOptions);
-  }
-
-  const accuracy = position.coords.accuracy;
-  if (!forDirections || !Number.isFinite(accuracy) || accuracy <= ROUTE_ACCURACY_TARGET_METERS) return position;
-  try {
-    const refined = await request({ ...preciseOptions, timeout: 5_000 });
-    if (refined.coords.accuracy < accuracy) return refined;
-  } catch (error) {
-    if (error?.code === 1) throw error;
-    // A refinement failure can still leave a usable first estimate.
->>>>>>> 49c5b0bad344ac59db34eb3f74fb3c53c1a92ef6
   }
   return position;
 }
@@ -669,11 +641,7 @@ export function mountDirectionsPlanner(root, map, options = {}) {
     currentLocationButton.disabled = true;
     status.textContent = "Finding your current location...";
     try {
-<<<<<<< HEAD
-      const position = await resolveCurrentPosition(navigator.geolocation, destination);
-=======
-      const { coords } = await resolveCurrentPosition(navigator.geolocation, { forDirections: true });
->>>>>>> 49c5b0bad344ac59db34eb3f74fb3c53c1a92ef6
+      const { coords } = await resolveCurrentPosition(navigator.geolocation, { forDirections: true, destination });
       if (!panel.classList.contains("is-open") || revision !== originSearchRevision) return;
       const label = Number.isFinite(coords.accuracy) && coords.accuracy > 0
         ? `My current location (±${Math.ceil(coords.accuracy)} m)`

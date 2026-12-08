@@ -14,7 +14,7 @@ if (!(Test-Path -LiteralPath $metadataPath)) {
 $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
 if ($metadata.connection -ne 'WAN' -or
     $metadata.applicationId -ne 'com.example.community_emergency_sos' -or
-    $metadata.signingCertificateSha1 -ne 'A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB') {
+    $metadata.signingCertificateSha1 -ne '4D:F6:4D:F7:C9:EE:6A:75:4C:0C:6D:D2:F6:9B:E1:B7:2F:CB:37:F2') {
     throw 'Expected a WAN release built with the registered application ID and release certificate.'
 }
 if ((Get-FileHash -LiteralPath $resolvedApk -Algorithm SHA256).Hash -ne $metadata.apkSha256) {

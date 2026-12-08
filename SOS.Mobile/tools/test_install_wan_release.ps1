@@ -26,7 +26,7 @@ exit /b 0
 '@ | Set-Content -LiteralPath $adb -Encoding ASCII
     $metadata = @{
         connection = 'WAN'; applicationId = 'com.example.community_emergency_sos'; buildNumber = 3
-        signingCertificateSha1 = 'A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB'
+        signingCertificateSha1 = '4D:F6:4D:F7:C9:EE:6A:75:4C:0C:6D:D2:F6:9B:E1:B7:2F:CB:37:F2'
         apkSha256 = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash
     }
     $installer = Join-Path $PSScriptRoot 'install_wan_release.ps1'
@@ -65,6 +65,9 @@ exit /b 0
     $metadata | ConvertTo-Json | Set-Content -LiteralPath ($apk + '.json')
     Assert-Rejected 'Expected a WAN release'
     $metadata.signingCertificateSha1 = 'A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB'
+    $metadata | ConvertTo-Json | Set-Content -LiteralPath ($apk + '.json')
+    Assert-Rejected 'Expected a WAN release'
+    $metadata.signingCertificateSha1 = '4D:F6:4D:F7:C9:EE:6A:75:4C:0C:6D:D2:F6:9B:E1:B7:2F:CB:37:F2'
     $metadata.apkSha256 = 'WRONG'
     $metadata | ConvertTo-Json | Set-Content -LiteralPath ($apk + '.json')
     Assert-Rejected 'hash does not match'

@@ -22,6 +22,8 @@ Profile mới không chấp nhận 3.41.9 hoặc Flutter 3.50.0 có framework re
 
 Public Web client ID đã có trong profile; không dùng Android client ID thay thế.
 Package và release SHA-1 dùng chung, không đăng ký lại cho từng desktop hay điện thoại.
+User release dùng SHA-1 `4D:F6:4D:F7:C9:EE:6A:75:4C:0C:6D:D2:F6:9B:E1:B7:2F:CB:37:F2`,
+khớp keystore hiện có và Android OAuth client User đã được chủ dự án xác nhận.
 
 Ví dụ cài SDK riêng trên laptop B có ổ D: (mỗi dòng là một lệnh, chỉ clone một lần
 khi thư mục đích chưa tồn tại; không thay đổi SDK Flutter khác trên máy):
