@@ -4,7 +4,7 @@ import { mapService } from "../services/mapService.js?v=20261111.3";
 import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
-import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261112.3";
+import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261209.1";
 import { createMapComments } from "../components/mapComments.js?v=20261127.3";
 import { mountMapDangerAlert } from "../components/mapDangerAlert.js?v=20261125.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261125.5";

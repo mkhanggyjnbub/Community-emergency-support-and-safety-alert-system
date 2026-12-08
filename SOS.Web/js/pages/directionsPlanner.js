@@ -5,7 +5,27 @@ const LAYER_ID = "navigation-directions-line";
 const ALTERNATIVE_LAYER_ID = "navigation-directions-alternatives";
 const MINIMUM_SEARCH_LENGTH = 2;
 
-export async function resolveCurrentPosition(geolocation) {
+function locationOverlapsDestination(position, destination) {
+  if (!destination) return false;
+  const latitude = Number(position?.coords?.latitude);
+  const longitude = Number(position?.coords?.longitude);
+  const targetLatitude = Number(destination.latitude);
+  const targetLongitude = Number(destination.longitude);
+  if (![latitude, longitude, targetLatitude, targetLongitude].every(Number.isFinite)) {
+    return false;
+  }
+  const radians = Math.PI / 180;
+  const deltaLatitude = (targetLatitude - latitude) * radians;
+  const deltaLongitude = (targetLongitude - longitude) * radians;
+  const arc = Math.sin(deltaLatitude / 2) ** 2
+    + Math.cos(latitude * radians) * Math.cos(targetLatitude * radians)
+      * Math.sin(deltaLongitude / 2) ** 2;
+  const distance = 6371000 * 2 * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc));
+  const accuracy = Number(position.coords.accuracy);
+  return distance <= Math.max(10, Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : 0);
+}
+
+export async function resolveCurrentPosition(geolocation, destination = null) {
   if (!geolocation?.getCurrentPosition) {
     throw Object.assign(new Error("Location services are unavailable."), { code: 0 });
   }
@@ -16,19 +36,27 @@ export async function resolveCurrentPosition(geolocation) {
 
   try {
     // Network/cached positioning is faster and more reliable on desktop devices without GPS.
-    return await request({
+    const position = await request({
       enableHighAccuracy: false,
       timeout: 15_000,
       maximumAge: 60_000,
     });
+    if (!locationOverlapsDestination(position, destination)) return position;
   } catch (error) {
     if (error?.code === 1) throw error;
-    return request({
-      enableHighAccuracy: true,
-      timeout: 20_000,
-      maximumAge: 0,
-    });
   }
+  const position = await request({
+    enableHighAccuracy: true,
+    timeout: 20_000,
+    maximumAge: 0,
+  });
+  if (locationOverlapsDestination(position, destination)) {
+    throw Object.assign(
+      new Error("Your estimated location overlaps the destination. Try your current location again or pick a starting point on the map."),
+      { code: "LOCATION_OVERLAP" },
+    );
+  }
+  return position;
 }
 
 export function mountDirectionsPlanner(root, map, options = {}) {
@@ -587,7 +615,7 @@ export function mountDirectionsPlanner(root, map, options = {}) {
     currentLocationButton.disabled = true;
     status.textContent = "Finding your current location...";
     try {
-      const position = await resolveCurrentPosition(navigator.geolocation);
+      const position = await resolveCurrentPosition(navigator.geolocation, destination);
       if (!panel.classList.contains("is-open") || revision !== originSearchRevision) return;
       setOrigin(
         {
@@ -600,11 +628,13 @@ export function mountDirectionsPlanner(root, map, options = {}) {
       if (destination) void calculate();
     } catch (error) {
       if (revision !== originSearchRevision) return;
-      status.textContent = error?.code === 1
-        ? "Location permission was not granted. Allow location access for this site and try again."
-        : error?.code === 3
-          ? "Location request timed out. Enable device location services or search for a starting point."
-          : "Location is unavailable. Enable device location services or search for a starting point.";
+      status.textContent = error?.code === "LOCATION_OVERLAP"
+        ? error.message
+        : error?.code === 1
+          ? "Location permission was not granted. Allow location access for this site and try again."
+          : error?.code === 3
+            ? "Location request timed out. Enable device location services or search for a starting point."
+            : "Location is unavailable. Enable device location services or search for a starting point.";
     } finally {
       if (revision === originSearchRevision) currentLocationButton.disabled = false;
     }
