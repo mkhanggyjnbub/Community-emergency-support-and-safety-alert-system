@@ -543,7 +543,11 @@ async function bootstrap() {
     mountSafetyCircle(safetyCirclePage, session);
   }
   if (mapPage) {
+<<<<<<< HEAD
+    const { mountMap } = await import("./pages/mapPage.js?v=20261209.1");
+=======
     const { mountMap } = await import("./pages/mapPage.js?v=20261208.1");
+>>>>>>> 49c5b0bad344ac59db34eb3f74fb3c53c1a92ef6
     await mountMap(mapPage, session);
   }
   const checkpointModerationPage = document.querySelector('[data-feature="checkpoint-moderation"]');
