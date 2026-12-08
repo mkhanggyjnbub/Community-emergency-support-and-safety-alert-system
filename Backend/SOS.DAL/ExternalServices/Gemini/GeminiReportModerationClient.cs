@@ -11,7 +11,8 @@ public sealed class GeminiReportModerationClient(
     HttpClient httpClient, IOptions<GeminiReportModerationOptions> options) : IReportModerationClient
 {
     private const string Instructions = """
-        Review a user report against the supplied Vietnamese community safety record.
+        Assess the evidence for a user report against the supplied Vietnamese community safety record.
+        Authorized staff make the final decision on the report.
         The target can be a comment, checkpoint, dangerous route, danger zone or SOS.
         Only assess what the supplied original record can establish. A map title or description
         cannot verify coordinates, current hazards or image authenticity. SOS status and danger
