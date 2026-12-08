@@ -2,6 +2,15 @@ import 'package:community_emergency_sos/models/live_device_status.dart';
 import 'package:community_emergency_sos/models/safety_circle_model.dart';
 import 'package:community_emergency_sos/utils/live_location_presentation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "device status keeps only battery percentage and network type": "[UT418-02] LiveDeviceStatus_OnlyBatteryPercentageAndNetworkType_KeepsOnlyBatteryPercentageAndNetworkType",
+  "invalid battery is unavailable while network type is preserved": "[UT418-03] LiveDeviceStatus_InvalidBatteryIsUnavailableWhileNetworkTypeIsPreserved_InvalidBatteryIsUnavailableWhileNetworkTypeIsPreserved",
+  "device and location freshness respect their timestamps and session expiry": "[UT418-01] LiveDeviceStatus_DeviceAndLocationFreshnessRespectTheirTimestampsAndSessionExpiry_DeviceAndLocationFreshnessRespectTheirTimestampsAndSessionExpiry",
+  "legacy payload works and invalid speed is unavailable": "[UT418-04] LiveDeviceStatus_LegacyPayloadWorksAndInvalidSpeedIsUnavailable_LegacyPayloadWorksAndInvalidSpeedIsUnavailable"
+};
+
 
 void main() {
   final now = DateTime.utc(2026, 11, 12, 12);
@@ -11,7 +20,7 @@ void main() {
     'networkType': network,
   };
 
-  test('device status keeps only battery percentage and network type', () {
+  test(reportCaseTitle('device status keeps only battery percentage and network type', reportTitles), () {
     final status = LiveDeviceStatus.fromJson(sample());
     expect(status.batteryPercentage, 65);
     expect(status.networkType, 'wifi');
@@ -21,7 +30,7 @@ void main() {
     );
   });
 
-  test('invalid battery is unavailable while network type is preserved', () {
+  test(reportCaseTitle('invalid battery is unavailable while network type is preserved', reportTitles), () {
     final status = LiveDeviceStatus.fromJson({
       ...sample(network: 'mobile'),
       'batteryPercentage': 101,
@@ -31,7 +40,7 @@ void main() {
   });
 
   test(
-    'device and location freshness respect their timestamps and session expiry',
+    reportCaseTitle('device and location freshness respect their timestamps and session expiry', reportTitles),
     () {
       final status = LiveDeviceStatus.fromJson(sample());
       expect(status.isFresh(now.add(const Duration(seconds: 29))), isTrue);
@@ -50,7 +59,7 @@ void main() {
     },
   );
 
-  test('legacy payload works and invalid speed is unavailable', () {
+  test(reportCaseTitle('legacy payload works and invalid speed is unavailable', reportTitles), () {
     final json = <String, dynamic>{
       'circleId': 'circle',
       'userId': 'member',

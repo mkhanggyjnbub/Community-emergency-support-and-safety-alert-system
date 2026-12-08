@@ -1,3 +1,9 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "Supporter presence sends immediately and every 30 seconds": "[UT527-02] SupporterPresenceHeartbeat_SupporterPresenceSendsImmediatelyAndEvery30Seconds_SupporterPresenceSendsImmediatelyAndEvery30Seconds",
+  "Supporter presence does not overlap heartbeat requests": "[UT527-01] SupporterPresenceHeartbeat_SupporterPresenceDoesNotOverlapHeartbeatRequests_SupporterPresenceDoesNotOverlapHeartbeatRequests"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
@@ -5,7 +11,7 @@ import {
   SUPPORTER_PRESENCE_HEARTBEAT_MS,
 } from "../js/realtime/supporterPresenceHeartbeat.js";
 
-test("Supporter presence sends immediately and every 30 seconds", async () => {
+test(reportCaseTitle("Supporter presence sends immediately and every 30 seconds", reportTitles), async () => {
   let sends = 0;
   let scheduledCallback = null;
   let scheduledDelay = null;
@@ -33,7 +39,7 @@ test("Supporter presence sends immediately and every 30 seconds", async () => {
   assert.equal(clearedId, 17);
 });
 
-test("Supporter presence does not overlap heartbeat requests", async () => {
+test(reportCaseTitle("Supporter presence does not overlap heartbeat requests", reportTitles), async () => {
   let resolveFirst;
   let sends = 0;
   let scheduledCallback = null;

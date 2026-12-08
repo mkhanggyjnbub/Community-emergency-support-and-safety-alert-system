@@ -25,6 +25,13 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../unit_case_titles.dart';
+
+const reportTitles = {
+  "sign-in uses the staff account domain and mobile installation": "[UT516-01] StaffPasswordSignIn_SignInUsesTheStaffAccountDomainAndMobileInstallation_SignInUsesTheStaffAccountDomainAndMobileInstallation",
+  "Google sign-in sends the ID token in the Staff account domain": "[UT514-01] StaffGoogleSignIn_GoogleSignInSendsTheIDTokenInTheStaffAccountDomain_GoogleSignInSendsTheIDTokenInTheStaffAccountDomain"
+};
+
 
 void main() {
   setUp(() {
@@ -32,7 +39,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('staff form fits a small phone and validates credentials', (
+  testWidgets(reportCaseTitle('staff form fits a small phone and validates credentials', reportTitles), (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(320, 568));
@@ -64,7 +71,7 @@ void main() {
     expect(find.text('Enter a valid email address.'), findsOneWidget);
   });
 
-  testWidgets('staff can toggle the password without clearing it', (
+  testWidgets(reportCaseTitle('staff can toggle the password without clearing it', reportTitles), (
     tester,
   ) async {
     await tester.pumpWidget(const StaffApp());
@@ -91,7 +98,7 @@ void main() {
     expect(tester.widget<EditableText>(editable).obscureText, isTrue);
   });
 
-  testWidgets('staff home opens and reads the selected system notification', (
+  testWidgets(reportCaseTitle('staff home opens and reads the selected system notification', reportTitles), (
     tester,
   ) async {
     const id = '27f2050e-6729-4688-9b36-1b45678e801b';
@@ -200,7 +207,7 @@ void main() {
   });
 
   test(
-    'sign-in uses the staff account domain and mobile installation',
+    reportCaseTitle('sign-in uses the staff account domain and mobile installation', reportTitles),
     () async {
       final client = ApiClient(
         client: MockClient((request) async {
@@ -236,7 +243,7 @@ void main() {
     },
   );
 
-  testWidgets('Google sign-in can start without an email or password', (
+  testWidgets(reportCaseTitle('Google sign-in can start without an email or password', reportTitles), (
     tester,
   ) async {
     String? existingPassword;
@@ -259,7 +266,7 @@ void main() {
   });
 
   test(
-    'Google sign-in sends the ID token in the Staff account domain',
+    reportCaseTitle('Google sign-in sends the ID token in the Staff account domain', reportTitles),
     () async {
       final client = ApiClient(
         client: MockClient((request) async {
@@ -300,7 +307,7 @@ void main() {
   );
 
   testWidgets(
-    'asks before login and remembers a denied notification permission',
+    reportCaseTitle('asks before login and remembers a denied notification permission', reportTitles),
     (tester) async {
       AndroidFlutterLocalNotificationsPlugin.registerWith();
       const channel = MethodChannel(

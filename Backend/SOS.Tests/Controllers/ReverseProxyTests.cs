@@ -23,7 +23,8 @@ public sealed class ReverseProxyTests
         }.Where(x => x.Value != null)).Build();
 
     [TestMethod]
-    public void EnabledProxyRequiresExplicitValidAddresses()
+    [TestCategory("UT163-02")]
+    public void UT163_02_Configure_EnabledProxyRequiresExplicitValidAddresses_EnabledProxyRequiresExplicitValidAddresses()
     {
         Assert.ThrowsExactly<InvalidOperationException>(() =>
             ReverseProxyConfiguration.Configure(new(), Configuration(true)));
@@ -32,7 +33,8 @@ public sealed class ReverseProxyTests
     }
 
     [TestMethod]
-    public async Task OnlyConfiguredProxyCanSetHttpsAndClientAddress()
+    [TestCategory("UT163-03")]
+    public async Task UT163_03_Configure_OnlyConfiguredProxyCanSetHttpsAndClientAddress_OnlyConfiguredProxyCanSetHttpsAndClientAddress()
     {
         using var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
         var options = new ForwardedHeadersOptions();
@@ -60,7 +62,8 @@ public sealed class ReverseProxyTests
     }
 
     [TestMethod]
-    public void DisabledDoesNotProcessForwardedHeaders()
+    [TestCategory("UT163-01")]
+    public void UT163_01_Configure_DisabledDoesNotProcessForwardedHeaders_DisabledDoesNotProcessForwardedHeaders()
     {
         var options = new ForwardedHeadersOptions();
         ReverseProxyConfiguration.Configure(options, Configuration(false));

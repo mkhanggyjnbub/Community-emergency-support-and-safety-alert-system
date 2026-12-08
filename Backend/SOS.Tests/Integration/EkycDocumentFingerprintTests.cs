@@ -16,6 +16,7 @@ public sealed class EkycDocumentFingerprintTests
     [TestMethod]
     public async Task ConcurrentApprovalsOfSameDocumentOnlyVerifyOneAccount()
     {
+        IntegrationTestEnvironment.EnsurePostgres();
         var connectionString = Environment.GetEnvironmentVariable("SOS_EKYC_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(connectionString))
             Assert.Inconclusive("Set SOS_EKYC_TEST_DATABASE to an isolated localhost database named sos_ekyc_test.");
@@ -44,9 +45,7 @@ public sealed class EkycDocumentFingerprintTests
                 VALUES (gen_random_uuid(), 'approved', 'existing-reference');
                 """);
             var migrations = Path.Combine(database, "migrations");
-            // The notification migration also alters account tables, which this fixture does not need.
-            var notificationMigration = await File.ReadAllTextAsync(Path.Combine(migrations, "20261102_create_managed_notifications.sql"));
-            await ExecuteAsync(connection, "BEGIN;\n" + notificationMigration[notificationMigration.IndexOf("ALTER TABLE notification", StringComparison.Ordinal)..]);
+            // The current production schema already defines managed notification columns.
             var fingerprintMigration = await File.ReadAllTextAsync(Path.Combine(migrations, "20261130_add_ekyc_document_fingerprint.sql"));
             await ExecuteAsync(connection, fingerprintMigration);
             await ExecuteAsync(connection, fingerprintMigration);

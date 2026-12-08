@@ -20,8 +20,11 @@ public sealed class ReportWorkflowTests
         new FixedTime(_now), Mock.Of<IUserRepository>());
 
     [TestMethod]
-    public async Task Update_ValidForwardsPenaltySelectionAndReturnsActualDeduction()
+    [TestCategory("UT301-01")]
+    public async Task UT301_01_UpdateStatusAsync_ValidWithPenalty_ReturnsActualDeduction()
     {
+        // Mục đích: xác minh ReviewReport_ValidWithPenalty_ReturnsActualDeduction khi report reviewing và lựa chọn behavior/penalty.
+        // Arrange: report reviewing và lựa chọn behavior/penalty. Act: kết luận valid. Assert: trả số điểm trừ thực tế và không cập nhật status sai luồng.
         var behavior = Guid.NewGuid(); var penalty = Guid.NewGuid(); var violation = Guid.NewGuid();
         _reports.Setup(r => r.ConcludeValidAsync(_id, _reviewer, "reviewing", null, "Confirmed", _now,
             behavior, penalty, 20, It.IsAny<CancellationToken>()))
@@ -63,12 +66,15 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    [DataRow("checkpoint")]
-    [DataRow("dangerous_route")]
-    [DataRow("danger_zone")]
-    [DataRow("comment")]
+    [DataRow("checkpoint", DisplayName = "UT295_06_GetByIdAsync_Detail_MapsTargetAndMinimizesAccountData")]
+    [DataRow("dangerous_route", DisplayName = "UT295_07_GetByIdAsync_Detail_MapsTargetAndMinimizesAccountData")]
+    [DataRow("danger_zone", DisplayName = "UT295_08_GetByIdAsync_Detail_MapsTargetAndMinimizesAccountData")]
+    [DataRow("comment", DisplayName = "UT295_09_GetByIdAsync_Detail_MapsTargetAndMinimizesAccountData")]
     public async Task Detail_MapsTargetAndMinimizesAccountData(string type)
     {
+        // Arrange: Chuẩn bị báo cáo có dữ liệu đối tượng.
+        // Act: Gọi luồng ViewReportDetail qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống trả thông tin đối tượng và ẩn dữ liệu tài khoản nhạy cảm.
         Detail(Report(type));
         var result = await Service().GetByIdAsync(_id, default);
         Assert.AreEqual(type, result.Target.Type);
@@ -86,8 +92,11 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    public async Task Detail_UnavailableTargetRetainsReportAndReference()
+    [TestCategory("UT295-01")]
+    public async Task UT295_01_GetByIdAsync_UnavailableTarget_RetainsReference()
     {
+        // Mục đích: xác minh ViewReportDetail_UnavailableTarget_RetainsReference khi target đã không còn hiển thị.
+        // Arrange: target đã không còn hiển thị. Act: xem chi tiết. Assert: giữ report và ID tham chiếu target.
         var report = Report(); report.Checkpoint = null; Detail(report);
         var result = await Service().GetByIdAsync(_id, default);
         Assert.IsFalse(result.Target.IsAvailable);
@@ -96,24 +105,33 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    [DataRow("valid")]
-    [DataRow("invalid")]
+    [DataRow("valid", DisplayName = "UT295_04_GetByIdAsync_Detail_TerminalReportsHaveNoNextStatuses")]
+    [DataRow("invalid", DisplayName = "UT295_05_GetByIdAsync_Detail_TerminalReportsHaveNoNextStatuses")]
     public async Task Detail_TerminalReportsHaveNoNextStatuses(string status)
     {
+        // Arrange: Chuẩn bị báo cáo đã kết luận.
+        // Act: Gọi luồng ViewReportDetail qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống không trả trạng thái có thể chuyển tiếp.
         Detail(Report(status: status));
         Assert.IsEmpty((await Service().GetByIdAsync(_id, default)).AllowedNextStatuses);
     }
 
     [TestMethod]
-    public async Task Detail_MissingOrEmptyIdRejected()
+    [TestCategory("UT295-02")]
+    public async Task UT295_02_GetByIdAsync_MissingOrEmptyId_RejectsLookup()
     {
+        // Mục đích: xác minh ViewReportDetail_MissingOrEmptyId_RejectsLookup khi report không tồn tại hoặc ID rỗng.
+        // Arrange: report không tồn tại hoặc ID rỗng. Act: xem chi tiết. Assert: báo không tìm thấy hoặc đầu vào sai.
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetByIdAsync(_id, default));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().GetByIdAsync(Guid.Empty, default));
     }
 
     [TestMethod]
-    public async Task Detail_ReadsCurrentAndLegacyHistoryWithoutInventingPreviousState()
+    [TestCategory("UT295-03")]
+    public async Task UT295_03_GetByIdAsync_CurrentAndLegacyHistory_PreservesFacts()
     {
+        // Mục đích: xác minh ViewReportDetail_CurrentAndLegacyHistory_PreservesFacts khi lịch sử mới và cũ cùng tồn tại.
+        // Arrange: lịch sử mới và cũ cùng tồn tại. Act: xem chi tiết. Assert: giữ trạng thái cũ khi có và không tự bịa khi thiếu.
         Detail(Report(status: "valid"));
         _reports.Setup(r => r.GetStatusHistoryAsync(_id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] {
@@ -131,12 +149,15 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    [DataRow("pending", "valid", "  Confirmed  ")]
-    [DataRow("pending", "invalid", "  Not supported  ")]
-    [DataRow("reviewing", "valid", "  Confirmed  ")]
-    [DataRow("reviewing", "invalid", "  Not supported  ")]
+    [DataRow("pending", "valid", "  Confirmed  ", DisplayName = "UT301_07_UpdateStatusAsync_Update_AllowedTransitionUsesObservedStateAndReturnsPersistedTime")]
+    [DataRow("pending", "invalid", "  Not supported  ", DisplayName = "UT301_08_UpdateStatusAsync_Update_AllowedTransitionUsesObservedStateAndReturnsPersistedTime")]
+    [DataRow("reviewing", "valid", "  Confirmed  ", DisplayName = "UT301_09_UpdateStatusAsync_Update_AllowedTransitionUsesObservedStateAndReturnsPersistedTime")]
+    [DataRow("reviewing", "invalid", "  Not supported  ", DisplayName = "UT301_10_UpdateStatusAsync_Update_AllowedTransitionUsesObservedStateAndReturnsPersistedTime")]
     public async Task Update_AllowedTransitionUsesObservedStateAndReturnsPersistedTime(string expected, string status, string? note)
     {
+        // Arrange: Chuẩn bị báo cáo chờ hoặc đang duyệt và có ghi chú.
+        // Act: Gọi luồng ReviewReportStatus qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống trả trạng thái, ghi chú sạch, người duyệt và giờ đã lưu.
         DateTime? seenAt = expected == "pending" ? null : _now.AddMinutes(-1);
         var persistedAt = _now.AddTicks(10);
         _reports.Setup(r => r.UpdateStatusAsync(_id, _reviewer, expected, seenAt, status, note == null ? null : note.Trim(),
@@ -156,31 +177,41 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    [DataRow("pending", "reviewing")]
-    [DataRow("reviewing", "pending")]
-    [DataRow("reviewing", "reviewing")]
-    [DataRow("valid", "reviewing")]
-    [DataRow("invalid", "pending")]
+    [DataRow("pending", "reviewing", DisplayName = "UT301_02_UpdateStatusAsync_Update_InvalidTransitionOrReopeningRejected")]
+    [DataRow("reviewing", "pending", DisplayName = "UT301_03_UpdateStatusAsync_Update_InvalidTransitionOrReopeningRejected")]
+    [DataRow("reviewing", "reviewing", DisplayName = "UT301_04_UpdateStatusAsync_Update_InvalidTransitionOrReopeningRejected")]
+    [DataRow("valid", "reviewing", DisplayName = "UT301_05_UpdateStatusAsync_Update_InvalidTransitionOrReopeningRejected")]
+    [DataRow("invalid", "pending", DisplayName = "UT301_06_UpdateStatusAsync_Update_InvalidTransitionOrReopeningRejected")]
     public async Task Update_InvalidTransitionOrReopeningRejected(string expected, string status)
     {
+        // Arrange: Chuẩn bị yêu cầu chuyển trạng thái sai hoặc mở lại báo cáo.
+        // Act: Gọi luồng ReviewReportStatus qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống trả lỗi xung đột trước khi ghi.
         await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().UpdateStatusAsync(_id, _reviewer,
             new(status, expected, null, "Reason"), default));
         NoWrite();
     }
 
     [TestMethod]
-    [DataRow("valid", null)]
-    [DataRow("invalid", "   ")]
+    [DataRow("valid", null, DisplayName = "UT301_14_UpdateStatusAsync_Update_ConclusionRequiresNote")]
+    [DataRow("invalid", "   ", DisplayName = "UT301_15_UpdateStatusAsync_Update_ConclusionRequiresNote")]
     public async Task Update_ConclusionRequiresNote(string status, string? note)
     {
+        // Arrange: Chuẩn bị yêu cầu kết luận thiếu ghi chú.
+        // Act: Gọi luồng ReviewReportStatus qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống trả lỗi dữ liệu và không ghi trạng thái.
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().UpdateStatusAsync(_id, _reviewer,
             new(status, "reviewing", null, note), default));
         NoWrite();
     }
 
     [TestMethod]
-    public async Task Update_InvalidPayloadRejectedBeforePersistence()
+    [TestCategory("UT301-11")]
+    public async Task UT301_11_UpdateStatusAsync_Update_InvalidPayloadRejectedBeforePersistence()
     {
+        // Arrange: Chuẩn bị trạng thái, ghi chú, dấu thời gian hoặc mã định danh sai.
+        // Act: Gọi luồng ReviewReportStatus qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống trả lỗi đầu vào trước khi ghi.
         var service = Service();
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.UpdateStatusAsync(_id, _reviewer,
             new("resolved", "reviewing", null, "Reason"), default));
@@ -196,10 +227,13 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    [DataRow(ReportStatusWriteOutcome.Conflict)]
-    [DataRow(ReportStatusWriteOutcome.NotFound)]
+    [DataRow(ReportStatusWriteOutcome.Conflict, DisplayName = "UT301_12_UpdateStatusAsync_Update_ConcurrentWriteOrMissingResultDoesNotClaimSuccess")]
+    [DataRow(ReportStatusWriteOutcome.NotFound, DisplayName = "UT301_13_UpdateStatusAsync_Update_ConcurrentWriteOrMissingResultDoesNotClaimSuccess")]
     public async Task Update_ConcurrentWriteOrMissingResultDoesNotClaimSuccess(ReportStatusWriteOutcome outcome)
     {
+        // Arrange: Chuẩn bị kho dữ liệu báo trùng phiên ghi hoặc thiếu báo cáo.
+        // Act: Gọi luồng ReviewReportStatus qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống trả đúng lỗi xung đột hoặc không tìm thấy.
         _reports.Setup(r => r.UpdateStatusAsync(_id, _reviewer, "pending", null, "invalid", "Reason",
             _now, It.IsAny<CancellationToken>())).ReturnsAsync(new ReportStatusWriteResult(outcome));
         if (outcome == ReportStatusWriteOutcome.Conflict)
@@ -211,8 +245,12 @@ public sealed class ReportWorkflowTests
     }
 
     [TestMethod]
-    public async Task LegacyCommentReview_RequiresSnapshotAndUsesSharedWorkflow()
+    [TestCategory("UT300-01")]
+    public async Task UT300_01_ReviewCommentReportAsync_LegacyCommentReview_RequiresSnapshotAndUsesSharedWorkflow()
     {
+        // Arrange: Chuẩn bị yêu cầu duyệt bình luận thiếu hoặc sai trạng thái lúc đọc.
+        // Act: Gọi luồng ReviewReportStatus qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống từ chối mà không ghi trạng thái.
         Detail(Report("comment"));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().ReviewCommentReportAsync(_id, _reviewer,
             new("valid", "Reason"), default));

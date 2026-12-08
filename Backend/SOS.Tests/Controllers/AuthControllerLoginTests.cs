@@ -13,8 +13,8 @@ namespace SOS.Tests.Controllers;
 public sealed class AuthControllerLoginTests
 {
     [TestMethod]
-    [DataRow("USER")]
-    [DataRow("STAFF")]
+    [DataRow("USER", DisplayName = "UT167_02_Login_LoginUsesSharedRouteAndPreservesAccountDomainUSER_LoginUsesSharedRouteAndPreservesAccountDomain")]
+    [DataRow("STAFF", DisplayName = "UT167_01_Login_LoginUsesSharedRouteAndPreservesAccountDomainSTAFF_LoginUsesSharedRouteAndPreservesAccountDomain")]
     public async Task Login_UsesSharedRouteAndPreservesAccountDomain(string loginType)
     {
         var service = new Mock<IAuthService>(MockBehavior.Strict);
@@ -33,8 +33,8 @@ public sealed class AuthControllerLoginTests
     }
 
     [TestMethod]
-    [DataRow("USER")]
-    [DataRow("STAFF")]
+    [DataRow("USER", DisplayName = "UT166_02_GoogleLogin_GoogleLoginUsesSharedRouteAndPreservesAccountDomainUSER_GoogleLoginUsesSharedRouteAndPreservesAccountDomain")]
+    [DataRow("STAFF", DisplayName = "UT166_01_GoogleLogin_GoogleLoginUsesSharedRouteAndPreservesAccountDomainSTAFF_GoogleLoginUsesSharedRouteAndPreservesAccountDomain")]
     public async Task GoogleLogin_UsesSharedRouteAndPreservesAccountDomain(string loginType)
     {
         var service = new Mock<IAuthService>(MockBehavior.Strict);
@@ -53,7 +53,8 @@ public sealed class AuthControllerLoginTests
     }
 
     [TestMethod]
-    public void SplitLoginRoutes_AreNoLongerExposed()
+    [TestCategory("UT167-03")]
+    public void UT167_03_Login_SplitLoginRoutesAreNoLongerExposed_SplitLoginRoutesAreNoLongerExposed()
     {
         var routes = typeof(AuthController).GetMethods()
             .SelectMany(method => method.GetCustomAttributes<HttpPostAttribute>())

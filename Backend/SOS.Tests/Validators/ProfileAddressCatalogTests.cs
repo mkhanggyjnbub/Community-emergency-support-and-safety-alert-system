@@ -10,7 +10,8 @@ namespace SOS.Tests.Validators;
 public sealed class ProfileAddressCatalogTests
 {
     [TestMethod]
-    public void PackagedJson_LoadsAllProvinceAndWardEntriesWithoutHardCodedCounts()
+    [TestCategory("UT350-02")]
+    public void UT350_02_ProfileAddressCatalog_PackagedJsonLoadsAllProvinceAndWardEntriesWithoutHardCodedCounts_PackagedJsonLoadsAllProvinceAndWardEntriesWithoutHardCodedCounts()
     {
         var catalog = ProfileAddressConfiguration.Load(AppContext.BaseDirectory);
         using var data = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "profile-addresses.json")));
@@ -23,7 +24,8 @@ public sealed class ProfileAddressCatalogTests
     }
 
     [TestMethod]
-    public void Validator_RejectsAnUnknownOrCrossProvinceAddressButAllowsOmission()
+    [TestCategory("UT350-03")]
+    public void UT350_03_ProfileAddressCatalog_ValidatorRejectsAnUnknownOrCrossProvinceAddressButAllowsOmission_ValidatorRejectsAnUnknownOrCrossProvinceAddressButAllowsOmission()
     {
         var validator = new UpdateProfileRequestValidator(new ProfileAddressCatalog([
             new("Vĩnh Long", ["Trà Ôn"]), new("Hà Nội", ["Hoàn Kiếm"])]));
@@ -34,7 +36,8 @@ public sealed class ProfileAddressCatalogTests
     }
 
     [TestMethod]
-    public void Catalog_IsDataDrivenAndRejectsAmbiguousNames()
+    [TestCategory("UT350-01")]
+    public void UT350_01_ProfileAddressCatalog_CatalogIsDataDrivenAndRejectsAmbiguousNames_CatalogIsDataDrivenAndRejectsAmbiguousNames()
     {
         var catalog = new ProfileAddressCatalog([new("New Province", ["New Ward"])]);
         Assert.AreEqual("New Province - New Ward", catalog.Canonicalize("new province - new ward"));

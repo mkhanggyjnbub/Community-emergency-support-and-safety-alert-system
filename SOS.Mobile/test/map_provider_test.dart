@@ -19,6 +19,38 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:community_emergency_sos/data/repositories/sos_repository.dart';
 import 'package:community_emergency_sos/models/sos_model.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "[UT092-14] ViewMap_InitializeSearchSelect_UpdatesLocationState": "[UT456-01] InitializeSearchSelectLocation_InitializeSearchSelect_UpdatesLocationState",
+  "[UT118-89] ViewMap_EntersPublicHazards_AlertsEachType": "[UT464-05] StartCurrentLocationTracking_EntersPublicHazards_AlertsEachType",
+  "[UT118-88] ViewMap_ReentersDangerArea_AlertsAgainAfterExit": "[UT464-04] StartCurrentLocationTracking_ReentersDangerArea_AlertsAgainAfterExit",
+  "[UT118-90] ViewMap_SimultaneousHazards_QueuesByRisk": "[UT464-06] StartCurrentLocationTracking_SimultaneousHazards_QueuesByRisk",
+  "[UT118-87] ViewMap_ExistingAcknowledgement_RestoresSuppression": "[UT452-01] AcknowledgeNearbyDangerAlert_ExistingAcknowledgement_RestoresSuppression",
+  "[UT118-86] ViewMap_AcknowledgedRiskIncreases_Realerts": "[UT464-03] StartCurrentLocationTracking_AcknowledgedRiskIncreases_Realerts",
+  "[UT092-16] ViewDirections_CurrentLocation_StartsAndRefreshesRoute": "[UT465-01] StartDirectionsTo_CurrentLocation_StartsAndRefreshesRoute",
+  "[UT092-17] ViewDirections_SafeRouteAvailable_ExposesRiskWarnings": "[UT465-02] StartDirectionsTo_SafeRouteAvailable_ExposesRiskWarnings",
+  "[UT136-80] ViewDirections_DangerousRoute_ResolvesPath": "[UT461-01] ResolveDangerousRoutePath_DangerousRoute_ResolvesPath",
+  "[UT136-81] ViewDirections_CustomOrigin_UsesSelectedLocation": "[UT463-01] SelectDirectionsOrigin_CustomOrigin_UsesSelectedLocation",
+  "[UT092-80] SearchLocation_OneCharacter_SkipsRepository": "[UT462-01] Search_OneCharacter_SkipsRepository",
+  "[UT092-81] SearchLocation_OverlappingQueries_KeepsNewest": "[UT462-02] Search_OverlappingQueries_KeepsNewest",
+  "[UT118-80] ViewMap_RepositoryFailure_ExposesError": "[UT455-01] Initialize_RepositoryFailure_ExposesError",
+  "[UT118-81] ViewLocation_AuthorizedPosition_MeasuresCheckpointDistance": "[UT457-01] LocateCurrentPosition_AuthorizedPosition_MeasuresCheckpointDistance",
+  "[UT118-82] ViewLocation_LastKnownPosition_FocusesQuickly": "[UT457-02] LocateCurrentPosition_LastKnownPosition_FocusesQuickly",
+  "[UT104-80] ViewCheckpoints_RealtimeChange_RefreshesApprovedLayer": "[UT458-01] RefreshCheckpoints_RealtimeChange_RefreshesApprovedLayer",
+  "[UT104-81] ViewCheckpoints_StaleRestAfterDelete_KeepsItemHidden": "[UT458-02] RefreshCheckpoints_StaleRestAfterDelete_KeepsItemHidden",
+  "[UT105-80] ViewDangerousRoutes_RealtimeChange_RefreshesLayer": "[UT460-01] RefreshDangerousRoutes_RealtimeChange_RefreshesLayer",
+  "[UT106-80] ViewDangerZones_RealtimeChange_RefreshesLayer": "[UT459-01] RefreshDangerZones_RealtimeChange_RefreshesLayer",
+  "[UT104-82] ViewCheckpoints_RefreshFailure_ContinuesDisplayingData": "[UT458-03] RefreshCheckpoints_RefreshFailure_ContinuesDisplayingData",
+  "[UT118-83] ViewMap_ExpiredOwnedItems_HidesExpiredLayers": "[UT455-02] Initialize_ExpiredOwnedItems_HidesExpiredLayers",
+  "[UT118-84] ViewLocation_ContinuousTracking_TogglesCameraFollow": "[UT464-01] StartCurrentLocationTracking_ContinuousTracking_TogglesCameraFollow",
+  "[UT118-85] ViewLocation_StartsTracking_RequestsPermission": "[UT464-02] StartCurrentLocationTracking_StartsTracking_RequestsPermission",
+  "[UT104-83] CreateCheckpoint_SubmissionSaved_SelectsNewMarker": "[UT453-01] CreateCheckpoint_SubmissionSaved_SelectsNewMarker",
+  "[UT105-81] CreateDangerousRoute_ExplicitPoints_SkipsLocationRequest": "[UT454-01] CreateDangerousRoute_ExplicitPoints_SkipsLocationRequest",
+  "[UT133-80] VerifyMapSafety_NearbyCheckpoint_SavesAnswerOnce": "[UT466-01] SubmitSafetyVerification_NearbyCheckpoint_SavesAnswerOnce",
+  "[UT133-81] VerifyMapSafety_ExistingVerification_RestoresRestriction": "[UT455-03] Initialize_ExistingVerification_RestoresRestriction"
+};
+
 
 void main() {
   const configuration = MapConfiguration(
@@ -46,8 +78,11 @@ void main() {
   );
 
   testWidgets(
-    'SOS realtime reloads moved marker coordinates and the linked rescue destination',
+    reportCaseTitle('[UT100-81] TrackSOS_RealtimeMovement_UpdatesMarkerAndDestination', reportTitles),
     (tester) async {
+      // Arrange: Chuẩn bị vị trí SOS thay đổi qua SignalR.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh cập nhật cả điểm đánh dấu và điểm đến.
       final sosRepository = _SosLocationRepositoryMock();
       var requests = [_mapSos(10)];
       when(
@@ -100,8 +135,11 @@ void main() {
   );
 
   testWidgets(
-    'SOS update during a pending read reloads again and session reset ignores the old response',
+    reportCaseTitle('[UT100-80] ViewSOS_PendingReadAndReset_RefreshesAndIgnoresOldSession', reportTitles),
     (tester) async {
+      // Arrange: Chuẩn bị SignalR cập nhật trong khi đang tải và người dùng đổi phiên.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh tải thêm một lần và bỏ dữ liệu phiên cũ.
       final repository = _SosLocationRepositoryMock();
       final pending = Completer<List<ActiveSosMapItem>>();
       var calls = 0;
@@ -140,25 +178,35 @@ void main() {
     },
   );
 
-  test('initializes, searches and selects a location', () async {
-    final repository = _FakeMapRepository(
-      configuration: configuration,
-      suggestions: const [suggestion],
-      detail: detail,
-    );
-    final provider = MapProvider(repository);
+  // Mục đích: mở bản đồ, tìm kiếm và chọn địa điểm theo đúng trạng thái hiển thị.
+  test(
+    reportCaseTitle('[UT092-14] ViewMap_InitializeSearchSelect_UpdatesLocationState', reportTitles),
+    () async {
+      // Arrange: Repository giả lập có cấu hình bản đồ, gợi ý và chi tiết địa điểm.
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [suggestion],
+        detail: detail,
+      );
+      final provider = MapProvider(repository);
 
-    await provider.initialize();
-    await provider.search('FPT');
-    await provider.selectLocation(provider.suggestions.single);
+      // Act: Khởi tạo bản đồ, tìm và chọn một vị trí.
+      await provider.initialize();
+      await provider.search('FPT');
+      await provider.selectLocation(provider.suggestions.single);
 
-    expect(provider.viewStatus, MapViewStatus.ready);
-    expect(provider.searchStatus, MapSearchStatus.success);
-    expect(provider.selectedLocation?.name, 'FPT Shop');
-    expect(provider.suggestions, isEmpty);
-  });
+      // Assert: Bản đồ sẵn sàng, tìm kiếm thành công và vị trí được chọn.
+      expect(provider.viewStatus, MapViewStatus.ready);
+      expect(provider.searchStatus, MapSearchStatus.success);
+      expect(provider.selectedLocation?.name, 'FPT Shop');
+      expect(provider.suggestions, isEmpty);
+    },
+  );
 
-  test('alerts when the user enters each public danger type', () async {
+  test(reportCaseTitle('[UT118-89] ViewMap_EntersPublicHazards_AlertsEachType', reportTitles), () async {
+    // Arrange: Chuẩn bị đi qua ba loại nguy hiểm công khai.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh hiển thị cảnh báo đúng từng loại.
     final expiresAt = DateTime.now().toUtc().add(const Duration(hours: 1));
     final locationRepository = _FakeLocationRepository(
       DeviceLocation(
@@ -254,139 +302,10 @@ void main() {
     expect(provider.nearbyDangerAlert?.targetType, 'danger_zone');
   });
 
-  test(
-    'does not repeat a danger alert until the user leaves and re-enters',
-    () async {
-      final locationRepository = _FakeLocationRepository(
-        DeviceLocation(
-          latitude: 10,
-          longitude: 106,
-          accuracy: 5,
-          timestamp: DateTime.now().toUtc(),
-        ),
-      );
-      final repository = _FakeMapRepository(
-        configuration: configuration,
-        suggestions: const [],
-        detail: detail,
-        checkpoints: [
-          CheckpointModel(
-            id: 'checkpoint-1',
-            name: 'Flooded checkpoint',
-            latitude: 10,
-            longitude: 106,
-            riskLevel: 'high',
-            status: 'approved',
-            visibility: 'public',
-            createdAt: DateTime.now().toUtc(),
-            expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
-          ),
-        ],
-      );
-      final provider = MapProvider(
-        repository,
-        locationRepository: locationRepository,
-      );
-      addTearDown(provider.dispose);
-      addTearDown(locationRepository.close);
-
-      await provider.initialize();
-      await provider.startCurrentLocationTracking();
-      expect(provider.nearbyDangerAlert, isNotNull);
-      await provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
-
-      locationRepository.emit(locationRepository.location);
-      await Future<void>.delayed(Duration.zero);
-      expect(provider.nearbyDangerAlert, isNull);
-
-      locationRepository.emit(
-        DeviceLocation(
-          latitude: 10.002,
-          longitude: 106,
-          accuracy: 5,
-          timestamp: DateTime.now().toUtc(),
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-      locationRepository.emit(
-        DeviceLocation(
-          latitude: 10.002,
-          longitude: 106,
-          accuracy: 5,
-          timestamp: DateTime.now().toUtc(),
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-      locationRepository.emit(locationRepository.location);
-      await Future<void>.delayed(Duration.zero);
-      expect(provider.nearbyDangerAlert?.targetId, 'checkpoint-1');
-    },
-  );
-
-  test(
-    'queues simultaneous dangers by risk and does not drop the rest',
-    () async {
-      final expiresAt = DateTime.now().toUtc().add(const Duration(hours: 1));
-      final locationRepository = _FakeLocationRepository(
-        DeviceLocation(
-          latitude: 10,
-          longitude: 106,
-          accuracy: 5,
-          timestamp: DateTime.now().toUtc(),
-        ),
-      );
-      final provider = MapProvider(
-        _FakeMapRepository(
-          configuration: configuration,
-          suggestions: const [],
-          detail: detail,
-          checkpoints: [
-            CheckpointModel(
-              id: 'checkpoint-1',
-              name: 'Flooded checkpoint',
-              latitude: 10,
-              longitude: 106,
-              riskLevel: 'high',
-              status: 'approved',
-              visibility: 'public',
-              createdAt: DateTime.now().toUtc(),
-              expiresAt: expiresAt,
-            ),
-          ],
-          dangerZones: [
-            DangerZoneModel(
-              id: 'zone-1',
-              name: 'Critical zone',
-              boundary: const [
-                DangerZonePoint(latitude: 9.999, longitude: 105.999),
-                DangerZonePoint(latitude: 9.999, longitude: 106.001),
-                DangerZonePoint(latitude: 10.001, longitude: 106.001),
-                DangerZonePoint(latitude: 10.001, longitude: 105.999),
-                DangerZonePoint(latitude: 9.999, longitude: 105.999),
-              ],
-              riskLevel: 'critical',
-              status: 'approved',
-              updatedAt: DateTime.now().toUtc(),
-              expiresAt: expiresAt,
-            ),
-          ],
-        ),
-        locationRepository: locationRepository,
-      );
-      addTearDown(provider.dispose);
-      addTearDown(locationRepository.close);
-
-      await provider.initialize();
-      await provider.startCurrentLocationTracking();
-      expect(provider.nearbyDangerAlert?.key, 'danger_zone:zone-1');
-
-      await provider.acknowledgeNearbyDangerAlert('danger_zone:zone-1');
-
-      expect(provider.nearbyDangerAlert?.key, 'checkpoint:checkpoint-1');
-    },
-  );
-
-  test('restores an acknowledgement for the same account', () async {
+  test(reportCaseTitle('[UT118-88] ViewMap_ReentersDangerArea_AlertsAgainAfterExit', reportTitles), () async {
+    // Arrange: Chuẩn bị người dùng rời rồi quay lại vùng nguy hiểm.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh chỉ báo lại khi đã rời vùng và quay lại.
     final locationRepository = _FakeLocationRepository(
       DeviceLocation(
         latitude: 10,
@@ -395,7 +314,76 @@ void main() {
         timestamp: DateTime.now().toUtc(),
       ),
     );
-    final alertStates = _FakeDangerAlertStateRepository();
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      checkpoints: [
+        CheckpointModel(
+          id: 'checkpoint-1',
+          name: 'Flooded checkpoint',
+          latitude: 10,
+          longitude: 106,
+          riskLevel: 'high',
+          status: 'approved',
+          visibility: 'public',
+          createdAt: DateTime.now().toUtc(),
+          expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+        ),
+      ],
+    );
+    final provider = MapProvider(
+      repository,
+      locationRepository: locationRepository,
+    );
+    addTearDown(provider.dispose);
+    addTearDown(locationRepository.close);
+
+    await provider.initialize();
+    await provider.startCurrentLocationTracking();
+    expect(provider.nearbyDangerAlert, isNotNull);
+    await provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
+
+    locationRepository.emit(locationRepository.location);
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.nearbyDangerAlert, isNull);
+
+    locationRepository.emit(
+      DeviceLocation(
+        latitude: 10.002,
+        longitude: 106,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    locationRepository.emit(
+      DeviceLocation(
+        latitude: 10.002,
+        longitude: 106,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    locationRepository.emit(locationRepository.location);
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.nearbyDangerAlert?.targetId, 'checkpoint-1');
+  });
+
+  test(reportCaseTitle('[UT118-90] ViewMap_SimultaneousHazards_QueuesByRisk', reportTitles), () async {
+    // Arrange: Chuẩn bị nhiều nguy hiểm xuất hiện cùng lúc.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh xếp hàng theo mức độ và không bỏ cảnh báo còn lại.
+    final expiresAt = DateTime.now().toUtc().add(const Duration(hours: 1));
+    final locationRepository = _FakeLocationRepository(
+      DeviceLocation(
+        latitude: 10,
+        longitude: 106,
+        accuracy: 5,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
     final provider = MapProvider(
       _FakeMapRepository(
         configuration: configuration,
@@ -411,32 +399,101 @@ void main() {
             status: 'approved',
             visibility: 'public',
             createdAt: DateTime.now().toUtc(),
-            expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+            expiresAt: expiresAt,
+          ),
+        ],
+        dangerZones: [
+          DangerZoneModel(
+            id: 'zone-1',
+            name: 'Critical zone',
+            boundary: const [
+              DangerZonePoint(latitude: 9.999, longitude: 105.999),
+              DangerZonePoint(latitude: 9.999, longitude: 106.001),
+              DangerZonePoint(latitude: 10.001, longitude: 106.001),
+              DangerZonePoint(latitude: 10.001, longitude: 105.999),
+              DangerZonePoint(latitude: 9.999, longitude: 105.999),
+            ],
+            riskLevel: 'critical',
+            status: 'approved',
+            updatedAt: DateTime.now().toUtc(),
+            expiresAt: expiresAt,
           ),
         ],
       ),
       locationRepository: locationRepository,
-      dangerAlertStateRepository: alertStates,
     );
     addTearDown(provider.dispose);
     addTearDown(locationRepository.close);
 
-    await provider.resetForAccount(userId: 'user-1');
     await provider.initialize();
     await provider.startCurrentLocationTracking();
-    expect(provider.nearbyDangerAlert, isNotNull);
-    await provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
+    expect(provider.nearbyDangerAlert?.key, 'danger_zone:zone-1');
 
-    await provider.resetForAccount(userId: 'user-1');
-    await provider.initialize();
-    locationRepository.emit(locationRepository.location);
-    await Future<void>.delayed(Duration.zero);
+    await provider.acknowledgeNearbyDangerAlert('danger_zone:zone-1');
 
-    expect(provider.nearbyDangerAlert, isNull);
-    expect(alertStates.savedFor('user-1'), hasLength(1));
+    expect(provider.nearbyDangerAlert?.key, 'checkpoint:checkpoint-1');
   });
 
-  test('alerts again when an acknowledged danger risk increases', () async {
+  test(
+    reportCaseTitle('[UT118-87] ViewMap_ExistingAcknowledgement_RestoresSuppression', reportTitles),
+    () async {
+      // Arrange: Chuẩn bị người dùng đăng nhập lại sau khi xác nhận cảnh báo.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh khôi phục xác nhận và không cảnh báo lặp.
+      final locationRepository = _FakeLocationRepository(
+        DeviceLocation(
+          latitude: 10,
+          longitude: 106,
+          accuracy: 5,
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
+      final alertStates = _FakeDangerAlertStateRepository();
+      final provider = MapProvider(
+        _FakeMapRepository(
+          configuration: configuration,
+          suggestions: const [],
+          detail: detail,
+          checkpoints: [
+            CheckpointModel(
+              id: 'checkpoint-1',
+              name: 'Flooded checkpoint',
+              latitude: 10,
+              longitude: 106,
+              riskLevel: 'high',
+              status: 'approved',
+              visibility: 'public',
+              createdAt: DateTime.now().toUtc(),
+              expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+            ),
+          ],
+        ),
+        locationRepository: locationRepository,
+        dangerAlertStateRepository: alertStates,
+      );
+      addTearDown(provider.dispose);
+      addTearDown(locationRepository.close);
+
+      await provider.resetForAccount(userId: 'user-1');
+      await provider.initialize();
+      await provider.startCurrentLocationTracking();
+      expect(provider.nearbyDangerAlert, isNotNull);
+      await provider.acknowledgeNearbyDangerAlert('checkpoint:checkpoint-1');
+
+      await provider.resetForAccount(userId: 'user-1');
+      await provider.initialize();
+      locationRepository.emit(locationRepository.location);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(provider.nearbyDangerAlert, isNull);
+      expect(alertStates.savedFor('user-1'), hasLength(1));
+    },
+  );
+
+  test(reportCaseTitle('[UT118-86] ViewMap_AcknowledgedRiskIncreases_Realerts', reportTitles), () async {
+    // Arrange: Chuẩn bị nguy cơ đã xác nhận tăng lên mức nghiêm trọng.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh hiển thị cảnh báo mới.
     final location = DeviceLocation(
       latitude: 10,
       longitude: 106,
@@ -486,162 +543,35 @@ void main() {
     expect(provider.nearbyDangerAlert?.riskLevel, 'critical');
   });
 
-  test('starts directions from the current location automatically', () async {
-    final current = DeviceLocation(
-      latitude: 21.0,
-      longitude: 105.7,
-      accuracy: 5,
-      timestamp: DateTime.utc(2026, 11, 1, 9),
-    );
-    final locationRepository = _FakeLocationRepository(current);
-    final directions = _FakeDirectionsRepository(
-      MapDirectionsPlan(
-        coordinates: const [
-          RouteCoordinate(latitude: 21.0, longitude: 105.7),
-          RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
-        ],
-        distanceMeters: 1500,
-        durationSeconds: 600,
-        estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
-        steps: const [
-          MapDirectionStep(
-            instruction: 'Turn right',
-            roadName: 'Example road',
-            distanceMeters: 500,
-            durationSeconds: 120,
-          ),
-        ],
-      ),
-    );
-    final provider = MapProvider(
-      _FakeMapRepository(
-        configuration: configuration,
-        suggestions: const [],
-        detail: detail,
-      ),
-      locationRepository: locationRepository,
-      directionsRepository: directions,
-    );
-
-    provider.startDirectionsTo(detail);
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-
-    expect(provider.directionsStatus, MapDirectionsStatus.success);
-    expect(provider.directionsPlan?.durationSeconds, 600);
-    expect(directions.lastOrigin?.latitude, 21.0);
-    expect(directions.lastDestination?.latitude, detail.latitude);
-    expect(provider.directionsOriginLabel, 'Your location');
-    expect(provider.directionsDestinationLabel, detail.name);
-    expect(directions.callCount, 1);
-
-    locationRepository.emit(
-      DeviceLocation(
-        latitude: 21.0003,
-        longitude: 105.7,
-        accuracy: 5,
-        timestamp: DateTime.utc(2026, 11, 1, 9, 0, 5),
-      ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-
-    expect(directions.callCount, 2);
-    expect(directions.lastOrigin?.latitude, 21.0003);
-
-    locationRepository.emit(
-      DeviceLocation(
-        latitude: 21.00031,
-        longitude: 105.7,
-        accuracy: 5,
-        timestamp: DateTime.utc(2026, 11, 1, 9, 0, 6),
-      ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-
-    expect(directions.callCount, 2);
-  });
-
-  test('prefers safe directions and exposes route risk warnings', () async {
-    final current = DeviceLocation(
-      latitude: 21.0,
-      longitude: 105.7,
-      accuracy: 5,
-      timestamp: DateTime.utc(2026, 11, 1, 9),
-    );
-    final locationRepository = _FakeLocationRepository(current);
-    final fallback = _FakeDirectionsRepository(
-      MapDirectionsPlan(
-        coordinates: const [
-          RouteCoordinate(latitude: 21.0, longitude: 105.7),
-          RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
-        ],
-        distanceMeters: 1500,
-        durationSeconds: 600,
-        estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
-        steps: const [],
-      ),
-    );
-    final safe = _FakeSafeDirectionsRepository(
-      MapDirectionsPlan(
-        coordinates: const [
-          RouteCoordinate(latitude: 21.0, longitude: 105.7),
-          RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
-        ],
-        distanceMeters: 1700,
-        durationSeconds: 660,
-        estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 31),
-        steps: const [],
-        riskAssessment: const MapRouteRiskAssessment(
-          score: 42,
-          level: 'high',
-          warnings: [
-            MapRouteRiskWarning(
-              type: 'danger_zone',
-              targetId: 'zone-1',
-              name: 'Flooded area',
-              severity: 'high',
-              message: 'The route overlaps this danger zone.',
-            ),
-          ],
-        ),
-      ),
-    );
-    final provider = MapProvider(
-      _FakeMapRepository(
-        configuration: configuration,
-        suggestions: const [],
-        detail: detail,
-      ),
-      locationRepository: locationRepository,
-      directionsRepository: fallback,
-      safeDirectionsRepository: safe,
-    );
-    addTearDown(provider.dispose);
-
-    provider.startDirectionsTo(detail);
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-
-    expect(safe.callCount, 1);
-    expect(fallback.callCount, 0);
-    expect(provider.directionsPlan?.riskAssessment?.score, 42);
-    expect(
-      provider.directionsPlan?.riskAssessment?.warnings.single.type,
-      'danger_zone',
-    );
-  });
-
+  // Mục đích: tự tạo chỉ đường từ vị trí hiện tại và cập nhật khi di chuyển đáng kể.
   test(
-    'resolves a dangerous route path through the directions repository',
+    reportCaseTitle('[UT092-16] ViewDirections_CurrentLocation_StartsAndRefreshesRoute', reportTitles),
     () async {
+      // Arrange: Vị trí hiện tại và repository chỉ đường giả lập.
+      final current = DeviceLocation(
+        latitude: 21.0,
+        longitude: 105.7,
+        accuracy: 5,
+        timestamp: DateTime.utc(2026, 11, 1, 9),
+      );
+      final locationRepository = _FakeLocationRepository(current);
       final directions = _FakeDirectionsRepository(
         MapDirectionsPlan(
           coordinates: const [
-            RouteCoordinate(latitude: 10.03, longitude: 105.78),
-            RouteCoordinate(latitude: 10.04, longitude: 105.79),
+            RouteCoordinate(latitude: 21.0, longitude: 105.7),
+            RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
           ],
           distanceMeters: 1500,
           durationSeconds: 600,
           estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
-          steps: const [],
+          steps: const [
+            MapDirectionStep(
+              instruction: 'Turn right',
+              roadName: 'Example road',
+              distanceMeters: 500,
+              durationSeconds: 120,
+            ),
+          ],
         ),
       );
       final provider = MapProvider(
@@ -650,25 +580,169 @@ void main() {
           suggestions: const [],
           detail: detail,
         ),
+        locationRepository: locationRepository,
         directionsRepository: directions,
       );
-      addTearDown(provider.dispose);
 
-      final path = await provider.resolveDangerousRoutePath(
-        startLatitude: 10.03,
-        startLongitude: 105.78,
-        endLatitude: 10.04,
-        endLongitude: 105.79,
-      );
+      // Act: Bắt đầu chỉ đường tới địa điểm đã chọn.
+      provider.startDirectionsTo(detail);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
 
-      expect(path, hasLength(2));
-      expect(path?.last.latitude, 10.04);
+      // Assert: Tuyến được tạo một lần, cập nhật khi di chuyển và bỏ qua dao động nhỏ.
+      expect(provider.directionsStatus, MapDirectionsStatus.success);
+      expect(provider.directionsPlan?.durationSeconds, 600);
+      expect(directions.lastOrigin?.latitude, 21.0);
+      expect(directions.lastDestination?.latitude, detail.latitude);
+      expect(provider.directionsOriginLabel, 'Your location');
+      expect(provider.directionsDestinationLabel, detail.name);
       expect(directions.callCount, 1);
-      expect(directions.lastOrigin?.longitude, 105.78);
+
+      locationRepository.emit(
+        DeviceLocation(
+          latitude: 21.0003,
+          longitude: 105.7,
+          accuracy: 5,
+          timestamp: DateTime.utc(2026, 11, 1, 9, 0, 5),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(directions.callCount, 2);
+      expect(directions.lastOrigin?.latitude, 21.0003);
+
+      locationRepository.emit(
+        DeviceLocation(
+          latitude: 21.00031,
+          longitude: 105.7,
+          accuracy: 5,
+          timestamp: DateTime.utc(2026, 11, 1, 9, 0, 6),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(directions.callCount, 2);
     },
   );
 
-  test('searches and selects a custom directions origin', () async {
+  // Mục đích: ưu tiên tuyến an toàn và hiển thị cảnh báo rủi ro của tuyến.
+  test(
+    reportCaseTitle('[UT092-17] ViewDirections_SafeRouteAvailable_ExposesRiskWarnings', reportTitles),
+    () async {
+      // Arrange: Repository tuyến thường và tuyến an toàn với cảnh báo vùng nguy hiểm.
+      final current = DeviceLocation(
+        latitude: 21.0,
+        longitude: 105.7,
+        accuracy: 5,
+        timestamp: DateTime.utc(2026, 11, 1, 9),
+      );
+      final locationRepository = _FakeLocationRepository(current);
+      final fallback = _FakeDirectionsRepository(
+        MapDirectionsPlan(
+          coordinates: const [
+            RouteCoordinate(latitude: 21.0, longitude: 105.7),
+            RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
+          ],
+          distanceMeters: 1500,
+          durationSeconds: 600,
+          estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
+          steps: const [],
+        ),
+      );
+      final safe = _FakeSafeDirectionsRepository(
+        MapDirectionsPlan(
+          coordinates: const [
+            RouteCoordinate(latitude: 21.0, longitude: 105.7),
+            RouteCoordinate(latitude: 21.0285, longitude: 105.7827),
+          ],
+          distanceMeters: 1700,
+          durationSeconds: 660,
+          estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 31),
+          steps: const [],
+          riskAssessment: const MapRouteRiskAssessment(
+            score: 42,
+            level: 'high',
+            warnings: [
+              MapRouteRiskWarning(
+                type: 'danger_zone',
+                targetId: 'zone-1',
+                name: 'Flooded area',
+                severity: 'high',
+                message: 'The route overlaps this danger zone.',
+              ),
+            ],
+          ),
+        ),
+      );
+      final provider = MapProvider(
+        _FakeMapRepository(
+          configuration: configuration,
+          suggestions: const [],
+          detail: detail,
+        ),
+        locationRepository: locationRepository,
+        directionsRepository: fallback,
+        safeDirectionsRepository: safe,
+      );
+      addTearDown(provider.dispose);
+
+      // Act: Yêu cầu chỉ đường tới địa điểm đã chọn.
+      provider.startDirectionsTo(detail);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      // Assert: Chỉ tuyến an toàn được gọi và điểm rủi ro/cảnh báo được giữ.
+      expect(safe.callCount, 1);
+      expect(fallback.callCount, 0);
+      expect(provider.directionsPlan?.riskAssessment?.score, 42);
+      expect(
+        provider.directionsPlan?.riskAssessment?.warnings.single.type,
+        'danger_zone',
+      );
+    },
+  );
+
+  test(reportCaseTitle('[UT136-80] ViewDirections_DangerousRoute_ResolvesPath', reportTitles), () async {
+    // Arrange: Chuẩn bị hai điểm đầu cuối của tuyến.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh trả đúng hình học từ kho chỉ đường.
+    final directions = _FakeDirectionsRepository(
+      MapDirectionsPlan(
+        coordinates: const [
+          RouteCoordinate(latitude: 10.03, longitude: 105.78),
+          RouteCoordinate(latitude: 10.04, longitude: 105.79),
+        ],
+        distanceMeters: 1500,
+        durationSeconds: 600,
+        estimatedArrivalAt: DateTime.utc(2026, 11, 1, 9, 30),
+        steps: const [],
+      ),
+    );
+    final provider = MapProvider(
+      _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+      ),
+      directionsRepository: directions,
+    );
+    addTearDown(provider.dispose);
+
+    final path = await provider.resolveDangerousRoutePath(
+      startLatitude: 10.03,
+      startLongitude: 105.78,
+      endLatitude: 10.04,
+      endLongitude: 105.79,
+    );
+
+    expect(path, hasLength(2));
+    expect(path?.last.latitude, 10.04);
+    expect(directions.callCount, 1);
+    expect(directions.lastOrigin?.longitude, 105.78);
+  });
+
+  test(reportCaseTitle('[UT136-81] ViewDirections_CustomOrigin_UsesSelectedLocation', reportTitles), () async {
+    // Arrange: Chuẩn bị chọn điểm xuất phát từ kết quả tìm kiếm.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh giữ đúng điểm đến và cập nhật điểm đi.
     const destination = LocationDetail(
       display: 'Destination, Ha Noi',
       name: 'Destination',
@@ -724,7 +798,10 @@ void main() {
     expect(provider.directionsDestinationLabel, destination.name);
   });
 
-  test('rejects a search shorter than two characters', () async {
+  test(reportCaseTitle('[UT092-80] SearchLocation_OneCharacter_SkipsRepository', reportTitles), () async {
+    // Arrange: Chuẩn bị từ khóa chỉ có một ký tự.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh báo lỗi độ dài và không truy vấn.
     final repository = _FakeMapRepository(
       configuration: configuration,
       suggestions: const [suggestion],
@@ -739,7 +816,10 @@ void main() {
     expect(repository.searchCount, 0);
   });
 
-  test('keeps results from the newest search request', () async {
+  test(reportCaseTitle('[UT092-81] SearchLocation_OverlappingQueries_KeepsNewest', reportTitles), () async {
+    // Arrange: Chuẩn bị hai yêu cầu tìm kiếm phản hồi ngược thứ tự.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh chỉ giữ kết quả của yêu cầu mới nhất.
     final firstSearch = Completer<List<LocationSuggestion>>();
     final secondSearch = Completer<List<LocationSuggestion>>();
     const newestSuggestion = LocationSuggestion(
@@ -768,7 +848,10 @@ void main() {
     expect(provider.suggestions, const [newestSuggestion]);
   });
 
-  test('exposes repository failures as view state', () async {
+  test(reportCaseTitle('[UT118-80] ViewMap_RepositoryFailure_ExposesError', reportTitles), () async {
+    // Arrange: Chuẩn bị kho bản đồ trả lỗi.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh hiển thị đúng trạng thái và thông báo lỗi.
     final provider = MapProvider(
       _FakeMapRepository(
         configurationFailure: const AppFailure(
@@ -787,8 +870,11 @@ void main() {
   });
 
   test(
-    'locates the user and measures the 200 metre checkpoint range',
+    reportCaseTitle('[UT118-81] ViewLocation_AuthorizedPosition_MeasuresCheckpointDistance', reportTitles),
     () async {
+      // Arrange: Chuẩn bị đã có quyền vị trí và hai tọa độ khác nhau.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh tính đúng khoảng cách mà không hỏi lại quyền.
       final location = DeviceLocation(
         latitude: 10.7769,
         longitude: 106.7009,
@@ -814,7 +900,10 @@ void main() {
     },
   );
 
-  test('uses the last known position for fast map focus', () async {
+  test(reportCaseTitle('[UT118-82] ViewLocation_LastKnownPosition_FocusesQuickly', reportTitles), () async {
+    // Arrange: Chuẩn bị đã có vị trí gần nhất.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh dùng vị trí lưu sẵn để lấy tiêu điểm.
     final location = DeviceLocation(
       latitude: 10.7769,
       longitude: 106.7009,
@@ -845,8 +934,11 @@ void main() {
   });
 
   test(
-    'refreshes approved checkpoints when SignalR reports a change',
+    reportCaseTitle('[UT104-80] ViewCheckpoints_RealtimeChange_RefreshesApprovedLayer', reportTitles),
     () async {
+      // Arrange: Chuẩn bị SignalR báo thay đổi checkpoint.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh tải lại danh sách checkpoint đã duyệt.
       final checkpoints = <CheckpointModel>[
         CheckpointModel(
           id: 'checkpoint-1',
@@ -895,8 +987,11 @@ void main() {
   );
 
   test(
-    'keeps a realtime-deleted checkpoint hidden when REST is stale',
+    reportCaseTitle('[UT104-81] ViewCheckpoints_StaleRestAfterDelete_KeepsItemHidden', reportTitles),
     () async {
+      // Arrange: Chuẩn bị checkpoint bị xóa qua SignalR nhưng REST còn dữ liệu cũ.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh không hiển thị lại checkpoint đã xóa.
       final checkpoint = CheckpointModel(
         id: 'checkpoint-1',
         name: 'Deleted checkpoint',
@@ -927,56 +1022,65 @@ void main() {
     },
   );
 
-  test('refreshes dangerous routes when SignalR reports a change', () async {
-    final routes = <DangerousRouteModel>[
-      DangerousRouteModel(
-        id: 'route-1',
-        name: 'Old route',
-        startLatitude: 10,
-        startLongitude: 106,
-        endLatitude: 10.1,
-        endLongitude: 106.1,
-        riskLevel: 'high',
-        status: 'approved',
-        createdAt: DateTime.utc(2026, 10, 27),
-        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
-      ),
-    ];
-    final repository = _FakeMapRepository(
-      configuration: configuration,
-      suggestions: const [],
-      detail: detail,
-      dangerousRoutes: routes,
-    );
-    final realtime = _FakeSignalRService();
-    final provider = MapProvider(repository, realtime: realtime);
-    addTearDown(provider.dispose);
-
-    await provider.initialize();
-    routes
-      ..clear()
-      ..add(
+  test(
+    reportCaseTitle('[UT105-80] ViewDangerousRoutes_RealtimeChange_RefreshesLayer', reportTitles),
+    () async {
+      // Arrange: Chuẩn bị SignalR báo thay đổi tuyến nguy hiểm.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh hiển thị tuyến mới nhận được.
+      final routes = <DangerousRouteModel>[
         DangerousRouteModel(
-          id: 'route-2',
-          name: 'New route',
-          startLatitude: 11,
-          startLongitude: 107,
-          endLatitude: 11.1,
-          endLongitude: 107.1,
-          riskLevel: 'critical',
+          id: 'route-1',
+          name: 'Old route',
+          startLatitude: 10,
+          startLongitude: 106,
+          endLatitude: 10.1,
+          endLongitude: 106.1,
+          riskLevel: 'high',
           status: 'approved',
-          createdAt: DateTime.utc(2026, 10, 27, 1),
+          createdAt: DateTime.utc(2026, 10, 27),
           expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
         ),
+      ];
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        dangerousRoutes: routes,
       );
+      final realtime = _FakeSignalRService();
+      final provider = MapProvider(repository, realtime: realtime);
+      addTearDown(provider.dispose);
 
-    realtime.emitDangerousRouteChanged();
-    await Future<void>.delayed(Duration.zero);
+      await provider.initialize();
+      routes
+        ..clear()
+        ..add(
+          DangerousRouteModel(
+            id: 'route-2',
+            name: 'New route',
+            startLatitude: 11,
+            startLongitude: 107,
+            endLatitude: 11.1,
+            endLongitude: 107.1,
+            riskLevel: 'critical',
+            status: 'approved',
+            createdAt: DateTime.utc(2026, 10, 27, 1),
+            expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+          ),
+        );
 
-    expect(provider.dangerousRoutes.single.id, 'route-2');
-  });
+      realtime.emitDangerousRouteChanged();
+      await Future<void>.delayed(Duration.zero);
 
-  test('refreshes danger zones when SignalR reports a change', () async {
+      expect(provider.dangerousRoutes.single.id, 'route-2');
+    },
+  );
+
+  test(reportCaseTitle('[UT106-80] ViewDangerZones_RealtimeChange_RefreshesLayer', reportTitles), () async {
+    // Arrange: Chuẩn bị SignalR báo thay đổi vùng nguy hiểm.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh hiển thị vùng đã cập nhật.
     final zones = <DangerZoneModel>[
       DangerZoneModel(
         id: 'zone-1',
@@ -1029,96 +1133,105 @@ void main() {
     expect(provider.dangerZones.single.id, 'zone-2');
   });
 
-  test('reports checkpoint refresh failures and keeps loaded data', () async {
-    final checkpoint = CheckpointModel(
-      id: 'checkpoint-1',
-      name: 'Loaded checkpoint',
-      latitude: 10.77,
-      longitude: 106.70,
-      riskLevel: 'low',
-      status: 'approved',
-      createdAt: DateTime.utc(2026, 10, 9),
-      expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
-    );
-    final repository = _FakeMapRepository(
-      configuration: configuration,
-      suggestions: const [],
-      detail: detail,
-      checkpoints: [checkpoint],
-    );
-    final provider = MapProvider(repository);
-    addTearDown(provider.dispose);
-
-    await provider.initialize();
-    repository.checkpointFailure = const AppFailure(
-      FailureKind.network,
-      'Checkpoint API unavailable',
-    );
-    await provider.refreshCheckpoints();
-
-    expect(provider.checkpoints, [same(checkpoint)]);
-    expect(provider.checkpointError, 'Checkpoint API unavailable');
-  });
-
   test(
-    'excludes expired owned items and keeps an indefinite checkpoint',
+    reportCaseTitle('[UT104-82] ViewCheckpoints_RefreshFailure_ContinuesDisplayingData', reportTitles),
     () async {
-      final expiredAt = DateTime.now().toUtc().subtract(
-        const Duration(minutes: 1),
-      );
-      final expiredCheckpoint = CheckpointModel(
-        id: 'expired-checkpoint',
-        name: 'Expired checkpoint',
+      // Arrange: Chuẩn bị lỗi API sau khi bản đồ đã tải checkpoint.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh giữ danh sách đang có và báo lỗi tải lại.
+      final checkpoint = CheckpointModel(
+        id: 'checkpoint-1',
+        name: 'Loaded checkpoint',
         latitude: 10.77,
         longitude: 106.70,
-        riskLevel: 'high',
+        riskLevel: 'low',
         status: 'approved',
-        createdAt: expiredAt.subtract(const Duration(hours: 1)),
-        expiresAt: expiredAt,
-      );
-      final publicCheckpointWithoutExpiry = CheckpointModel(
-        id: 'public-checkpoint-without-expiry',
-        name: 'Indefinite public checkpoint',
-        latitude: 10.77,
-        longitude: 106.70,
-        riskLevel: 'high',
-        status: 'approved',
-        createdAt: expiredAt.subtract(const Duration(hours: 1)),
-      );
-      final expiredRoute = DangerousRouteModel(
-        id: 'expired-route',
-        name: 'Expired route',
-        description: null,
-        startLatitude: 10.77,
-        startLongitude: 106.70,
-        endLatitude: 10.78,
-        endLongitude: 106.71,
-        pathCoordinates: const [],
-        riskLevel: 'high',
-        status: 'approved',
-        createdAt: expiredAt.subtract(const Duration(hours: 1)),
-        expiresAt: expiredAt,
+        createdAt: DateTime.utc(2026, 10, 9),
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
       );
       final repository = _FakeMapRepository(
         configuration: configuration,
         suggestions: const [],
         detail: detail,
-        ownedCheckpoints: [expiredCheckpoint, publicCheckpointWithoutExpiry],
-        ownedDangerousRoutes: [expiredRoute],
+        checkpoints: [checkpoint],
       );
       final provider = MapProvider(repository);
       addTearDown(provider.dispose);
 
       await provider.initialize();
+      repository.checkpointFailure = const AppFailure(
+        FailureKind.network,
+        'Checkpoint API unavailable',
+      );
+      await provider.refreshCheckpoints();
 
-      expect(provider.checkpoints, [same(publicCheckpointWithoutExpiry)]);
-      expect(provider.dangerousRoutes, isEmpty);
+      expect(provider.checkpoints, [same(checkpoint)]);
+      expect(provider.checkpointError, 'Checkpoint API unavailable');
     },
   );
 
+  test(reportCaseTitle('[UT118-83] ViewMap_ExpiredOwnedItems_HidesExpiredLayers', reportTitles), () async {
+    // Arrange: Chuẩn bị bản đồ có đối tượng hết hạn và checkpoint không hết hạn.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh ẩn đối tượng hết hạn và giữ checkpoint vô thời hạn.
+    final expiredAt = DateTime.now().toUtc().subtract(
+      const Duration(minutes: 1),
+    );
+    final expiredCheckpoint = CheckpointModel(
+      id: 'expired-checkpoint',
+      name: 'Expired checkpoint',
+      latitude: 10.77,
+      longitude: 106.70,
+      riskLevel: 'high',
+      status: 'approved',
+      createdAt: expiredAt.subtract(const Duration(hours: 1)),
+      expiresAt: expiredAt,
+    );
+    final publicCheckpointWithoutExpiry = CheckpointModel(
+      id: 'public-checkpoint-without-expiry',
+      name: 'Indefinite public checkpoint',
+      latitude: 10.77,
+      longitude: 106.70,
+      riskLevel: 'high',
+      status: 'approved',
+      createdAt: expiredAt.subtract(const Duration(hours: 1)),
+    );
+    final expiredRoute = DangerousRouteModel(
+      id: 'expired-route',
+      name: 'Expired route',
+      description: null,
+      startLatitude: 10.77,
+      startLongitude: 106.70,
+      endLatitude: 10.78,
+      endLongitude: 106.71,
+      pathCoordinates: const [],
+      riskLevel: 'high',
+      status: 'approved',
+      createdAt: expiredAt.subtract(const Duration(hours: 1)),
+      expiresAt: expiredAt,
+    );
+    final repository = _FakeMapRepository(
+      configuration: configuration,
+      suggestions: const [],
+      detail: detail,
+      ownedCheckpoints: [expiredCheckpoint, publicCheckpointWithoutExpiry],
+      ownedDangerousRoutes: [expiredRoute],
+    );
+    final provider = MapProvider(repository);
+    addTearDown(provider.dispose);
+
+    await provider.initialize();
+
+    expect(provider.checkpoints, [same(publicCheckpointWithoutExpiry)]);
+    expect(provider.dangerousRoutes, isEmpty);
+  });
+
   test(
-    'tracks location continuously while camera follow can be toggled',
+    reportCaseTitle('[UT118-84] ViewLocation_ContinuousTracking_TogglesCameraFollow', reportTitles),
     () async {
+      // Arrange: Chuẩn bị bật theo dõi vị trí liên tục.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh cập nhật tọa độ khi di chuyển và cho tắt bám camera.
       final initial = DeviceLocation(
         latitude: 10.7769,
         longitude: 106.7009,
@@ -1155,7 +1268,10 @@ void main() {
     },
   );
 
-  test('requests permission when map location tracking starts', () async {
+  test(reportCaseTitle('[UT118-85] ViewLocation_StartsTracking_RequestsPermission', reportTitles), () async {
+    // Arrange: Chuẩn bị bắt đầu theo dõi chưa có tọa độ.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh xin quyền rồi cập nhật đúng vị trí trả về.
     final location = DeviceLocation(
       latitude: 10.7769,
       longitude: 106.7009,
@@ -1183,51 +1299,60 @@ void main() {
     expect(provider.currentMapLocation, same(location));
   });
 
-  test('keeps a newly submitted checkpoint visible on the map', () async {
-    final location = DeviceLocation(
-      latitude: 10.7769,
-      longitude: 106.7009,
-      accuracy: 5,
-      timestamp: DateTime.utc(2026, 10, 9),
-    );
-    final created = CheckpointModel(
-      id: 'pending-checkpoint',
-      name: 'New checkpoint',
-      latitude: 10.777,
-      longitude: 106.701,
-      riskLevel: 'medium',
-      status: 'pending',
-      createdAt: DateTime.utc(2026, 10, 9),
-    );
-    final repository = _FakeMapRepository(
-      configuration: configuration,
-      suggestions: const [],
-      detail: detail,
-      createdCheckpoint: created,
-    );
-    final provider = MapProvider(
-      repository,
-      locationRepository: _FakeLocationRepository(location),
-      photoService: _FakeCheckpointPhotoService(),
-    );
-    addTearDown(provider.dispose);
+  test(
+    reportCaseTitle('[UT104-83] CreateCheckpoint_SubmissionSaved_SelectsNewMarker', reportTitles),
+    () async {
+      // Arrange: Chuẩn bị gửi checkpoint thành công.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh hiển thị và chọn checkpoint vừa tạo.
+      final location = DeviceLocation(
+        latitude: 10.7769,
+        longitude: 106.7009,
+        accuracy: 5,
+        timestamp: DateTime.utc(2026, 10, 9),
+      );
+      final created = CheckpointModel(
+        id: 'pending-checkpoint',
+        name: 'New checkpoint',
+        latitude: 10.777,
+        longitude: 106.701,
+        riskLevel: 'medium',
+        status: 'pending',
+        createdAt: DateTime.utc(2026, 10, 9),
+      );
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        createdCheckpoint: created,
+      );
+      final provider = MapProvider(
+        repository,
+        locationRepository: _FakeLocationRepository(location),
+        photoService: _FakeCheckpointPhotoService(),
+      );
+      addTearDown(provider.dispose);
 
-    final result = await provider.createCheckpoint(
-      name: created.name,
-      description: '',
-      riskLevel: created.riskLevel,
-      latitude: created.latitude,
-      longitude: created.longitude,
-    );
+      final result = await provider.createCheckpoint(
+        name: created.name,
+        description: '',
+        riskLevel: created.riskLevel,
+        latitude: created.latitude,
+        longitude: created.longitude,
+      );
 
-    expect(result, isTrue);
-    expect(provider.checkpoints, [same(created)]);
-    expect(provider.selectedCheckpoint, same(created));
-  });
+      expect(result, isTrue);
+      expect(provider.checkpoints, [same(created)]);
+      expect(provider.selectedCheckpoint, same(created));
+    },
+  );
 
   test(
-    'creates a dangerous route from two points without requesting device location',
+    reportCaseTitle('[UT105-81] CreateDangerousRoute_ExplicitPoints_SkipsLocationRequest', reportTitles),
     () async {
+      // Arrange: Chuẩn bị người dùng đã chọn hai tọa độ.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh lưu tuyến và không xin quyền vị trí.
       final created = DangerousRouteModel(
         id: 'pending-route',
         name: 'Flooded road',
@@ -1279,7 +1404,10 @@ void main() {
     },
   );
 
-  test('submits a nearby safety verification through the repository', () async {
+  test(reportCaseTitle('[UT133-80] VerifyMapSafety_NearbyCheckpoint_SavesAnswerOnce', reportTitles), () async {
+    // Arrange: Chuẩn bị người dùng đứng gần checkpoint và chọn an toàn.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh gửi đúng đối tượng và không cho gửi trùng.
     final repository = _FakeMapRepository(
       configuration: configuration,
       suggestions: const [],
@@ -1320,31 +1448,37 @@ void main() {
     );
   });
 
-  test('restores targets already verified by the current account', () async {
-    final repository = _FakeMapRepository(
-      configuration: configuration,
-      suggestions: const [],
-      detail: detail,
-      submittedSafetyVerifications: const [
-        SafetyVerificationTarget(
-          targetType: 'dangerous_route',
-          targetId: 'route-1',
-        ),
-      ],
-    );
-    final provider = MapProvider(repository);
+  test(
+    reportCaseTitle('[UT133-81] VerifyMapSafety_ExistingVerification_RestoresRestriction', reportTitles),
+    () async {
+      // Arrange: Chuẩn bị tài khoản đã xác minh một tuyến.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh khôi phục hạn chế đúng tuyến.
+      final repository = _FakeMapRepository(
+        configuration: configuration,
+        suggestions: const [],
+        detail: detail,
+        submittedSafetyVerifications: const [
+          SafetyVerificationTarget(
+            targetType: 'dangerous_route',
+            targetId: 'route-1',
+          ),
+        ],
+      );
+      final provider = MapProvider(repository);
 
-    await provider.initialize();
+      await provider.initialize();
 
-    expect(
-      provider.canSubmitSafetyVerification('dangerous_route', 'route-1'),
-      isFalse,
-    );
-    expect(
-      provider.canSubmitSafetyVerification('dangerous_route', 'route-2'),
-      isTrue,
-    );
-  });
+      expect(
+        provider.canSubmitSafetyVerification('dangerous_route', 'route-1'),
+        isFalse,
+      );
+      expect(
+        provider.canSubmitSafetyVerification('dangerous_route', 'route-2'),
+        isTrue,
+      );
+    },
+  );
 }
 
 class _FakeCheckpointPhotoService extends CheckpointPhotoService {

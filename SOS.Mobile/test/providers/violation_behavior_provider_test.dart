@@ -3,9 +3,16 @@ import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/violation_behavior_model.dart';
 import 'package:community_emergency_sos/providers/violation_behavior_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../unit_case_titles.dart';
+
+const reportTitles = {
+  "loads active behaviors and normalizes filters": "[UT504-02] ReadAndFilterActiveViolationBehaviors_LoadsActiveBehaviorsAndNormalizesFilters_LoadsActiveBehaviorsAndNormalizesFilters",
+  "exposes repository failure": "[UT504-01] ReadAndFilterActiveViolationBehaviors_RepositoryFailure_ExposesRepositoryFailure"
+};
+
 
 void main() {
-  test('loads active behaviors and normalizes filters', () async {
+  test(reportCaseTitle('loads active behaviors and normalizes filters', reportTitles), () async {
     final repository = _FakeRepository(
       result: ViolationBehaviorListModel(
         totalItems: 2,
@@ -27,7 +34,7 @@ void main() {
     expect(repository.audience, 'customer');
   });
 
-  test('exposes repository failure', () async {
+  test(reportCaseTitle('exposes repository failure', reportTitles), () async {
     final provider = ViolationBehaviorProvider(
       _FakeRepository(
         failure: const AppFailure(

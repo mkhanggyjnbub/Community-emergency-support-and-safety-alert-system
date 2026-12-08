@@ -14,6 +14,16 @@ import 'package:community_emergency_sos/providers/contact_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "[UT017-08] ViewContacts_BackendCamelCasePayload_MapsModelFields": "[UT415-01] ContactModelFromJson_BackendCamelCasePayload_MapsModelFields",
+  "[UT017-13] ViewContacts_AccountSwitch_ClearsOldProviderState": "[UT434-01] Load_AccountSwitch_ClearsOldProviderState",
+  "[UT022-09] SettingContact_BackgroundLoadDuringSave_PreservesSavedState": "[UT436-01] SaveLoad_BackgroundLoadDuringSave_PreservesSavedState",
+  "[UT022-12] SettingContact_ConflictThenExplicitReload_AllowsResubmission": "[UT436-02] SaveLoad_ConflictThenExplicitReload_AllowsResubmission",
+  "[UT022-13] SettingContact_Conflict_DoesNotRetrySilently": "[UT435-01] Save_Conflict_DoesNotRetrySilently"
+};
+
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -54,7 +64,9 @@ void main() {
 
   tearDown(() => LocalDatabase.shared.close());
 
-  test('mobile model reads the backend camelCase response', () {
+  // Chức năng UC-4.1; cấp độ Unit. Mục đích: kiểm tra phản hồi Backend dùng camelCase; kết quả mong đợi: model giữ đúng tên, số, cờ SOS và thời gian UTC.
+  // Arrange: chuẩn bị phản hồi Backend dùng camelCase; Act: gọi ContactModel.fromJson; Assert: model giữ đúng tên, số, cờ SOS và thời gian UTC.
+  test(reportCaseTitle('[UT017-08] ViewContacts_BackendCamelCasePayload_MapsModelFields', reportTitles), () {
     final contact = ContactModel.fromJson({
       'contactId': aliceContact.contactId,
       'contactName': 'Alice emergency',
@@ -71,7 +83,9 @@ void main() {
     expect(contact.updatedAt.isUtc, isTrue);
   });
 
-  test('cache reads only the active owner and replaces stale rows', () async {
+  // Chức năng UC-4.1; cấp độ Integration. Mục đích: kiểm tra SQLite có liên hệ của Alice rồi được thay bằng danh sách rỗng; kết quả mong đợi: Bob không thấy dữ liệu Alice và cache ghi nhận snapshot rỗng.
+  // Arrange: chuẩn bị SQLite có liên hệ của Alice rồi được thay bằng danh sách rỗng; Act: gọi replaceForOwner; getByOwner; Assert: Bob không thấy dữ liệu Alice và cache ghi nhận snapshot rỗng.
+  test(reportCaseTitle('[UT017-09] ViewContacts_CacheOwnerAndReplacement_IsolatesRows', reportTitles), () async {
     final dao = ContactDao(LocalDatabase.shared);
     await dao.replaceForOwner(alice, [aliceContact]);
     expect(
@@ -85,7 +99,9 @@ void main() {
     expect(await dao.hasSnapshot(alice.id), isTrue);
   });
 
-  test('SQLite preserves a previously loaded empty list', () async {
+  // Chức năng UC-4.1; cấp độ Integration. Mục đích: kiểm tra SQLite đã lưu snapshot rỗng của chủ sở hữu; kết quả mong đợi: repository trả danh sách rỗng từ cache.
+  // Arrange: chuẩn bị SQLite đã lưu snapshot rỗng của chủ sở hữu; Act: gọi getContacts; Assert: repository trả danh sách rỗng từ cache.
+  test(reportCaseTitle('[UT017-10] ViewContacts_PersistedEmptySnapshot_ReturnsEmptyList', reportTitles), () async {
     final dao = ContactDao(LocalDatabase.shared);
     await dao.replaceForOwner(alice, []);
     final repository = CachedContactRepository(dao);
@@ -96,7 +112,9 @@ void main() {
     );
   });
 
-  test('SQLite returns contacts only for their owner', () async {
+  // Chức năng UC-4.1; cấp độ Integration. Business Rule BR-081. Mục đích: kiểm tra SQLite có liên hệ của Alice và Bob chưa có; kết quả mong đợi: chỉ Alice nhận liên hệ, Bob nhận danh sách rỗng.
+  // Arrange: chuẩn bị SQLite có liên hệ của Alice và Bob chưa có; Act: gọi getContacts; Assert: chỉ Alice nhận liên hệ, Bob nhận danh sách rỗng.
+  test(reportCaseTitle('[UT017-11] ViewContacts_DifferentOwner_CannotReadForeignRows', reportTitles), () async {
     final dao = ContactDao(LocalDatabase.shared);
     await dao.replaceForOwner(alice, [aliceContact]);
     final repository = CachedContactRepository(dao);
@@ -114,7 +132,9 @@ void main() {
     );
   });
 
-  test('session switch rejects an in-flight local read', () async {
+  // Chức năng UC-4.1; cấp độ Integration. Business Rule BR-081. Mục đích: kiểm tra phiên đăng nhập đổi trong lúc SQLite đang đọc; kết quả mong đợi: repository báo lỗi và không trả dữ liệu cũ.
+  // Arrange: chuẩn bị phiên đăng nhập đổi trong lúc SQLite đang đọc; Act: gọi getContacts; Assert: repository báo lỗi và không trả dữ liệu cũ.
+  test(reportCaseTitle('[UT017-12] ViewContacts_SessionSwitchDuringRead_RejectsResult', reportTitles), () async {
     final dao = ContactDao(LocalDatabase.shared);
     final repository = CachedContactRepository(dao);
     var current = true;
@@ -129,7 +149,9 @@ void main() {
     expect(await dao.getByOwner(alice.id), isEmpty);
   });
 
-  test('provider clears old contact state when account changes', () async {
+  // Chức năng UC-4.1; cấp độ Unit. Business Rule BR-081. Mục đích: kiểm tra provider đã nạp liên hệ Alice rồi chuyển sang Bob; kết quả mong đợi: xóa trạng thái Alice trước khi nạp Bob.
+  // Arrange: chuẩn bị provider đã nạp liên hệ Alice rồi chuyển sang Bob; Act: gọi load; Assert: xóa trạng thái Alice trước khi nạp Bob.
+  test(reportCaseTitle('[UT017-13] ViewContacts_AccountSwitch_ClearsOldProviderState', reportTitles), () async {
     final session = _SessionFake()..setUser(alice);
     final repository = _ContactRepositoryFake({
       alice.id: [aliceContact],
@@ -149,7 +171,9 @@ void main() {
     session.dispose();
   });
 
-  test('background load cannot overwrite a contact save in progress', () async {
+  // Chức năng UC-4.2; cấp độ Unit. Mục đích: kiểm tra lưu thiết lập đang chờ và có lượt tải nền; kết quả mong đợi: lượt tải không ghi đè kết quả lưu.
+  // Arrange: chuẩn bị lưu thiết lập đang chờ và có lượt tải nền; Act: gọi save; load; Assert: lượt tải không ghi đè kết quả lưu.
+  test(reportCaseTitle('[UT022-09] SettingContact_BackgroundLoadDuringSave_PreservesSavedState', reportTitles), () async {
     final session = _SessionFake()..setUser(alice);
     final repository = _BlockingContactRepository(
       ContactSettings([aliceContact], 'SOS', DateTime.utc(2026, 1, 1)),
@@ -173,8 +197,10 @@ void main() {
     expect(provider.contacts, isEmpty);
   });
 
+  // Chức năng UC-4.2; UC-4.4; UC-4.5; UC-4.6; cấp độ Integration. Business Rule BR-081. Mục đích: kiểm tra SQLite của Alice và Bob, thêm sửa xóa liên hệ rồi khởi động lại cache; kết quả mong đợi: giữ ID, tùy chọn, mẫu SMS và cô lập hai tài khoản.
+  // Arrange: chuẩn bị SQLite của Alice và Bob, thêm sửa xóa liên hệ rồi khởi động lại cache; Act: gọi save; load; getSettings; Assert: giữ ID, tùy chọn, mẫu SMS và cô lập hai tài khoản.
   test(
-    'first local save supports CRUD, restart and account isolation',
+    reportCaseTitle('[UT022-10] SettingContact_FirstLocalSaveAndRestart_PreservesOwnerIsolation', reportTitles),
     () async {
       final dao = ContactDao(LocalDatabase.shared);
       final repository = CachedContactRepository(dao);
@@ -241,7 +267,9 @@ void main() {
     },
   );
 
-  test('stale local revision cannot overwrite a newer contact edit', () async {
+  // Chức năng UC-4.2; UC-4.5; UC-4.6; cấp độ Integration. Mục đích: kiểm tra SQLite có phiên bản cũ sau khi sửa liên hệ; kết quả mong đợi: từ chối ghi đè, chặn Bob xóa và cho Alice xóa.
+  // Arrange: chuẩn bị SQLite có phiên bản cũ sau khi sửa liên hệ; Act: gọi saveSettings; updateContact; deleteContact; Assert: từ chối ghi đè, chặn Bob xóa và cho Alice xóa.
+  test(reportCaseTitle('[UT022-11] SettingContact_StaleRevision_AvoidsOverwritingNewerEdit', reportTitles), () async {
     final repository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
     );
@@ -299,7 +327,9 @@ void main() {
     );
   });
 
-  test('BR090-01 rejects invalid and duplicate contact edits', () async {
+  // Chức năng UC-4.5; cấp độ Integration. Business Rule BR-090. Mục đích: kiểm tra tên rỗng, số sai định dạng hoặc số trùng trong SQLite; kết quả mong đợi: từ chối từng lượt sửa và giữ nguyên hai liên hệ.
+  // Arrange: chuẩn bị tên rỗng, số sai định dạng hoặc số trùng trong SQLite; Act: gọi updateContact; Assert: từ chối từng lượt sửa và giữ nguyên hai liên hệ.
+  test(reportCaseTitle('[UT019-05] UpdateContact_InvalidOrDuplicateInput_LeavesOriginalUnchanged', reportTitles), () async {
     final repository = CachedContactRepository(
       ContactDao(LocalDatabase.shared),
     );
@@ -350,7 +380,9 @@ void main() {
     }
   });
 
-  test('BR091-01 preserves contact identity and options on edit', () async {
+  // Chức năng UC-4.5; cấp độ Integration. Business Rule BR-091. Mục đích: kiểm tra liên hệ SQLite có tùy chọn SMS, gọi, vị trí; kết quả mong đợi: đổi tên/số nhưng giữ ID, thứ tự và tùy chọn.
+  // Arrange: chuẩn bị liên hệ SQLite có tùy chọn SMS, gọi, vị trí; Act: gọi updateContact; Assert: đổi tên/số nhưng giữ ID, thứ tự và tùy chọn.
+  test(reportCaseTitle('[UT019-06] UpdateContact_ValidEdit_PreservesIdentityAndOptions', reportTitles), () async {
     final dao = ContactDao(LocalDatabase.shared);
     final repository = CachedContactRepository(dao);
     final seeded = ContactModel(
@@ -382,8 +414,10 @@ void main() {
     expect(updated.priorityOrder, seeded.priorityOrder);
   });
 
+  // Chức năng UC-4.6; cấp độ Integration. Business Rule BR-092. Mục đích: kiểm tra Alice và Bob trong SQLite; liên hệ thuộc Alice; kết quả mong đợi: Bob không xóa được, Alice xóa được, hai tài khoản vẫn tồn tại.
+  // Arrange: chuẩn bị Alice và Bob trong SQLite; liên hệ thuộc Alice; Act: gọi deleteContact; Assert: Bob không xóa được, Alice xóa được, hai tài khoản vẫn tồn tại.
   test(
-    'BR092-01 limits deletion to the owner and preserves local accounts',
+    reportCaseTitle('[UT020-05] DeleteContact_ForeignOwner_RejectsAndPreservesAccounts', reportTitles),
     () async {
       final dao = ContactDao(LocalDatabase.shared);
       final accounts = AppUserCacheDao(LocalDatabase.shared);
@@ -420,7 +454,9 @@ void main() {
     },
   );
 
-  test('provider can save an explicit resubmission after reloading', () async {
+  // Chức năng UC-4.2; cấp độ Unit. Mục đích: kiểm tra phiên bản lưu cũ gây xung đột; người dùng nạp lại và gửi mới; kết quả mong đợi: lần gửi thứ hai dùng phiên bản mới và lưu bản nháp.
+  // Arrange: chuẩn bị phiên bản lưu cũ gây xung đột; người dùng nạp lại và gửi mới; Act: gọi save; load; Assert: lần gửi thứ hai dùng phiên bản mới và lưu bản nháp.
+  test(reportCaseTitle('[UT022-12] SettingContact_ConflictThenExplicitReload_AllowsResubmission', reportTitles), () async {
     final firstRevision = DateTime.utc(2026, 1, 1);
     final latestRevision = DateTime.utc(2026, 1, 2);
     final savedRevision = DateTime.utc(2026, 1, 3);
@@ -477,7 +513,9 @@ void main() {
     session.dispose();
   });
 
-  test('provider does not silently retry a contact conflict', () async {
+  // Chức năng UC-4.2; cấp độ Unit. Mục đích: kiểm tra repository trả lỗi xung đột khi lưu; kết quả mong đợi: provider chỉ gửi một lần và chuyển tiếp lỗi.
+  // Arrange: chuẩn bị repository trả lỗi xung đột khi lưu; Act: gọi save; Assert: provider chỉ gửi một lần và chuyển tiếp lỗi.
+  test(reportCaseTitle('[UT022-13] SettingContact_Conflict_DoesNotRetrySilently', reportTitles), () async {
     final revision = DateTime.utc(2026, 1, 1);
     final session = _SessionFake()..setUser(alice);
     final repository = _ConflictContactRepository(

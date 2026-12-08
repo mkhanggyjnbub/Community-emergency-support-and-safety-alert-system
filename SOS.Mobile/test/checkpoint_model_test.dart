@@ -1,8 +1,16 @@
 import 'package:community_emergency_sos/models/checkpoint_model.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "parses checkpoint expiry time": "[UT414-02] CheckpointResponseModel_ParsesCheckpointExpiryTime_ParsesCheckpointExpiryTime",
+  "accepts only finite coordinates inside geographic bounds": "[UT414-01] CheckpointResponseModel_OnlyFiniteCoordinatesInsideGeographicBounds_AcceptsOnlyFiniteCoordinatesInsideGeographicBounds",
+  "parses ownership and pending change moderation state": "[UT414-03] CheckpointResponseModel_ParsesOwnershipAndPendingChangeModerationState_ParsesOwnershipAndPendingChangeModerationState"
+};
+
 
 void main() {
-  test('parses checkpoint expiry time', () {
+  test(reportCaseTitle('parses checkpoint expiry time', reportTitles), () {
     final checkpoint = CheckpointModel.fromJson({
       'checkpointId': 'checkpoint-1',
       'checkpointName': 'Checkpoint',
@@ -26,7 +34,7 @@ void main() {
     );
   });
 
-  test('accepts only finite coordinates inside geographic bounds', () {
+  test(reportCaseTitle('accepts only finite coordinates inside geographic bounds', reportTitles), () {
     CheckpointModel checkpoint(double latitude, double longitude) {
       return CheckpointModel(
         id: 'checkpoint',
@@ -45,7 +53,7 @@ void main() {
     expect(checkpoint(10.77, 181).hasValidCoordinates, isFalse);
   });
 
-  test('parses ownership and pending change moderation state', () {
+  test(reportCaseTitle('parses ownership and pending change moderation state', reportTitles), () {
     final checkpoint = CheckpointModel.fromJson({
       'checkpointId': 'checkpoint-1',
       'checkpointName': 'Community checkpoint',

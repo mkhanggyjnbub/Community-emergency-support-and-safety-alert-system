@@ -10,7 +10,8 @@ namespace SOS.Tests.Services;
 public sealed class RouteRiskAnalysisServiceTests
 {
     [TestMethod]
-    public async Task AnalyzeAsync_WithoutHazards_ReturnsZeroLowRisk()
+    [TestCategory("UT310-04")]
+    public async Task UT310_04_AnalyzeAsync_WithoutHazards_ReturnsZeroLowRisk()
     {
         var repository = new RouteRiskRepositoryStub();
         var service = new RouteRiskAnalysisService(repository);
@@ -26,7 +27,8 @@ public sealed class RouteRiskAnalysisServiceTests
     }
 
     [TestMethod]
-    public async Task AnalyzeAsync_NearHighRiskCheckpoint_ReturnsExplainableWarning()
+    [TestCategory("UT310-03")]
+    public async Task UT310_03_AnalyzeAsync_NearHighRiskCheckpoint_ReturnsExplainableWarning()
     {
         var checkpointId = Guid.NewGuid();
         var repository = new RouteRiskRepositoryStub
@@ -58,7 +60,8 @@ public sealed class RouteRiskAnalysisServiceTests
     }
 
     [TestMethod]
-    public async Task AnalyzeAsync_CriticalDangerZone_AppliesCriticalFloor()
+    [TestCategory("UT310-01")]
+    public async Task UT310_01_AnalyzeAsync_CriticalDangerZone_AppliesCriticalFloor()
     {
         var repository = new RouteRiskRepositoryStub
         {
@@ -84,7 +87,8 @@ public sealed class RouteRiskAnalysisServiceTests
     }
 
     [TestMethod]
-    public async Task AnalyzeAsync_MultipleHazards_AddsContributionsAndOrdersWarnings()
+    [TestCategory("UT310-02")]
+    public async Task UT310_02_AnalyzeAsync_MultipleHazards_AddsContributionsAndOrdersWarnings()
     {
         var repository = new RouteRiskRepositoryStub
         {

@@ -13,6 +13,7 @@ public sealed class SupportPointInitializationTests
     [TestMethod]
     public async Task BackendInitializationIsIdempotent()
     {
+        IntegrationTestEnvironment.EnsurePostgres();
         var connectionString = Environment.GetEnvironmentVariable("SOS_SUPPORT_POINTS_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(connectionString))
             Assert.Inconclusive("Set SOS_SUPPORT_POINTS_TEST_DATABASE after running the PostgreSQL migration fixture.");

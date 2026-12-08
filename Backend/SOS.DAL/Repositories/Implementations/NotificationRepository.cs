@@ -290,7 +290,7 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
     {
         var terminalFailureReason = "Scheduled notification delivery failed after the maximum number of attempts.";
         await Entities
-            .Where(notification => !notification.IsHiddenByCreator && notification.LifecycleStatus == "processing" &&
+            .Where(notification => notification.LifecycleStatus == "processing" &&
                 notification.DeliveryAttempts >= 3 &&
                 notification.ProcessingStartedAt < utcNow.AddMinutes(-1))
             .ExecuteUpdateAsync(setters => setters
@@ -305,12 +305,12 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             // Keep the long lease once recipient fan-out has started, but recover a row
             // quickly when the process stopped immediately after claiming it. Recipient
             // delivery is idempotent, while an empty recipient set proves fan-out never began.
-            // The creator's deletion flag also cancels pending delivery and retries.
+            // Ẩn khỏi danh sách của người tạo không hủy lịch gửi hay lượt thử gửi lại.
             var staleBefore = utcNow.AddMinutes(-30);
             var abandonedBeforeFanOut = utcNow.AddMinutes(-1);
             claimed = await Entities.FromSqlInterpolated($"""
                 SELECT * FROM notification
-                WHERE NOT is_hidden_by_creator AND (
+                WHERE (
                     (lifecycle_status = 'scheduled' AND scheduled_at <= {utcNow})
                     OR (lifecycle_status = 'processing' AND delivery_attempts < 3 AND
                        (processing_started_at < {staleBefore}

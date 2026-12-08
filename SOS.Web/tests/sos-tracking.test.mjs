@@ -1,3 +1,10 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "dispatcher monitoring includes the closed-request endpoint": "[UT576-01] DispatcherMonitoringAndTracking_DispatcherMonitoringIncludesTheClosedRequestEndpoint_DispatcherMonitoringIncludesTheClosedRequestEndpoint",
+  "dispatcher tracking uses the protected SOS tracking endpoint": "[UT576-02] DispatcherMonitoringAndTracking_DispatcherTrackingUsesTheProtectedSOSTrackingEndpoint_DispatcherTrackingUsesTheProtectedSOSTrackingEndpoint",
+  "SOS map details load contact data from the protected detail endpoint": "[UT577-01] SOSMapDetail_SOSMapDetailsLoadContactDataFromTheProtectedDetailEndpoint_SOSMapDetailsLoadContactDataFromTheProtectedDetailEndpoint"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -17,7 +24,7 @@ globalThis.window = {
 const { sosService } = await import("../js/services/sosService.js");
 const { supportWaitState } = await import("../js/pages/sosMonitoringPage.js");
 
-test("support warning starts after 60 seconds and ends when support is active", () => {
+test(reportCaseTitle("support warning starts after 60 seconds and ends when support is active", reportTitles), () => {
   const triggeredAt = "2026-11-16T02:00:00Z";
   const now = Date.parse("2026-11-16T02:01:00Z");
 
@@ -34,7 +41,7 @@ test("support warning starts after 60 seconds and ends when support is active", 
   assert.equal(supportWaitState(triggeredAt, "active", 1, now).visible, false);
 });
 
-test("dispatcher monitoring includes the closed-request endpoint", async () => {
+test(reportCaseTitle("dispatcher monitoring includes the closed-request endpoint", reportTitles), async () => {
   let requestUrl;
   globalThis.fetch = async (url) => {
     requestUrl = url;
@@ -50,7 +57,7 @@ test("dispatcher monitoring includes the closed-request endpoint", async () => {
   assert.equal(requestUrl, "http://localhost:5080/api/sosrequest/monitoring");
 });
 
-test("dispatcher tracking uses the protected SOS tracking endpoint", async () => {
+test(reportCaseTitle("dispatcher tracking uses the protected SOS tracking endpoint", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -70,7 +77,7 @@ test("dispatcher tracking uses the protected SOS tracking endpoint", async () =>
   assert.equal(result.requesterName, "Nguyen An");
 });
 
-test("SOS map details load contact data from the protected detail endpoint", async () => {
+test(reportCaseTitle("SOS map details load contact data from the protected detail endpoint", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -90,7 +97,7 @@ test("SOS map details load contact data from the protected detail endpoint", asy
   assert.equal(result.requesterPhoneNumber, "0909123456");
 });
 
-test("dispatcher can list every Supporter and send a targeted invitation", async () => {
+test(reportCaseTitle("dispatcher can list every Supporter and send a targeted invitation", reportTitles), async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -119,7 +126,7 @@ test("dispatcher can list every Supporter and send a targeted invitation", async
   assert.equal(invitation.supporterUserId, "supporter-1");
 });
 
-test("View Rescue Request exposes monitoring and targeted Supporter invitation controls", async () => {
+test(reportCaseTitle("View Rescue Request exposes monitoring and targeted Supporter invitation controls", reportTitles), async () => {
   const html = await readFile(new URL("../pages/sos/sos-monitoring.html", import.meta.url), "utf8");
   const page = await readFile(new URL("../js/pages/sosMonitoringPage.js", import.meta.url), "utf8");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");

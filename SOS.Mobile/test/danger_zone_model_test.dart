@@ -1,8 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:community_emergency_sos/models/danger_zone_model.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "parses an approved danger zone polygon": "[UT416-01] DangerZoneBoundaryParsing_ParsesAnApprovedDangerZonePolygon_ParsesAnApprovedDangerZonePolygon"
+};
+
 
 void main() {
-  test('parses an approved danger zone polygon', () {
+  test(reportCaseTitle('parses an approved danger zone polygon', reportTitles), () {
     final zone = DangerZoneModel.fromJson({
       'zoneId': 'zone-1',
       'zoneName': 'Flood area',

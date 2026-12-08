@@ -1,3 +1,10 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "lists penalties with filters": "[UT558-01] List_ListsPenaltiesWithFilters_ListsPenaltiesWithFilters",
+  "creates a normalized penalty": "[UT557-01] Create_ANormalizedPenalty_CreatesANormalizedPenalty",
+  "updates and deletes the selected penalty": "[UT559-01] Update_AndDeletesTheSelectedPenalty_UpdatesAndDeletesTheSelectedPenalty"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -21,7 +28,7 @@ function json(body, status = 200) {
   });
 }
 
-test("administrator page uses audience tabs without search or filters", async () => {
+test(reportCaseTitle("administrator page uses audience tabs without search or filters", reportTitles), async () => {
   const page = await readFile(
     new URL("../pages/admin/penalties.html", import.meta.url),
     "utf8",
@@ -35,7 +42,7 @@ test("administrator page uses audience tabs without search or filters", async ()
   assert.doesNotMatch(page, /data-filter-form|type="search"|>Filters</);
 });
 
-test("lists penalties with filters", async () => {
+test(reportCaseTitle("lists penalties with filters", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -62,7 +69,7 @@ test("lists penalties with filters", async () => {
   assert.equal(result.items[0].penaltyId, "penalty-1");
 });
 
-test("creates a normalized penalty", async () => {
+test(reportCaseTitle("creates a normalized penalty", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -90,7 +97,7 @@ test("creates a normalized penalty", async () => {
   });
 });
 
-test("updates and deletes the selected penalty", async () => {
+test(reportCaseTitle("updates and deletes the selected penalty", reportTitles), async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });

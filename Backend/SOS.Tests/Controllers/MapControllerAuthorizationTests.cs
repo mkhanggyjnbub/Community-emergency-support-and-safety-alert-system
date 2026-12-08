@@ -18,6 +18,7 @@ public sealed class MapControllerAuthorizationTests
 {
     private static readonly Guid UserId = Guid.NewGuid();
     [TestMethod]
+    [TestCategory("Architecture")]
     public void DirectionsEndpoint_AllowsAnonymousMapUsers()
     {
         var method = typeof(MapController).GetMethod(nameof(MapController.GetDirections))
@@ -27,6 +28,7 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
+    [TestCategory("Architecture")]
     [DataRow(nameof(MapController.GetDangerZones))]
     [DataRow(nameof(MapController.GetDangerZone))]
     [DataRow(nameof(MapController.GetDangerZoneImage))]
@@ -44,6 +46,7 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
+    [TestCategory("Architecture")]
     [DataRow(nameof(MapController.GetManagedCheckpoints))]
     [DataRow(nameof(MapController.CreateManagedCheckpoint))]
     [DataRow(nameof(MapController.GetPendingCheckpointChangeRequests))]
@@ -68,6 +71,7 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
+    [TestCategory("Architecture")]
     [DataRow(nameof(MapController.CreateCheckpoint), "Customer", "Supporter")]
     [DataRow(nameof(MapController.CreateDangerousRoute), "Customer", "Supporter")]
     [DataRow(nameof(MapController.UpdateCheckpoint), "Customer", "Supporter", "MapModerator")]
@@ -90,6 +94,7 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
+    [TestCategory("Architecture")]
     [DataRow(nameof(MapController.UpdateCheckpoint))]
     [DataRow(nameof(MapController.DeleteCheckpoint))]
     public void SharedCheckpointMutationEndpoints_DeclareAllowedRoles(
@@ -107,7 +112,8 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
-    public async Task DeleteCheckpoint_PrivateContentWithReviewRule_CreatesChangeRequest()
+    [TestCategory("UT171-02")]
+    public async Task UT171_02_DeleteCheckpoint_PrivateContentWithReviewRule_CreatesChangeRequest()
     {
         var maps = new Mock<IMapService>();
         var access = Access(CredibilityFeatureCodes.CheckpointDelete, requiresReview: true);
@@ -125,7 +131,8 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
-    public async Task DeleteCheckpoint_PrivateContentWithAllowRule_DeletesDirectly()
+    [TestCategory("UT171-01")]
+    public async Task UT171_01_DeleteCheckpoint_PrivateContentWithAllowRule_DeletesDirectly()
     {
         var maps = new Mock<IMapService>();
         maps.Setup(item => item.DeleteOwnedPrivateCheckpointAsync(
@@ -143,7 +150,8 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
-    public async Task DeleteDangerousRoute_PrivateContentWithReviewRule_CreatesChangeRequest()
+    [TestCategory("UT172-02")]
+    public async Task UT172_02_DeleteDangerousRoute_PrivateContentWithReviewRule_CreatesChangeRequest()
     {
         var maps = new Mock<IMapService>();
         var controller = Controller(maps,
@@ -161,7 +169,8 @@ public sealed class MapControllerAuthorizationTests
     }
 
     [TestMethod]
-    public async Task DeleteDangerousRoute_PrivateContentWithAllowRule_DeletesDirectly()
+    [TestCategory("UT172-01")]
+    public async Task UT172_01_DeleteDangerousRoute_PrivateContentWithAllowRule_DeletesDirectly()
     {
         var maps = new Mock<IMapService>();
         maps.Setup(item => item.DeleteOwnedPrivateDangerousRouteAsync(

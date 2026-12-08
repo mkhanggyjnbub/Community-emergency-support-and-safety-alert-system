@@ -15,8 +15,11 @@ namespace SOS.Tests.Services;
 public sealed class EkycServiceTests
 {
     [TestMethod]
-    public async Task AcceptedSubmissionNotifiesOwnerOnlyOnce()
+    [TestCategory("UT229-01")]
+    public async Task UT229_01_SubmitAsync_ValidSubmission_NotifiesOwnerOnce()
     {
+        // Mục đích: xác minh VerifyIdentity_ValidSubmission_NotifiesOwnerOnce khi session hợp lệ và queue nhận job.
+        // Arrange: session hợp lệ và queue nhận job. Act: gửi ba ảnh eKYC. Assert: chỉ một thông báo thành công dù gửi lặp.
         var user = Guid.NewGuid(); var id = Guid.NewGuid(); var queue = new EkycJobQueue();
         var realtime = new Mock<SOS.BLL.Services.Interfaces.INotificationRealtimePublisher>();
         repository.Setup(r => r.IsReadyAsync(default)).ReturnsAsync(true);
@@ -35,8 +38,11 @@ public sealed class EkycServiceTests
     }
 
     [TestMethod]
-    public async Task FullQueueDoesNotSendSuccessfulSubmissionNotice()
+    [TestCategory("UT229-02")]
+    public async Task UT229_02_SubmitAsync_FullQueue_DoesNotClaimSuccess()
     {
+        // Mục đích: xác minh VerifyIdentity_FullQueue_DoesNotClaimSuccess khi queue đã đầy.
+        // Arrange: queue đã đầy. Act: gửi ảnh eKYC. Assert: báo bận và không gửi thông báo thành công.
         var user = Guid.NewGuid(); var id = Guid.NewGuid(); var queue = new EkycJobQueue();
         using var images = new EkycImages(new([1], "front.jpg", "image/jpeg"), new([2], "back.jpg", "image/jpeg"), new([3], "selfie.jpg", "image/jpeg"));
         queue.TryEnqueue(new EkycJob(user, Guid.NewGuid(), images));
@@ -52,8 +58,11 @@ public sealed class EkycServiceTests
     private readonly Mock<IEkycRepository> repository = new();
     private EkycService Service() => new(repository.Object,new MockEkycProvider(),new EkycJobQueue(),Options.Create(new EkycOptions()),TimeProvider.System);
     [TestMethod]
-    public async Task MockSessionNeverClaimsVerifiedEvenIfAnOlderRecordIsApproved()
+    [TestCategory("UT228-01")]
+    public async Task UT228_01_GetAsync_MockSession_DoesNotClaimVerified()
     {
+        // Mục đích: xác minh VerifyIdentity_MockSession_DoesNotClaimVerified khi session Mock và bản cũ đã approved.
+        // Arrange: session Mock và bản cũ đã approved. Act: xem trạng thái. Assert: session giả lập không xác nhận danh tính.
         var owner=Guid.NewGuid();repository.Setup(r=>r.IsReadyAsync(default)).ReturnsAsync(true);
         repository.Setup(r=>r.GetAsync(owner,null,It.IsAny<DateTime>(),default)).ReturnsAsync(new EkycVerification {
             ProviderMode="Mock",ProcessingState="completed",CheckOutcome="DemoOnly",DecisionState="demo_only",Status="pending" });
@@ -61,8 +70,11 @@ public sealed class EkycServiceTests
         Assert.IsFalse((await Service().GetAsync(owner,null,default))!.IsVerified);
     }
     [TestMethod]
-    public async Task AnotherUsersSessionIsNotReturned()
+    [TestCategory("UT228-02")]
+    public async Task UT228_02_GetAsync_ForeignSession_RejectsLookup()
     {
+        // Mục đích: xác minh VerifyIdentity_ForeignSession_RejectsLookup khi ID session của người dùng khác.
+        // Arrange: ID session của người dùng khác. Act: xem trạng thái. Assert: không trả session ngoài phạm vi chủ sở hữu.
         repository.Setup(r => r.IsReadyAsync(default)).ReturnsAsync(true);
         var user = Guid.NewGuid(); var foreign = Guid.NewGuid();
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service().GetAsync(user,foreign,default));
@@ -70,7 +82,8 @@ public sealed class EkycServiceTests
     }
     [TestMethod]
     [TestCategory("BR034-01")]
-    public async Task ConsentIsRequiredAndDuplicateClaimsDoNotEnqueueAnotherJob()
+    [TestCategory("UT227-01")]
+    public async Task UT227_01_EkycService_ConsentIsRequiredAndDuplicateClaimsDoNotEnqueueAnotherJob_ConsentIsRequiredAndDuplicateClaimsDoNotEnqueueAnotherJob()
     {
         repository.Setup(r => r.IsReadyAsync(default)).ReturnsAsync(true);
         await Assert.ThrowsExactlyAsync<ArgumentException>(()=>Service().CreateAsync(Guid.NewGuid(),new(Guid.NewGuid(),false,EkycService.ConsentVersion),default));
@@ -83,7 +96,8 @@ public sealed class EkycServiceTests
         repository.Verify(r=>r.CompleteAsync(It.IsAny<Guid>(),It.IsAny<Guid>(),It.IsAny<EkycProviderResult>(),It.IsAny<DateTime>(),It.IsAny<CancellationToken>()),Times.Never);
     }
     [TestMethod]
-    public void OnlyCompletedPassedVnptCanVerifyAndOldResultsCannotComplete()
+    [TestCategory("UT227-02")]
+    public void UT227_02_EkycService_OnlyCompletedPassedVnptCanVerifyAndOldResultsCannotComplete_OnlyCompletedPassedVnptCanVerifyAndOldResultsCannotComplete()
     {
         var row = new EkycVerification { VerificationId=Guid.NewGuid(),ProviderMode="Mock",ProcessingState="completed",DecisionState="pending",CheckOutcome="Passed",
             StepResults=JsonSerializer.Serialize(EkycVerdicts.StepNames.Select(n=>new EkycStepResult(n,n=="ocr"?"Extracted":"Passed"))) };
@@ -96,7 +110,8 @@ public sealed class EkycServiceTests
         row.LeaseExpiresAt=DateTime.UtcNow.AddMinutes(-1); Assert.IsFalse(EkycSessionRules.CanComplete(row,row.VerificationId,DateTime.UtcNow));
     }
     [TestMethod]
-    public void ModelPersistsFingerprintAndSanitizedSessionMetadata()
+    [TestCategory("UT383-01")]
+    public void UT383_01_EkycStoredSummary_ModelPersistsFingerprintAndSanitizedSessionMetadata_ModelPersistsFingerprintAndSanitizedSessionMetadata()
     {
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>().UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused",o=>o.UseNetTopologySuite()).Options);
         var entity = db.Model.FindEntityType(typeof(EkycVerification))!;
@@ -113,7 +128,8 @@ public sealed class EkycServiceTests
     }
 
     [TestMethod]
-    public async Task VnptDraftWithOldConsentCannotSubmitPhotos()
+    [TestCategory("UT229-03")]
+    public async Task UT229_03_SubmitAsync_VnptDraftWithOldConsentCannotSubmitPhotos_VnptDraftWithOldConsentCannotSubmitPhotos()
     {
         var owner = Guid.NewGuid();
         var id = Guid.NewGuid();
@@ -133,7 +149,8 @@ public sealed class EkycServiceTests
         repository.Verify(r => r.ClaimAsync(owner, id, It.IsAny<DateTime>(), default), Times.Never);
     }
     [TestMethod]
-    public void SafeSummaryRoundTripsWithoutChangingSchemaOrLegacyReferences()
+    [TestCategory("UT383-02")]
+    public void UT383_02_EkycStoredSummary_SafeSummaryRoundTripsWithoutChangingSchemaOrLegacyReferences_SafeSummaryRoundTripsWithoutChangingSchemaOrLegacyReferences()
     {
         var row = new EkycVerification { ProviderMode="Mock", ProcessingState="completed", DecisionState="demo_only", CheckOutcome="DemoOnly", ClientRequestId=Guid.NewGuid(), StepResults="[]" };
         EkycStoredSummary.Save(row);
@@ -148,7 +165,8 @@ public sealed class EkycServiceTests
     }
 
     [TestMethod]
-    public async Task VnptConfigurationAdvertisesAutomaticApprovalAndApprovedRecordIsVerified()
+    [TestCategory("UT227-03")]
+    public async Task UT227_03_EkycService_VnptConfigurationAdvertisesAutomaticApprovalAndApprovedRecordIsVerified_VnptConfigurationAdvertisesAutomaticApprovalAndApprovedRecordIsVerified()
     {
         var provider = new Mock<IEkycProvider>(); provider.SetupGet(p=>p.Mode).Returns("VNPT");
         repository.Setup(r=>r.IsReadyAsync(default)).ReturnsAsync(true);

@@ -5,10 +5,21 @@ import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "concurrent protected requests rotate once and replay the original bodies": "[UT389-02] ApiClient_ConcurrentProtectedRequestsRotateOnceAndReplayTheOriginalBodies_ConcurrentProtectedRequestsRotateOnceAndReplayTheOriginalBodies",
+  "invalid refreshed access stops after one retry and invalidates local state": "[UT389-03] ApiClient_InvalidRefreshedAccessStopsAfterOneRetryAndInvalidatesLocalState_InvalidRefreshedAccessStopsAfterOneRetryAndInvalidatesLocalState",
+  "a failed login never attempts refresh": "[UT389-01] ApiClient_AFailedLoginNeverAttemptsRefresh_AFailedLoginNeverAttemptsRefresh",
+  "temporary refresh failure keeps the session and does not replay writes": "[UT389-06] ApiClient_TheSessionAndDoesNotReplayWrites_KeepsTheSessionAndDoesNotReplayWrites",
+  "requests from a previous session cannot retry with a new account": "[UT389-05] ApiClient_RequestsFromAPreviousSessionCannotRetryWithANewAccount_RequestsFromAPreviousSessionCannotRetryWithANewAccount",
+  "rate limiting carries Retry-After to consumers": "[UT389-04] ApiClient_RateLimitingCarriesRetryAfterToConsumers_RateLimitingCarriesRetryAfterToConsumers"
+};
+
 
 void main() {
   test(
-    'concurrent protected requests rotate once and replay the original bodies',
+    reportCaseTitle('concurrent protected requests rotate once and replay the original bodies', reportTitles),
     () async {
       String? token = 'expired';
       var refreshCalls = 0;
@@ -43,7 +54,7 @@ void main() {
   );
 
   test(
-    'invalid refreshed access stops after one retry and invalidates local state',
+    reportCaseTitle('invalid refreshed access stops after one retry and invalidates local state', reportTitles),
     () async {
       String? token = 'expired';
       var calls = 0;
@@ -71,7 +82,7 @@ void main() {
     },
   );
 
-  test('a failed login never attempts refresh', () async {
+  test(reportCaseTitle('a failed login never attempts refresh', reportTitles), () async {
     var refreshCalls = 0;
     final client = ApiClient(
       accessTokenProvider: () async => 'old',
@@ -90,7 +101,7 @@ void main() {
   });
 
   test(
-    'temporary refresh failure keeps the session and does not replay writes',
+    reportCaseTitle('temporary refresh failure keeps the session and does not replay writes', reportTitles),
     () async {
       var calls = 0;
       var signedOut = false;
@@ -117,7 +128,7 @@ void main() {
   );
 
   test(
-    'requests from a previous session cannot retry with a new account',
+    reportCaseTitle('requests from a previous session cannot retry with a new account', reportTitles),
     () async {
       var version = 1;
       var calls = 0;
@@ -137,7 +148,7 @@ void main() {
     },
   );
 
-  test('rate limiting carries Retry-After to consumers', () async {
+  test(reportCaseTitle('rate limiting carries Retry-After to consumers', reportTitles), () async {
     final client = ApiClient(
       client: MockClient(
         (request) async =>

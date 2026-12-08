@@ -51,13 +51,14 @@ class NotificationService {
       final preferences = await SharedPreferences.getInstance();
       if (preferences.getBool(_permissionAskedKey) == true) return;
       final enabled = await _notificationsEnabled();
-      final recorded = await preferences.setBool(_permissionAskedKey, true);
-      if (enabled || !recorded) return;
-      if (defaultTargetPlatform == TargetPlatform.android) {
+      if (enabled) {
+        await preferences.setBool(_permissionAskedKey, true);
+      } else if (defaultTargetPlatform == TargetPlatform.android) {
         await _android?.requestNotificationsPermission();
       } else {
         await _apple?.requestPermissions(alert: true, badge: true, sound: true);
       }
+      if (!enabled) await preferences.setBool(_permissionAskedKey, true);
     } catch (_) {
       // Staff can sign in and read the inbox if permission is unavailable.
     }

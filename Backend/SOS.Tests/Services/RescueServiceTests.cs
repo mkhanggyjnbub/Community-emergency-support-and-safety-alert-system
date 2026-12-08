@@ -18,8 +18,11 @@ namespace SOS.Tests.Services;
 public sealed class RescueServiceTests
 {
     [TestMethod]
-    public async Task GetAvailableAsync_ReturnsAnonymousSummaryWithCoarseDistance()
+    [TestCategory("UT306-03")]
+    public async Task UT306_03_GetAvailableAsync_AvailableSos_HidesRequesterDetails()
     {
+        // Chức năng và mục đích: Supporter xem SOS khả dụng mà chưa được lộ danh tính người gọi.
+        // Arrange: SOS pending và Supporter có vị trí. Act: xem yêu cầu. Assert: có khoảng cách thô, không lộ tên hay tọa độ chính xác.
         var supporterId = Guid.CreateVersion7();
         var requesterId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
@@ -94,8 +97,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task GetAvailableAsync_DoesNotReturnSupportersOwnSosFromStaleNotification()
+    [TestCategory("UT306-01")]
+    public async Task UT306_01_GetAvailableAsync_StaleOwnSos_ExcludesRequest()
     {
+        // Arrange: Chuẩn bị thông báo cũ trỏ đến SOS của chính người hỗ trợ.
+        // Act: Gọi GetAvailableAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh loại yêu cầu của chính mình khỏi danh sách.
         var supporterId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
         var rescues = new Mock<IRescueRepository>();
@@ -151,8 +158,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task GetAvailableAsync_WhenSupporterIsBusy_ReturnsOnlyCurrentRescue()
+    [TestCategory("UT306-02")]
+    public async Task UT306_02_GetAvailableAsync_BusySupporter_ReturnsCurrentAssignment()
     {
+        // Arrange: Chuẩn bị người hỗ trợ đang có nhiệm vụ.
+        // Act: Gọi GetAvailableAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ trả nhiệm vụ hiện tại.
         var supporterId = Guid.CreateVersion7();
         var currentSosId = Guid.CreateVersion7();
         var otherSosId = Guid.CreateVersion7();
@@ -224,8 +235,11 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task GetDetailAsync_ReturnsProtectedDetailsOnlyFromOwnedAssignmentQuery()
+    [TestCategory("UT307-01")]
+    public async Task UT307_01_GetDetailAsync_OwnAssignment_ReturnsProtectedDetails()
     {
+        // Chức năng và mục đích: xem chi tiết SOS khi Supporter sở hữu nhiệm vụ.
+        // Arrange: nhiệm vụ accepted thuộc Supporter. Act: xem chi tiết. Assert: đúng liên hệ người gọi và truy vấn giới hạn theo chủ.
         var supporterId = Guid.CreateVersion7();
         var requesterId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
@@ -278,9 +292,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    [TestCategory("UT151-C01")]
-    public async Task GetHistoryAsync_ReturnsOnlyRepositoryPageWithMappedSosDetails()
+    // Thiết kế nghiệm thu: UTD-15.02-01 (tác động thấp).
+    [TestCategory("UT151-01")]
+    public async Task UT151_01_GetHistoryAsync_SecondPage_MapsSosDetails()
     {
+        // Chức năng và mục đích: xem trang lịch sử cứu hộ của Supporter.
+        // Arrange: repository trả trang 2 của 11 nhiệm vụ. Act: xem lịch sử. Assert: đúng tổng, phân trang và vị trí SOS cuối.
         var supporterId = Guid.CreateVersion7();
         var requesterId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
@@ -347,9 +364,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    [TestCategory("UT151-C02")]
-    public async Task GetHistoryAsync_InvalidPaginationIsRejectedBeforeDatabaseQuery()
+    // Thiết kế nghiệm thu: UTD-15.02-02 (tác động thấp).
+    [TestCategory("UT151-02")]
+    public async Task UT151_02_GetHistoryAsync_InvalidPagination_RejectsBeforeQuery()
     {
+        // Chức năng và mục đích: kiểm tra giới hạn phân trang lịch sử.
+        // Arrange: page/size không hợp lệ. Act: xem lịch sử. Assert: từ chối trước khi truy vấn repository.
         var rescues = new Mock<IRescueRepository>();
         var service = new RescueService(
             rescues.Object,
@@ -369,10 +389,13 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
+    [DataRow(false, DisplayName = "UT303_01_AcceptAsync_Eligibility_ControlsAcceptanceAndActivation")]
+    [DataRow(true, DisplayName = "UT303_02_AcceptAsync_Eligibility_ControlsAcceptanceAndActivation")]
     public async Task AcceptAsync_RecordsSupportAndActivatesPendingSos(bool busy)
     {
+        // Arrange: Chuẩn bị SOS đang chờ và người hỗ trợ có hoặc không đang bận.
+        // Act: Gọi AcceptAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ nhận khi đủ điều kiện rồi chuyển SOS sang hoạt động.
         var supporterId = Guid.CreateVersion7();
         var requesterId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
@@ -481,8 +504,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task AcceptAsync_WhenPrimarySupporterAlreadyAccepted_RejectsSecondPrimarySupporter()
+    [TestCategory("UT303-03")]
+    public async Task UT303_03_AcceptAsync_PrimaryAlreadyAssigned_RejectsSecond()
     {
+        // Arrange: Chuẩn bị SOS đã có người hỗ trợ chính.
+        // Act: Gọi AcceptAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối người hỗ trợ chính thứ hai.
         var supporterId = Guid.CreateVersion7();
         var firstSupporterId = Guid.CreateVersion7();
         var requesterId = Guid.CreateVersion7();
@@ -567,10 +594,13 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    [DataRow(1)]
-    [DataRow(2)]
+    [DataRow(1, DisplayName = "UT303_04_AcceptAsync_ReinforcementSlotsFull_RejectsLateAcceptance")]
+    [DataRow(2, DisplayName = "UT303_05_AcceptAsync_ReinforcementSlotsFull_RejectsLateAcceptance")]
     public async Task AcceptAsync_ReinforcementAcceptanceFulfillsRequestAndNotifiesCoordination(int places)
     {
+        // Arrange: Chuẩn bị yêu cầu hỗ trợ thêm có số chỗ hữu hạn.
+        // Act: Gọi AcceptAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chốt khi đủ số người và từ chối lượt đến sau.
         var supporterId = Guid.CreateVersion7();
         var requestingSupporterId = Guid.CreateVersion7();
         var requesterId = Guid.CreateVersion7();
@@ -708,8 +738,11 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task AcceptAsync_WhenSupporterHasAnotherActiveRescue_IsRejected()
+    [TestCategory("UT303-06")]
+    public async Task UT303_06_AcceptAsync_BusySupporter_RejectsAcceptance()
     {
+        // Chức năng và mục đích: Supporter bận nhiệm vụ khác không được nhận SOS mới.
+        // Arrange: Supporter có cứu hộ arrived đang hoạt động. Act: nhận SOS mới. Assert: bị từ chối vì nhiệm vụ hiện tại.
         var supporterId = Guid.CreateVersion7();
         var requestedSosId = Guid.CreateVersion7();
         var rescues = new Mock<IRescueRepository>();
@@ -754,8 +787,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task CancelAsync_StoresReasonNotifiesRequesterAndDispatchesReplacement()
+    [TestCategory("UT304-01")]
+    public async Task UT304_01_CancelAsync_ValidReason_StoresAndNotifies()
     {
+        // Arrange: Chuẩn bị người hỗ trợ hủy nhiệm vụ có lý do.
+        // Act: Gọi CancelAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu lý do, thời điểm, thông báo và tìm người thay.
         var supporterId = Guid.CreateVersion7();
         var requesterId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
@@ -834,8 +871,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task CancelAsync_RequiresReasonBeforeDatabaseQuery()
+    [TestCategory("UT304-02")]
+    public async Task UT304_02_CancelAsync_EmptyReason_RejectsBeforeLookup()
     {
+        // Arrange: Chuẩn bị người hỗ trợ hủy mà không có lý do.
+        // Act: Gọi CancelAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối trước khi truy vấn.
         var rescues = new Mock<IRescueRepository>();
         var service = new RescueService(
             rescues.Object,
@@ -857,8 +898,11 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task CreateAdditionalRequestAsync_RecordsReasonCountAndDispatchesAutomatically()
+    [TestCategory("UT305-03")]
+    public async Task UT305_03_CreateAdditionalRequestAsync_ActiveRescue_DispatchesRequestedSupporters()
     {
+        // Chức năng và mục đích: xin thêm Supporter cho nhiệm vụ đang active.
+        // Arrange: nhiệm vụ accepted và cần thêm hai người. Act: tạo yêu cầu bổ sung. Assert: lý do, số lượng và lượt dispatch đúng.
         var supporterId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
@@ -917,8 +961,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task CreateAdditionalRequestAsync_RejectsInvalidCountBeforeLoadingDetails()
+    [TestCategory("UT305-01")]
+    public async Task UT305_01_CreateAdditionalRequestAsync_InvalidCount_RejectsBeforeLookup()
     {
+        // Arrange: Chuẩn bị số người hỗ trợ yêu cầu không hợp lệ.
+        // Act: Gọi CreateAdditionalRequestAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối trước khi đọc nhiệm vụ.
         var rescues = new Mock<IRescueRepository>();
         var service = new RescueService(
             rescues.Object,
@@ -941,8 +989,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task CreateAdditionalRequestAsync_RejectsDuplicateActiveRequest()
+    [TestCategory("UT305-02")]
+    public async Task UT305_02_CreateAdditionalRequestAsync_ExistingRequest_ReturnsConflict()
     {
+        // Arrange: Chuẩn bị nhiệm vụ đã có yêu cầu tăng cường.
+        // Act: Gọi CreateAdditionalRequestAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh báo xung đột khi gửi thêm yêu cầu.
         var supporterId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
         var sosId = Guid.CreateVersion7();
@@ -991,8 +1043,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitCompletionAsync_UploadsValidatedImageAndStartsCustomerConfirmation()
+    [TestCategory("UT309-01")]
+    public async Task UT309_01_SubmitCompletionAsync_ValidImage_StartsCustomerConfirmation()
     {
+        // Arrange: Chuẩn bị ảnh hoàn thành nhiệm vụ hợp lệ.
+        // Act: Gọi SubmitCompletionAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh tải ảnh một lần và bắt đầu xác nhận của khách.
         var supporterId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
         var rescues = new Mock<IRescueRepository>();
@@ -1060,8 +1116,11 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewCompletionAsync_ApprovesThroughAtomicRepositoryWithReward()
+    [TestCategory("UT132-05")]
+    public async Task UT132_05_ReviewCompletionAsync_ApprovedCompletion_AwardsPointsAtomically()
     {
+        // Chức năng và mục đích: Dispatcher xét thưởng sau hoàn thành cứu hộ.
+        // Arrange: nhiệm vụ chờ duyệt, chính sách thưởng 5 điểm. Act: phê duyệt. Assert: trạng thái approved và 5 điểm được ghi atomically.
         var dispatcherId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
         var rescues = new Mock<IRescueRepository>();
@@ -1117,8 +1176,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task GetReviewDetailAsync_ShowsZeroPointApprovalAndRequiresPairOverride()
+    [TestCategory("UT308-01")]
+    public async Task UT308_01_GetReviewDetailAsync_PreviousPairApproval_RequiresOverride()
     {
+        // Arrange: Chuẩn bị cặp cứu hộ đã có lần duyệt với 0 điểm.
+        // Act: Gọi GetReviewDetailAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả lịch sử và cờ cần ghi đè giới hạn.
         var rescueId = Guid.CreateVersion7();
         var rescue = CreatePendingReviewRescue(rescueId);
         rescue.SupporterUser = new AppUser { AppUserId = rescue.SupporterUserId, FullName = "Supporter" };
@@ -1155,8 +1218,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewCompletionAsync_RequiresOverrideForRewardedPairWithin24Hours()
+    [TestCategory("UT132-01")]
+    public async Task UT132_01_ReviewCompletionAsync_PairRewardWithin24Hours_RequiresOverride()
     {
+        // Arrange: Chuẩn bị cặp đã được thưởng trong 24 giờ.
+        // Act: Gọi ReviewCompletionAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối duyệt nếu không ghi đè giới hạn.
         var dispatcherId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
         var rescues = new Mock<IRescueRepository>();
@@ -1185,8 +1252,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewCompletionAsync_AllowsPairOverrideWithoutSeparateReason()
+    [TestCategory("UT132-02")]
+    public async Task UT132_02_ReviewCompletionAsync_ExplicitPairOverride_AcceptsOverride()
     {
+        // Arrange: Chuẩn bị yêu cầu duyệt có ghi đè giới hạn cặp.
+        // Act: Gọi ReviewCompletionAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh ghi nhận thao tác ghi đè.
         var dispatcherId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
         var rescue = CreatePendingReviewRescue(rescueId);
@@ -1239,8 +1310,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewCompletionAsync_AllowsAwardBeyondDailyReviewThreshold()
+    [TestCategory("UT132-03")]
+    public async Task UT132_03_ReviewCompletionAsync_DailyThresholdExceeded_StillAwardsApprovedPoints()
     {
+        // Arrange: Chuẩn bị đã chạm ngưỡng rà soát hằng ngày.
+        // Act: Gọi ReviewCompletionAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh vẫn ghi kết quả duyệt và cấp năm điểm.
         var dispatcherId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
         var rescues = new Mock<IRescueRepository>();
@@ -1293,8 +1368,12 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewCompletionAsync_RejectWithoutReasonIsRejectedBeforeDatabaseCall()
+    [TestCategory("UT132-04")]
+    public async Task UT132_04_ReviewCompletionAsync_RejectWithoutReason_FailsBeforeQuery()
     {
+        // Arrange: Chuẩn bị từ chối thưởng nhưng thiếu lý do.
+        // Act: Gọi ReviewCompletionAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả lỗi trước khi truy vấn.
         var rescues = new Mock<IRescueRepository>();
         var service = new RescueService(
             rescues.Object,
@@ -1313,8 +1392,11 @@ public sealed class RescueServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewCompletionAsync_RejectionKeepsRescueCompletedAndAwardsNoPoints()
+    [TestCategory("UT132-06")]
+    public async Task UT132_06_ReviewCompletionAsync_RejectedCompletion_PreservesRescueWithoutReward()
     {
+        // Chức năng và mục đích: Dispatcher từ chối thưởng mà vẫn giữ lịch sử cứu hộ.
+        // Arrange: nhiệm vụ đã hoàn thành chờ duyệt. Act: từ chối. Assert: nhiệm vụ vẫn completed và không cấp điểm.
         var dispatcherId = Guid.CreateVersion7();
         var rescueId = Guid.CreateVersion7();
         var rescues = new Mock<IRescueRepository>();

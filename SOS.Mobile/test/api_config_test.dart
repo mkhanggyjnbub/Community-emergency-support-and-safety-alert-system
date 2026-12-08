@@ -1,10 +1,17 @@
 import 'package:community_emergency_sos/config/api_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "WAN requires explicit HTTPS API and hub endpoints": "[UT387-02] ApiConfig_ExplicitHTTPSAPIAndHubEndpoints_RequiresExplicitHTTPSAPIAndHubEndpoints",
+  "USB and LAN HTTP configurations remain supported": "[UT387-01] ApiConfig_USBAndLANHTTPConfigurationsRemainSupported_USBAndLANHTTPConfigurationsRemainSupported"
+};
+
 
 void main() {
   testWidgets(
-    'Android debug uses the forwarded local backend',
+    reportCaseTitle('Android debug uses the forwarded local backend', reportTitles),
     (tester) async {
       const apiOverride = String.fromEnvironment('API_BASE_URL');
       const hubOverride = String.fromEnvironment('SIGNALR_HUB_URL');
@@ -23,7 +30,7 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
-  test('WAN requires explicit HTTPS API and hub endpoints', () {
+  test(reportCaseTitle('WAN requires explicit HTTPS API and hub endpoints', reportTitles), () {
     expect(
       () => ApiConfig.validateValues(
         'wan',
@@ -62,7 +69,7 @@ void main() {
       throwsStateError,
     );
   });
-  test('USB and LAN HTTP configurations remain supported', () {
+  test(reportCaseTitle('USB and LAN HTTP configurations remain supported', reportTitles), () {
     expect(
       () => ApiConfig.validateValues(
         'usb',
