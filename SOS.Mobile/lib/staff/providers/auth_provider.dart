@@ -34,7 +34,7 @@ class AuthProvider extends ChangeNotifier {
       email: email,
       password: password,
       platform: _platform,
-      deviceIdentifier: await _storage.installationId(),
+      deviceIdentifier: await _storage.loginDeviceIdentifier(),
     );
   });
 
@@ -49,7 +49,7 @@ class AuthProvider extends ChangeNotifier {
     return _repository.loginWithGoogle(
       idToken: token,
       platform: _platform,
-      deviceIdentifier: await _storage.installationId(),
+      deviceIdentifier: await _storage.loginDeviceIdentifier(),
       existingPassword: existingPassword,
     );
   });

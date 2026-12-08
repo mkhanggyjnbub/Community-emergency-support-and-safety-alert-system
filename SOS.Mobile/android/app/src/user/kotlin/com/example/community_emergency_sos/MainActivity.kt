@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        registerAuthDeviceChannel(flutterEngine, contentResolver)
         iotBleBridge?.dispose()
         iotBleBridge = IotBleBridge(this, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "community_emergency_sos/live_location")

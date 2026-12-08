@@ -1,9 +1,11 @@
 import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/storage_constants.dart';
+import 'android_login_identifier.dart';
 
 class SecureStorageService {
   SecureStorageService({FlutterSecureStorage? storage})
@@ -12,6 +14,22 @@ class SecureStorageService {
   final FlutterSecureStorage _storage;
 
   Future<Map<String, Object?>> loginDeviceInfo() async {
+    final platform = kIsWeb
+        ? 'web'
+        : switch (defaultTargetPlatform) {
+            TargetPlatform.iOS => 'ios',
+            TargetPlatform.android => 'android',
+            _ => 'web',
+          };
+    final androidIdentifier = await readAndroidLoginIdentifier('user');
+    return {
+      'deviceIdentifier': androidIdentifier ?? await _installationIdentifier(),
+      'deviceName': 'SOS $platform',
+      'platform': platform,
+    };
+  }
+
+  Future<String> _installationIdentifier() async {
     const key = 'login_device_identifier';
     var identifier = await _storage.read(key: key);
     if (identifier == null || identifier.isEmpty) {
@@ -22,18 +40,7 @@ class SecureStorageService {
       ).join();
       await _storage.write(key: key, value: identifier);
     }
-    final platform = kIsWeb
-        ? 'web'
-        : switch (defaultTargetPlatform) {
-            TargetPlatform.iOS => 'ios',
-            TargetPlatform.android => 'android',
-            _ => 'web',
-          };
-    return {
-      'deviceIdentifier': identifier,
-      'deviceName': 'SOS $platform',
-      'platform': platform,
-    };
+    return identifier;
   }
 
   Future<String?> readAccessToken() async {

@@ -12,6 +12,8 @@ import 'package:community_emergency_sos/staff/providers/auth_provider.dart';
 import 'package:community_emergency_sos/staff/providers/session_provider.dart';
 import 'package:community_emergency_sos/staff/presentation/screens/auth/staff_login_screen.dart';
 import 'package:community_emergency_sos/staff/services/google_sign_in_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -31,6 +33,21 @@ class _GoogleStub extends shared.GoogleSignInService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const authDeviceChannel = MethodChannel('community_sos/auth_device');
+
+  void mockAndroidId(String? androidId) {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(authDeviceChannel, (call) async {
+      expect(call.method, 'getAndroidId');
+      return androidId;
+    });
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(authDeviceChannel, null);
+    });
+  }
 
   late _GoogleStub google;
   late ApiClient client;
@@ -94,6 +111,45 @@ void main() {
       expect((await storage.read())?.accessToken, 'staff-access');
       expect(auth.error, isNull);
       expect(auth.signingIn, isFalse);
+    },
+  );
+
+  test(
+    'Staff Android sends its own Android identity for both sign-in methods',
+    () async {
+      mockAndroidId('01abcdef12345678');
+      const identifier =
+          'android-id:v1:93979ad1f07d075918e7e557ff9b8ed3a6ee3661a4fc951a0a9acd488ae26b95';
+      await auth.signIn('staff@example.test', 'password');
+      await auth.signInWithGoogle('');
+
+      expect(requests.map((request) => request.url.path), [
+        '/api/auth/login',
+        '/api/auth/google',
+      ]);
+      for (final request in requests) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['loginType'], 'STAFF');
+        expect(body['platform'], 'android');
+        expect(body['deviceIdentifier'], identifier);
+      }
+      expect(session.session?.id, 'staff-id');
+      expect(auth.error, isNull);
+    },
+  );
+
+  test(
+    'Staff Android preserves the installation ID if Android ID is unavailable',
+    () async {
+      mockAndroidId(null);
+      FlutterSecureStorage.setMockInitialValues({
+        'staff_installation': 'existing-staff-installation',
+      });
+
+      await auth.signIn('staff@example.test', 'password');
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      expect(body['platform'], 'android');
+      expect(body['deviceIdentifier'], 'existing-staff-installation');
     },
   );
 

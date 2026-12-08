@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../services/android_login_identifier.dart';
 import '../../models/staff_session.dart';
 
 class SessionRepository {
@@ -31,7 +32,10 @@ class SessionRepository {
     return write;
   }
 
-  Future<String> installationId() async {
+  Future<String> loginDeviceIdentifier() async {
+    final androidIdentifier = await readAndroidLoginIdentifier('staff');
+    if (androidIdentifier != null) return androidIdentifier;
+
     final existing = await _storage.read(key: _installationKey);
     if (existing != null) return existing;
     final random = Random.secure();
