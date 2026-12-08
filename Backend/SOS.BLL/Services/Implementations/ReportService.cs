@@ -437,15 +437,16 @@ public sealed class ReportService : IReportService
         }
 
         var submittedStatus = report.Status;
-        var rejected = moderationTarget is not null && await AssessReportAsync(report.ReportId, request.Reason!.Trim(),
-            selectedBehaviorEntity?.BehaviorName, moderationTarget, request.Image is not null);
-        return new(report.ReportId, targetType, request.TargetId, rejected ? "invalid" : submittedStatus, report.CreatedAt);
+        if (moderationTarget is not null)
+            await AssessReportAsync(report.ReportId, request.Reason!.Trim(), selectedBehaviorEntity?.BehaviorName,
+                moderationTarget, request.Image is not null);
+        return new(report.ReportId, targetType, request.TargetId, submittedStatus, report.CreatedAt);
     }
 
-    private async Task<bool> AssessReportAsync(Guid reportId, string reason, string? behavior,
+    private async Task AssessReportAsync(Guid reportId, string reason, string? behavior,
         ReportModerationTarget target, bool hasSubmittedImage)
     {
-        if (_moderation is not { IsEnabled: true }) return false;
+        if (_moderation is not { IsEnabled: true }) return;
 
         // The report has committed. A client disconnect must not roll back the submission.
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -456,20 +457,16 @@ public sealed class ReportService : IReportService
                 behavior, target, deadline.Token);
             var sufficientEvidence = result.SufficientEvidence && !string.IsNullOrWhiteSpace(behavior)
                 && target.Type != "sos" && !hasSubmittedImage && !string.IsNullOrWhiteSpace(target.Content);
-            var recommendation = !sufficientEvidence ? "review"
-                : result.MatchScore < 50 ? "reject"
-                : result.MatchScore >= 95 ? "confirm" : "review";
             var now = _timeProvider.GetUtcNow().UtcDateTime;
             now = new DateTime(now.Ticks - now.Ticks % 10, DateTimeKind.Utc);
-            return await _reportRepository.SaveAiAnalysisAsync(reportId, target,
+            await _reportRepository.SaveAiAnalysisAsync(reportId, target,
                 new(result.MatchScore, result.Confidence, sufficientEvidence, result.Explanation,
-                    result.ModelVersion, recommendation, now) { FindingCode = result.FindingCode }, deadline.Token);
+                    result.ModelVersion, "review", now) { FindingCode = result.FindingCode }, deadline.Token);
         }
         catch (Exception exception)
         {
             _logger?.LogWarning("AI moderation could not complete for report {ReportId} ({ErrorType}).",
                 reportId, exception.GetType().Name);
-            return false;
         }
     }
 

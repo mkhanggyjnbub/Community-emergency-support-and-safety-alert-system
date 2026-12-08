@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using SOS.API.Extensions;
@@ -382,17 +383,18 @@ public sealed class AccountServiceTests
         Assert.AreEqual("Email or phone number is already registered.", createException.Message);
         Assert.AreEqual(1, _users.Count);
         Assert.AreEqual(0, _work.Commits);
-        var other = AddUser("Other", "other@example.com");
+        var other = AddStaff("S002", "Other", "other@example.com");
         var originalName = other.FullName;
         var originalPhone = other.PhoneNumber;
-        var exception = await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().UpdateAccountBasicInfoAsync(other.ConnectionCode, "user",
+        var exception = await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().UpdateAccountBasicInfoAsync(other.StaffCode, "staff",
             new UpdateAccountBasicInfoRequest { FullName = "Other", Email = user.Email, PhoneNumber = "0987654321" }));
 
         Assert.AreEqual("Email or phone number is already registered.", exception.Message);
         Assert.AreEqual("other@example.com", other.Email);
         Assert.AreEqual(originalName, other.FullName);
         Assert.AreEqual(originalPhone, other.PhoneNumber);
-        Assert.AreEqual(2, _users.Count);
+        Assert.AreEqual(1, _users.Count);
+        Assert.AreEqual(1, _staff.Count);
         Assert.AreEqual(0, _work.Commits);
     }
     // UT015-01 (Normal): suspending a USER updates status and revokes only that owner's credentials.
@@ -485,51 +487,52 @@ public sealed class AccountServiceTests
         Assert.AreEqual((DateTime?)suspendedAt.UtcDateTime, _tokens.Single().UsedAt);
         Assert.AreEqual(2, _work.Commits);
     }
-    // UT014-01 (Normal): changing a USER email normalizes profile data and revokes only that owner's credentials.
+    // UT014-01 (Normal): a legacy USER payload can update the name while preserving all other account data.
     [TestMethod]
     [TestCategory("UT014-01")]
-    public async Task UT014_01_UpdateAccountBasicInfoAsync_UserEmailChange_NormalizesAndRevokesCredentials()
+    public async Task UpdateAccountBasicInfo_UserIgnoresOtherFieldsFromLegacyPayload()
     {
-        // Chức năng và mục đích: sửa hồ sơ User khi email thay đổi.
-        // Arrange: U001 và User khác có phiên. Act: đổi email và thông tin U001. Assert: dữ liệu chuẩn hóa, chỉ phiên U001 bị thu hồi.
+        // A legacy payload updates the name without changing other user fields or credentials.
         var now = new DateTimeOffset(2026, 10, 28, 2, 0, 0, TimeSpan.Zero);
         var user = AddUser(code: "U001");
         var originalId = user.AppUserId;
         var originalPassword = user.PasswordHash;
         var originalRole = user.UserType;
         var originalStatus = user.Status;
+        var verifiedAt = user.EmailVerifiedAt;
+        user.DateOfBirth = new DateOnly(1992, 3, 4);
+        user.Gender = "Other";
+        user.Address = "Original Address";
         var foreign = AddUser("Foreign User", "foreign@example.com", code: "U002");
         foreign.PhoneNumber = "0987654321";
         _tokens.Add(new AuthToken { TokenId = Guid.NewGuid(), AppUserId = user.AppUserId, Purpose = "otp" });
         _tokens.Add(new AuthToken { TokenId = Guid.NewGuid(), AppUserId = user.AppUserId, Purpose = "email_verification" });
 
-        var result = await Service(new FixedTimeProvider(now)).UpdateAccountBasicInfoAsync(user.ConnectionCode, "USER", new()
-        {
-            FullName = " New Name ", Email = " NEW@EXAMPLE.COM ", PhoneNumber = "091 234 5678",
-            DateOfBirth = new DateOnly(1990, 1, 2), Gender = "Female", Address = "New Address"
-        });
+        var request = JsonSerializer.Deserialize<UpdateAccountBasicInfoRequest>("""
+            {
+              "fullName": " New Name ", "email": "foreign@example.com", "phoneNumber": "0987654321",
+              "dateOfBirth": "1990-01-02", "gender": "Female", "address": "New Address"
+            }
+            """, JsonSerializerOptions.Web)!;
+        var result = await Service(new FixedTimeProvider(now)).UpdateAccountBasicInfoAsync(user.ConnectionCode, "USER", request);
 
         Assert.IsTrue(result);
-        Assert.AreEqual("new@example.com", user.Email);
+        Assert.AreEqual("user@example.com", user.Email);
         Assert.AreEqual("New Name", user.FullName);
         Assert.AreEqual("0912345678", user.PhoneNumber);
-        Assert.AreEqual((DateOnly?)new DateOnly(1990, 1, 2), user.DateOfBirth);
-        Assert.AreEqual("Female", user.Gender);
-        Assert.AreEqual("New Address", user.Address);
+        Assert.AreEqual((DateOnly?)new DateOnly(1992, 3, 4), user.DateOfBirth);
+        Assert.AreEqual("Other", user.Gender);
+        Assert.AreEqual("Original Address", user.Address);
         Assert.AreEqual(now.UtcDateTime, user.UpdatedAt);
-        Assert.IsNull(user.EmailVerifiedAt);
+        Assert.AreEqual(verifiedAt, user.EmailVerifiedAt);
         Assert.AreEqual(originalId, user.AppUserId);
         Assert.AreEqual(originalPassword, user.PasswordHash);
         Assert.AreEqual(originalRole, user.UserType);
         Assert.AreEqual(originalStatus, user.Status);
-        Assert.AreEqual((DateTime?)now.UtcDateTime, _devices.Single(d => d.AppUserId == user.AppUserId).RevokedAt);
-        Assert.IsNull(_devices.Single(d => d.AppUserId == foreign.AppUserId).RevokedAt);
-        Assert.IsTrue(_tokens.Where(t => t.AppUserId == user.AppUserId
-            && new[] { "otp", "password_reset", "email_verification" }.Contains(t.Purpose))
-            .All(t => t.UsedAt == now.UtcDateTime));
-        Assert.IsTrue(_tokens.Where(t => t.AppUserId == foreign.AppUserId).All(t => t.UsedAt == null));
+        Assert.IsTrue(_devices.All(d => d.RevokedAt == null));
+        Assert.IsTrue(_tokens.All(t => t.UsedAt == null));
         Assert.AreEqual(1, _work.Commits);
-        Assert.AreEqual($"auth:email-write|auth:owner:{user.AppUserId:N}", _work.LastKey);
+        Assert.AreEqual($"auth:owner:{user.AppUserId:N}", _work.LastKey);
     }
     // UT012-01 (Normal): default USER listing maps all public fields, sorts by code, and excludes deleted accounts.
     [TestMethod]
@@ -941,13 +944,15 @@ public sealed class AccountServiceTests
         Assert.AreEqual(1, _staff.Count);
     }
 
-    // UT014-02 (Normal): updating USER data without changing email keeps verification and credentials active.
+    // UT014-02 (Normal): changing a USER name keeps verification and credentials active.
     [TestMethod]
     [TestCategory("UT014-02")]
-    public async Task UT014_02_UpdateAccountBasicInfoAsync_UpdateAccountBasicInfoUnchangedUserEmailKeepsVerificationAndCredentials_UpdateAccountBasicInfoUnchangedUserEmailKeepsVerificationAndCredentials()
+    [DataRow("Customer")]
+    [DataRow("Supporter")]
+    public async Task UpdateAccountBasicInfo_UserAcceptsNameOnly(string role)
     {
         var now = new DateTimeOffset(2026, 10, 28, 3, 0, 0, TimeSpan.Zero);
-        var user = AddUser(code: "U001");
+        var user = AddUser(code: "U001", role: role);
         var verifiedAt = user.EmailVerifiedAt;
         var originalPassword = user.PasswordHash;
         var originalRole = user.UserType;
@@ -955,17 +960,13 @@ public sealed class AccountServiceTests
 
         var result = await Service(new FixedTimeProvider(now)).UpdateAccountBasicInfoAsync("U001", "user", new()
         {
-            FullName = " Updated User ", Email = " USER@EXAMPLE.COM ", PhoneNumber = "090 123 4567",
-            DateOfBirth = new DateOnly(1992, 3, 4), Gender = "Other", Address = "Updated Address"
+            FullName = " Nguyễn Minh Anh "
         });
 
         Assert.IsTrue(result);
-        Assert.AreEqual("Updated User", user.FullName);
+        Assert.AreEqual("Nguyễn Minh Anh", user.FullName);
         Assert.AreEqual("user@example.com", user.Email);
-        Assert.AreEqual("0901234567", user.PhoneNumber);
-        Assert.AreEqual((DateOnly?)new DateOnly(1992, 3, 4), user.DateOfBirth);
-        Assert.AreEqual("Other", user.Gender);
-        Assert.AreEqual("Updated Address", user.Address);
+        Assert.AreEqual("0912345678", user.PhoneNumber);
         Assert.AreEqual(now.UtcDateTime, user.UpdatedAt);
         Assert.AreEqual(verifiedAt, user.EmailVerifiedAt);
         Assert.AreEqual(originalPassword, user.PasswordHash);
@@ -995,8 +996,7 @@ public sealed class AccountServiceTests
 
         var result = await Service(new FixedTimeProvider(now)).UpdateAccountBasicInfoAsync("S001", "STAFF", new()
         {
-            FullName = " Updated Staff ", Email = " NEW.STAFF@EXAMPLE.COM ", PhoneNumber = "093 333 3333",
-            DateOfBirth = new DateOnly(1980, 1, 1), Gender = "Ignored", Address = "Ignored"
+            FullName = " Updated Staff ", Email = " NEW.STAFF@EXAMPLE.COM ", PhoneNumber = "093 333 3333"
         });
 
         Assert.IsTrue(result);
@@ -1052,10 +1052,10 @@ public sealed class AccountServiceTests
         Assert.AreEqual(0, _work.Commits);
     }
 
-    // UT014-06 (Abnormal): invalid profile fields are rejected together before lookup or mutation.
+    // UT014-06 (Abnormal): a blank USER name is rejected before lookup or mutation.
     [TestMethod]
     [TestCategory("UT014-06")]
-    public async Task UT014_06_UpdateAccountBasicInfoAsync_UpdateAccountBasicInfoInvalidProfileThrowsWithoutChanges_UpdateAccountBasicInfoInvalidProfileThrowsWithoutChanges()
+    public async Task UpdateAccountBasicInfo_InvalidUserNameThrowsWithoutChanges()
     {
         var user = AddUser(code: "U001");
 
@@ -1064,12 +1064,7 @@ public sealed class AccountServiceTests
             { FullName = "   ", Email = "not-an-email", PhoneNumber = "abc" }));
 
         Assert.AreEqual("Full name must contain 1 to 150 characters.", exception.Message);
-        CollectionAssert.AreEqual(new[]
-        {
-            "Full name must contain 1 to 150 characters.",
-            "Email is not valid.",
-            "Phone number is not valid."
-        }, exception.Errors.ToArray());
+        Assert.HasCount(1, exception.Errors);
         Assert.AreEqual("user@example.com", user.Email);
         Assert.AreEqual("User", user.FullName);
         Assert.AreEqual("0912345678", user.PhoneNumber);
@@ -1089,7 +1084,7 @@ public sealed class AccountServiceTests
         var maximumName = new string('N', 150);
 
         var result = await Service(new FixedTimeProvider(now)).UpdateAccountBasicInfoAsync("U001", "user", new()
-        { FullName = maximumName, Email = user.Email, PhoneNumber = user.PhoneNumber });
+        { FullName = maximumName });
 
         Assert.IsTrue(result);
         Assert.AreEqual(150, user.FullName.Length);
@@ -1134,20 +1129,18 @@ public sealed class AccountServiceTests
     [TestCategory("UT014-10")]
     public async Task UT014_10_UpdateAccountBasicInfoAsync_UpdateAccountBasicInfoNormalizedDuplicatePhoneThrowsWithoutChanges_UpdateAccountBasicInfoNormalizedDuplicatePhoneThrowsWithoutChanges()
     {
-        AddUser("Existing User", "existing@example.com", code: "U001");
-        var target = AddUser("Target User", "target@example.com", code: "U002");
+        AddStaff("S001", "Existing Staff", "existing@example.com");
+        var target = AddStaff("S002", "Target Staff", "target@example.com");
         target.PhoneNumber = "0987654321";
 
         var exception = await Assert.ThrowsExactlyAsync<ConflictException>(() =>
-            Service().UpdateAccountBasicInfoAsync("U002", "user", new()
+            Service().UpdateAccountBasicInfoAsync("S002", "staff", new()
             { FullName = "Changed Target", Email = "target@example.com", PhoneNumber = "091 234 5678" }));
 
         Assert.AreEqual("Email or phone number is already registered.", exception.Message);
-        Assert.AreEqual("Target User", target.FullName);
+        Assert.AreEqual("Target Staff", target.FullName);
         Assert.AreEqual("target@example.com", target.Email);
         Assert.AreEqual("0987654321", target.PhoneNumber);
-        Assert.IsNull(_devices.Single(d => d.AppUserId == target.AppUserId).RevokedAt);
-        Assert.IsNull(_tokens.Single(t => t.AppUserId == target.AppUserId).UsedAt);
         Assert.AreEqual(0, _work.Commits);
     }
     // UT015-04 (Abnormal): an unknown account code returns false without a write transaction.
@@ -1419,27 +1412,27 @@ public sealed class AccountServiceTests
         Assert.IsNull(_tokens.Single().UsedAt);
         Assert.AreEqual(0, _work.Commits);
     }
-    // UT014-09 (Abnormal): a Google-linked USER cannot change its email through account management.
+    // UT014-09: a Google-linked USER can be renamed while keeping its email and sign-in.
     [TestMethod]
-    [TestCategory("UT014-07")]
-    public async Task UT014_07_UpdateAccountBasicInfoAsync_GoogleLinkedEmailCannotBeReplacedThroughAccountManagement_GoogleLinkedEmailCannotBeReplacedThroughAccountManagement()
+    [TestCategory("UT014-09")]
+    public async Task UpdateAccountBasicInfo_GoogleLinkedUserCanBeRenamed()
     {
         var user = AddUser(code: "U001"); user.GoogleSub = "subject";
         var originalVerifiedAt = user.EmailVerifiedAt;
-        var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
-            Service().UpdateAccountBasicInfoAsync(user.ConnectionCode, "user", new()
-            { FullName = "Changed", Email = "other@example.com", PhoneNumber = "0912345678" }));
+        var result = await Service().UpdateAccountBasicInfoAsync(user.ConnectionCode, "user", new()
+        { FullName = "Changed", Email = "other@example.com" });
 
-        Assert.AreEqual("A Google-linked email cannot be changed through account management.", exception.Message);
+        Assert.IsTrue(result);
         Assert.AreEqual("user@example.com", user.Email);
-        Assert.AreEqual("User", user.FullName);
+        Assert.AreEqual("Changed", user.FullName);
+        Assert.AreEqual("subject", user.GoogleSub);
         Assert.AreEqual(originalVerifiedAt, user.EmailVerifiedAt);
         Assert.IsNull(_devices.Single().RevokedAt);
         Assert.IsNull(_tokens.Single().UsedAt);
-        Assert.AreEqual(0, _work.Commits);
+        Assert.AreEqual(1, _work.Commits);
     }
 
-    // UT014-08 / UT016-09 (Abnormal): email uniqueness is enforced across USER and STAFF domains.
+    // UT014-08 / UT016-09 (Abnormal): email uniqueness is enforced on creation and STAFF edits.
     [TestMethod]
     // Thiết kế nghiệm thu: UTD-17.05-02, UTD-17.07-02.
     [TestCategory("UT205-02")]
@@ -1457,9 +1450,7 @@ public sealed class AccountServiceTests
         Assert.AreEqual(1, _users.Count);
         Assert.AreEqual(1, _staff.Count);
         var staffException = await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().UpdateAccountBasicInfoAsync("STAFF", "staff", new() { FullName = "Staff", Email = "USER@EXAMPLE.COM" }));
-        var userException = await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().UpdateAccountBasicInfoAsync(user.ConnectionCode, "user", new() { FullName = "User", Email = "STAFF@EXAMPLE.COM" }));
         Assert.AreEqual("Email or phone number is already registered.", staffException.Message);
-        Assert.AreEqual("Email or phone number is already registered.", userException.Message);
         Assert.AreEqual("staff@example.com", staff.Email);
         Assert.AreEqual("user@example.com", user.Email);
         Assert.AreEqual(0, _work.Commits);
