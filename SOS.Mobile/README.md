@@ -460,7 +460,7 @@ it does not build, install, change ADB reverse or launch Flutter.
 
 This is a build-computer workflow: Flutter, Android SDK and the registered release
 keystore configured in local `android/key.properties` are required. The release
-certificate SHA-1 is `A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB`.
+certificate SHA-1 is `4D:F6:4D:F7:C9:EE:6A:75:4C:0C:6D:D2:F6:9B:E1:B7:2F:CB:37:F2`.
 Keep `GOOGLE_SERVER_CLIENT_ID` as the Web OAuth client ID. `flutter run --flavor user`
 still uses debug mode and that computer's debug signing certificate. Emulator
 defaults are unchanged; the script supplies the physical-phone URLs explicitly.
