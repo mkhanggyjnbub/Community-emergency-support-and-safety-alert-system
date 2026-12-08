@@ -83,9 +83,6 @@
 .profile-info-item { gap:16px; border-bottom:1px solid var(--border); }
 .profile-info-item .info-value { overflow-wrap:anywhere; min-width:0; }
 .profile-info-item .info-label { flex:none; }
-.profile-page .profile-container { gap:24px; }
-.profile-page .profile-sidebar { flex-basis:290px; }
-.profile-page .profile-main .profile-card { padding:28px; }
 .profile-page .section-header { margin-top:28px; }
 .profile-page .security-icon { padding:0; background:transparent; }
 .profile-page .verified-tag { color:var(--positive); font-size:12px; }
@@ -282,7 +279,6 @@
 
 @media (max-width:1000px) {
   .app-shell .page-content { padding:28px 24px 40px; }
-  .profile-page .profile-sidebar { flex-basis:auto; }
   .auth-surface.login-page .login-layout { grid-template-columns:minmax(0,440px); justify-content:center; }
   .auth-surface.login-page .login-layout::after { display:none; }
 }

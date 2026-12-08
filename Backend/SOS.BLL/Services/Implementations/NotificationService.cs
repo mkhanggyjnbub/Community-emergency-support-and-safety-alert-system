@@ -1644,32 +1644,32 @@ public sealed class NotificationService : INotificationService, IMapModerationNo
             }
         }
 
-        if (notification.NotificationType == NotificationConstants.EmergencyType)
+        if (_pushSender is not null)
         {
             var userIds = notification.NotificationRecipients
                 .Where(item => item.AppUserId.HasValue).Select(item => item.AppUserId!.Value).Distinct().ToArray();
-            var tokens = await _notificationRepository.GetActivePushTokensAsync(userIds, cancellationToken);
-            if (_pushSender is not null)
+            try
             {
-                try
+                var tokens = await _notificationRepository.GetActivePushTokensAsync(userIds, cancellationToken);
+                if (tokens.Count > 0)
                 {
                     var push = await _pushSender.SendEmergencyAsync(tokens, notification.NotificationId,
                         notification.Title, notification.Content,
                         notification.CreatedByStaff?.FullName ?? "Community SOS",
                         notification.CreatedByStaff?.Position ?? "System",
                         notification.CreatedAt,
-                        NotificationConstants.EmergencyType,
+                        notification.NotificationType,
                         cancellationToken, notification.TargetType, notification.TargetId);
                     if (push.FailedCount > 0)
-                        _logger.LogWarning("Emergency notification {NotificationId}: {AcceptedCount} push requests accepted and {FailedCount} failed. FCM acceptance does not confirm device receipt.",
+                        _logger.LogWarning("Managed notification {NotificationId}: {AcceptedCount} push requests accepted and {FailedCount} failed. FCM acceptance does not confirm device receipt.",
                             notification.NotificationId, push.AcceptedCount, push.FailedCount);
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    _logger.LogWarning(exception,
-                        "Emergency notification {NotificationId} remains in the inbox, but push dispatch could not be requested.",
-                        notification.NotificationId);
-                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(exception,
+                    "Managed notification {NotificationId} remains in the inbox, but push dispatch could not be requested.",
+                    notification.NotificationId);
             }
         }
 

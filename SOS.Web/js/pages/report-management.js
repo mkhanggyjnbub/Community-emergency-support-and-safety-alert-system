@@ -98,18 +98,13 @@ export function openReportDetail(id, onSaved = () => {}, { readOnly = false } = 
       let aiNote;
       if (detail.aiAnalysis) {
         const ai = detail.aiAnalysis;
-        const recommendations = {
-          confirm: 'AI suggests confirming the violation',
-          review: 'Staff review recommended',
-          reject: 'AI automatically rejected this report',
-        };
         aiNote = node('section', null, 'report-ai-note');
         aiNote.append(node('h4', 'AI assessment'),
-          node('p', recommendations[ai.recommendation] || 'Staff review recommended'),
+          node('p', 'Authorized staff make the final decision.'),
           node('p', `Match score ${ai.matchScore}% · Confidence ${(ai.confidence * 100).toFixed(1)}%`),
           node('p', ai.explanation, 'report-detail-text'));
         if (ai.sufficientEvidence === false) {
-          aiNote.append(node('p', 'AI did not receive enough evidence to conclude this report.', 'account-hint'));
+          aiNote.append(node('p', 'AI had insufficient evidence to assess the allegation.', 'account-hint'));
         }
       } else if (['comment', 'checkpoint', 'dangerous_route', 'danger_zone', 'sos'].includes(detail.target.type) && r.status === 'pending') {
         aiNote = node('p', 'No Gemini assessment available. Review this report manually.', 'account-hint');

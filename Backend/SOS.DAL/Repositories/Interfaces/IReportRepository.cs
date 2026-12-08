@@ -16,7 +16,7 @@ public interface IReportRepository : IGenericRepository<Report>
         string? status, int page, int pageSize, CancellationToken cancellationToken);
     Task<ReportParticipantData?> GetParticipantAsync(Guid reportId, string participant, CancellationToken cancellationToken);
     Task<ReportAiAnalysisData?> GetAiAnalysisAsync(Guid reportId, CancellationToken cancellationToken);
-    Task<bool> SaveAiAnalysisAsync(Guid reportId, ReportModerationTarget expectedTarget,
+    Task SaveAiAnalysisAsync(Guid reportId, ReportModerationTarget expectedTarget,
         ReportAiAnalysisData assessment, CancellationToken cancellationToken);
     Task<Guid?> GetSupporterReportSosIdAsync(Report report, CancellationToken cancellationToken);
     Task<Report?> GetDetailAsync(Guid reportId, CancellationToken cancellationToken);

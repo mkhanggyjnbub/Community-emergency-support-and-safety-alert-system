@@ -110,14 +110,11 @@ public sealed class ReportServiceTests
     }
 
     [TestMethod]
-    [DataRow(100d, true, "confirm", "pending")]
-    [DataRow(95d, true, "confirm", "pending")]
-    [DataRow(94.9d, true, "review", "pending")]
-    [DataRow(50d, true, "review", "pending")]
-    [DataRow(49.9d, true, "reject", "invalid")]
-    [DataRow(0d, false, "review", "pending")]
-    public async Task CreateComment_AssessesOnceAfterInsert(double score, bool sufficient,
-        string recommendation, string status)
+    [DataRow(100d, true)]
+    [DataRow(50d, true)]
+    [DataRow(0d, true)]
+    [DataRow(0d, false)]
+    public async Task CreateComment_AssessesAfterInsertAndLeavesReportPending(double score, bool sufficient)
     {
         PublishedComment();
         VisibleTarget("checkpoint");
@@ -136,16 +133,14 @@ public sealed class ReportServiceTests
         moderation.Setup(client => client.AnalyzeAsync("Reason", "Spam", CommentForModeration, It.IsAny<CancellationToken>()))
             .Callback(() => Assert.IsTrue(inserted))
             .ReturnsAsync(new ReportModerationAssessment((decimal)score, 0.9m, sufficient, "Assessment", "model"));
-        _reports.Setup(r => r.SaveAiAnalysisAsync(id, CommentForModeration, It.IsAny<ReportAiAnalysisData>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(recommendation == "reject");
-
         var result = await Service(moderation: moderation.Object, behaviors: behavior.Object)
             .CreateAsync(_userId, new("comment", _targetId, "Reason") { BehaviorId = behaviorId }, default);
 
-        Assert.AreEqual(status, result.Status);
+        Assert.AreEqual("pending", result.Status);
         moderation.Verify(client => client.AnalyzeAsync("Reason", "Spam", CommentForModeration, It.IsAny<CancellationToken>()), Times.Once);
         _reports.Verify(r => r.SaveAiAnalysisAsync(id, CommentForModeration,
-            It.Is<ReportAiAnalysisData>(a => a.MatchScore == (decimal)score && a.Recommendation == recommendation),
+            It.Is<ReportAiAnalysisData>(a => a.MatchScore == (decimal)score && a.SufficientEvidence == sufficient
+                && a.Recommendation == "review"),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -189,17 +184,14 @@ public sealed class ReportServiceTests
         var providerReason = isSos ? "SOS report submitted" : "Reason";
         moderation.Setup(client => client.AnalyzeAsync(providerReason, "False information", target, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ReportModerationAssessment(10, 0.99m, true, "Assessment", "model"));
-        _reports.Setup(r => r.SaveAiAnalysisAsync(reportId, target, It.IsAny<ReportAiAnalysisData>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(!isSos);
-
         var result = await Service(userType: isSos ? "Supporter" : "Customer", moderation: moderation.Object, behaviors: behavior.Object)
             .CreateAsync(_userId, new(type, _targetId, "Reason") { BehaviorId = behaviorId }, default);
 
-        Assert.AreEqual(isSos ? "pending" : "invalid", result.Status);
+        Assert.AreEqual("pending", result.Status);
         moderation.Verify(client => client.AnalyzeAsync(providerReason, "False information", target, It.IsAny<CancellationToken>()), Times.Once);
         _reports.Verify(r => r.SaveAiAnalysisAsync(reportId, target,
             It.Is<ReportAiAnalysisData>(assessment => assessment.SufficientEvidence == !isSos
-                && assessment.Recommendation == (isSos ? "review" : "reject")), It.IsAny<CancellationToken>()), Times.Once);
+                && assessment.Recommendation == "review"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]

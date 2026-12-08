@@ -14,7 +14,17 @@ internal static class AccountRules
         ? type.ToLowerInvariant() : throw new RequestValidationException("Invalid account type.");
     internal static void Profile(string? name, string? email, string? phone, List<string> errors)
     {
+        FullName(name, errors);
+        Contact(email, phone, errors);
+    }
+
+    internal static void FullName(string? name, List<string> errors)
+    {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 150) errors.Add("Full name must contain 1 to 150 characters.");
+    }
+
+    internal static void Contact(string? email, string? phone, List<string> errors)
+    {
         if (string.IsNullOrWhiteSpace(email) || email.Trim().Length > 254 || !new EmailAddressAttribute().IsValid(email.Trim())) errors.Add("Email is not valid.");
         if (!string.IsNullOrWhiteSpace(phone) && (phone.Length > 20 || !Regex.IsMatch(phone.Trim(), @"^\+?[0-9][0-9 ]{7,18}[0-9]$"))) errors.Add("Phone number is not valid.");
     }
@@ -49,9 +59,7 @@ public sealed class UpdateAccountBasicInfoRequestValidator : RequestValidator<Up
 {
     protected override void Validate(UpdateAccountBasicInfoRequest request, List<string> errors)
     {
-        AccountRules.Profile(request.FullName, request.Email, request.PhoneNumber, errors);
-        if (request.Gender?.Length > 20 || request.Address?.Length > 1000) errors.Add("Gender or address exceeds the allowed length.");
-        if (request.DateOfBirth > DateOnly.FromDateTime(DateTime.UtcNow)) errors.Add("Date of birth cannot be in the future.");
+        AccountRules.FullName(request.FullName, errors);
     }
 }
 public sealed class UpdateAccountStatusRequestValidator : RequestValidator<UpdateAccountStatusRequest>

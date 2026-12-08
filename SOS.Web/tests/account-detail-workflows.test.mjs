@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { showNotice } from "../js/components/systemDialog.js";
 import { init } from "../js/pages/user-detail.js";
 import { accountService } from "../js/services/accountService.js";
 import { credibilityService } from "../js/services/credibilityService.js";
@@ -10,8 +11,9 @@ import { supporterPerformanceService } from "../js/services/supporterPerformance
 vi.mock("../js/components/accountStatusActions.js", () => ({
   mountAccountStatusActions: vi.fn(),
 }));
+vi.mock("../js/components/systemDialog.js", () => ({ showNotice: vi.fn() }));
 vi.mock("../js/services/accountService.js", () => ({
-  accountService: { requireAccess: vi.fn(), getAccountDetail: vi.fn() },
+  accountService: { requireAccess: vi.fn(), getAccountDetail: vi.fn(), updateAccountBasicInfo: vi.fn() },
 }));
 vi.mock("../js/services/credibilityService.js", () => ({
   credibilityService: {
@@ -92,4 +94,31 @@ test("account page rejects denied verification before requesting any profile dat
   await init();
   expect(byId("loadingIndicator").textContent).toContain("Access denied");
   expect(accountService.getAccountDetail).not.toHaveBeenCalled();
+});
+
+test("Administrator can edit a user's name and submits only the trimmed name", async () => {
+  accountService.requireAccess.mockResolvedValue({ role: "Administrator", userId: "admin" });
+  accountService.getAccountDetail.mockResolvedValue({ ...account, phoneNumber: "0912345678" });
+  accountService.updateAccountBasicInfo.mockResolvedValue(true);
+  showNotice.mockReturnValue(new Promise(() => {}));
+  await init();
+
+  byId("btnEditProfile").click();
+  expect(byId("editProfileTitle").textContent).toBe("Edit Name");
+  expect(byId("editContactFields").hidden).toBe(true);
+  expect(byId("editEmail").disabled).toBe(true);
+  expect(byId("editFullName").value).toBe(account.fullName);
+
+  byId("editFullName").value = "  ";
+  byId("saveEditProfile").click();
+  expect(accountService.updateAccountBasicInfo).not.toHaveBeenCalled();
+
+  byId("editFullName").value = " Nguyễn Minh Anh ";
+  byId("saveEditProfile").click();
+  await vi.waitFor(() => expect(showNotice).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Name updated", tone: "success" }),
+  ));
+  expect(accountService.updateAccountBasicInfo).toHaveBeenCalledExactlyOnceWith(
+    account.code, "user", { fullName: "Nguyễn Minh Anh" },
+  );
 });

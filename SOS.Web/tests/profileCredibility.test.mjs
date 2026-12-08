@@ -238,6 +238,10 @@ test("profile links open separate credibility and Support Point pages", async ()
   const credibilityPage = await readFile(new URL("../pages/profile/credibility_management.html", import.meta.url), "utf8");
   const supportPage = await readFile(new URL("../pages/profile/support_point_management.html", import.meta.url), "utf8");
   const navbar = await readFile(new URL("../components/layout/navbar.html", import.meta.url), "utf8");
+  const summary = profile.slice(
+    profile.indexOf('class="profile-sidebar"'),
+    profile.indexOf('class="profile-main"'),
+  );
   const screen = credibilityPage.slice(
     credibilityPage.indexOf('id="userCredibilityPanel"'),
     credibilityPage.indexOf('id="credibilityRestoreDialog"'),
@@ -248,8 +252,9 @@ test("profile links open separate credibility and Support Point pages", async ()
   assert.match(profile, /class="profile-info-action__arrow"/);
   assert.match(profile, /title="View credibility details"/);
   assert.match(profile, /title="View Support Points and performance"/);
-  assert.ok(profile.indexOf('id="itemCredibilityScore"') < profile.indexOf('id="profileEmail"'));
-  assert.ok(profile.indexOf('id="itemSupportPoints"') < profile.indexOf('id="profileEmail"'));
+  assert.match(summary, /id="avatarImage"[\s\S]*id="itemCredibilityScore"[\s\S]*id="itemSupportPoints"/);
+  assert.doesNotMatch(summary, /Email|Phone/);
+  assert.match(profile, /id="profileForm"[\s\S]*id="commonEmail"[\s\S]*id="contactPhone"/);
   assert.equal((screen.match(/role="tab"/g) ?? []).length, 6);
   assert.match(screen, /data-credibility-tab="currentCredibility">Current score</);
   assert.doesNotMatch(screen, /supporterPerformance|supportPointHistory|supportPointRestore/);
