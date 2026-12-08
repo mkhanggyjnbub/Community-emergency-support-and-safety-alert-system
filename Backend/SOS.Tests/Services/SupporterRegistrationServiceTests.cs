@@ -13,8 +13,11 @@ namespace SOS.Tests.Services;
 public sealed class SupporterRegistrationServiceTests
 {
     [TestMethod]
-    public async Task SubmissionNotifiesOnlyActiveDispatchersAndDuplicateDoesNotNotify()
+    [TestCategory("UT341-03")]
+    public async Task UT341_03_CreateAsync_SubmitAndDuplicate_NotifiesActiveDispatcherOnce()
     {
+        // Chức năng và mục đích: RegisterAsSupporter_SubmitAndDuplicate_NotifiesActiveDispatcherOnce; kiểm tra khi Customer hợp lệ và danh sách staff có trạng thái khác nhau.
+        // Arrange: Customer hợp lệ và danh sách staff có trạng thái khác nhau. Act: gửi đơn rồi gửi trùng. Assert: chỉ Dispatcher active nhận thông báo một lần.
         var dispatcher = Guid.NewGuid(); var notices = new Mock<INotificationRepository>();
         var realtime = new Mock<SOS.BLL.Services.Interfaces.INotificationRealtimePublisher>();
         staff.Setup(s => s.GetStaffsAsync("Dispatcher", "active", null, It.IsAny<CancellationToken>())).ReturnsAsync([
@@ -36,9 +39,24 @@ public sealed class SupporterRegistrationServiceTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
-    public async Task ReviewNotifiesApplicantWithCongratulationsOrRejectionReason(bool approve)
+    [TestCategory("UT344-02")]
+    public async Task UT344_02_ReviewAsync_ApprovedApplication_NotifiesApplicant()
+    {
+        // Chức năng và mục đích: xét duyệt đơn được chấp thuận và gửi đúng thông báo.
+        // Arrange: đơn pending và Dispatcher hợp lệ. Act: duyệt chấp thuận. Assert: chỉ người nộp nhận thông báo chúc mừng một lần.
+        await ReviewNotifiesApplicantWithCongratulationsOrRejectionReason(true);
+    }
+
+    [TestMethod]
+    [TestCategory("UT344-03")]
+    public async Task UT344_03_ReviewAsync_RejectedApplication_NotifiesReason()
+    {
+        // Chức năng và mục đích: xét duyệt từ chối đơn và gửi lý do.
+        // Arrange: đơn pending và Dispatcher hợp lệ. Act: từ chối. Assert: chỉ người nộp nhận lý do một lần.
+        await ReviewNotifiesApplicantWithCongratulationsOrRejectionReason(false);
+    }
+
+    private async Task ReviewNotifiesApplicantWithCongratulationsOrRejectionReason(bool approve)
     {
         var actor = Guid.NewGuid(); var notices = new Mock<INotificationRepository>();
         var realtime = new Mock<SOS.BLL.Services.Interfaces.INotificationRealtimePublisher>();
@@ -79,23 +97,30 @@ public sealed class SupporterRegistrationServiceTests
             performance.Object, notices, realtime, credibilityPolicy: policy, lifecycle: lifecycle.Object);
     }
     [TestMethod]
-    [TestCategory("UT161-C01")]
-    public async Task VerifiedCustomerCreatesPendingApplicationWithoutChangingRole()
+    [TestCategory("UT341-01")]
+    public async Task UT341_01_CreateAsync_VerifiedCustomer_CreatesPendingApplication()
     {
+        // Chức năng và mục đích: RegisterAsSupporter_VerifiedCustomer_CreatesPendingApplication; kiểm tra khi Customer đã xác minh eKYC.
+        // Arrange: Customer đã xác minh eKYC. Act: gửi đơn đăng ký. Assert: đơn pending và vai trò Customer giữ nguyên.
         var result = await Service().CreateAsync(user.AppUserId,new("  Help nearby people  "),default);
         Assert.AreEqual("pending",result.Status); Assert.AreEqual("Help nearby people",result.Reason); Assert.AreEqual("Customer",user.UserType);
         registrations.Verify(r=>r.Add(It.Is<SupporterRegistration>(s=>s.AppUserId==user.AppUserId && s.Status=="pending" && s.ReviewedByStaffId==null)),Times.Once);
     }
     [TestMethod]
-    [TestCategory("UT161-C02")]
-    public async Task UnverifiedCustomerCannotApply()
+    [TestCategory("UT341-02")]
+    public async Task UT341_02_CreateAsync_UnverifiedCustomer_RejectsApplication()
     {
+        // Chức năng và mục đích: RegisterAsSupporter_UnverifiedCustomer_RejectsApplication; kiểm tra khi Customer chưa xác minh eKYC.
+        // Arrange: Customer chưa xác minh eKYC. Act: gửi đơn. Assert: bị từ chối và không lưu đơn.
         await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>Service(false).CreateAsync(user.AppUserId,new(null),default));
         registrations.Verify(r=>r.Add(It.IsAny<SupporterRegistration>()),Times.Never);
     }
     [TestMethod]
-    public async Task CustomerBelowFiftyCannotApplyAndStateDisablesApplication()
+    [TestCategory("UT343-01")]
+    public async Task UT343_01_GetStateAsyncCreateAsync_LowCredibility_DisablesApplication()
     {
+        // Chức năng và mục đích: ViewSupporterRegistrationStatus_LowCredibility_DisablesApplication; kiểm tra khi Customer có Credibility Score 49.
+        // Arrange: Customer có Credibility Score 49. Act: xem trạng thái rồi gửi đơn. Assert: không thể đăng ký và không lưu đơn.
         user.CredibilityScore = 49;
         var service = Service(policy: new CredibilityAccessPolicy());
 
@@ -105,16 +130,22 @@ public sealed class SupporterRegistrationServiceTests
         registrations.Verify(r => r.Add(It.IsAny<SupporterRegistration>()), Times.Never);
     }
     [TestMethod]
-    public async Task PendingAndSupporterAccountsCannotCreateAnotherApplication()
+    [TestCategory("UT341-04")]
+    public async Task UT341_04_CreateAsync_PendingOrSupporter_RejectsDuplicate()
     {
+        // Chức năng và mục đích: RegisterAsSupporter_PendingOrSupporter_RejectsDuplicate; kiểm tra khi đã có đơn pending hoặc đã là Supporter.
+        // Arrange: đã có đơn pending hoặc đã là Supporter. Act: gửi đơn mới. Assert: bị từ chối và không thêm đơn.
         await Assert.ThrowsExactlyAsync<ConflictException>(()=>Service(true,true).CreateAsync(user.AppUserId,new(null),default));
         user.UserType="Supporter";
         await Assert.ThrowsExactlyAsync<ConflictException>(()=>Service().CreateAsync(user.AppUserId,new(null),default));
         registrations.Verify(r=>r.Add(It.IsAny<SupporterRegistration>()),Times.Never);
     }
     [TestMethod]
-    public async Task RejectedApplicationCanBeResubmittedButOversizedReasonCannot()
+    [TestCategory("UT343-02")]
+    public async Task UT343_02_GetStateAsyncCreateAsync_RejectedAndLongReason_AllowsOnlyValidResubmit()
     {
+        // Chức năng và mục đích: RegisterAsSupporter_RejectedAndLongReason_AllowsOnlyValidResubmit; kiểm tra khi đơn cũ bị từ chối.
+        // Arrange: đơn cũ bị từ chối. Act: gửi lý do 1001 ký tự rồi gửi lý do hợp lệ. Assert: từ chối lý do quá dài; đơn hợp lệ pending.
         var service=Service();
         registrations.Setup(r=>r.LatestAsync(user.AppUserId,It.IsAny<CancellationToken>())).ReturnsAsync(new SupporterRegistration { Status="rejected" });
         Assert.IsTrue((await service.GetStateAsync(user.AppUserId,default)).CanApply);
@@ -123,8 +154,11 @@ public sealed class SupporterRegistrationServiceTests
     }
 
     [TestMethod]
-    public async Task EligibleDemotedCustomerCreatesReinstatementApplicationLinkedToJsonEvent()
+    [TestCategory("UT341-05")]
+    public async Task UT341_05_CreateAsync_EligibleDemotedCustomer_LinksReinstatementEvent()
     {
+        // Chức năng và mục đích: RegisterAsSupporter_EligibleDemotedCustomer_LinksReinstatementEvent; kiểm tra khi Customer từng bị demote hơn 30 ngày và điểm đạt 80.
+        // Arrange: Customer từng bị demote hơn 30 ngày và điểm đạt 80. Act: gửi đơn phục hồi. Assert: đơn reinstatement giữ tham chiếu sự kiện demotion.
         user.UserType = "Customer";
         user.SupporterStatus = "demoted";
         user.CredibilityScore = 80;
@@ -152,8 +186,11 @@ public sealed class SupporterRegistrationServiceTests
     }
 
     [TestMethod]
-    public async Task DemotedCustomerBeforeCooldownCannotReapply()
+    [TestCategory("UT343-03")]
+    public async Task UT343_03_GetStateAsyncCreateAsync_CooldownActive_DisablesReapplication()
     {
+        // Chức năng và mục đích: ViewSupporterRegistrationStatus_CooldownActive_DisablesReapplication; kiểm tra khi Customer bị demote chưa đủ 30 ngày.
+        // Arrange: Customer bị demote chưa đủ 30 ngày. Act: xem trạng thái rồi nộp lại. Assert: không thể nộp đơn trong thời gian chờ.
         user.UserType = "Customer";
         user.SupporterStatus = "demoted";
         user.CredibilityScore = 100;
@@ -172,16 +209,21 @@ public sealed class SupporterRegistrationServiceTests
             Service().CreateAsync(user.AppUserId, new(null), default));
     }
     [TestMethod]
-    public async Task InactiveAccountCannotApply()
+    [TestCategory("UT341-06")]
+    public async Task UT341_06_CreateAsync_InactiveAccount_RejectsApplication()
     {
+        // Chức năng và mục đích: RegisterAsSupporter_InactiveAccount_RejectsApplication; kiểm tra khi tài khoản bị suspended.
+        // Arrange: tài khoản bị suspended. Act: gửi đơn. Assert: bị từ chối.
         user.Status="suspended";
         await Assert.ThrowsExactlyAsync<ForbiddenException>(()=>Service().CreateAsync(user.AppUserId,new(null),default));
     }
 
     [TestMethod]
-    [TestCategory("UT161-C03")]
-    public async Task DispatcherApprovalPromotesAndRevokesOldRoleSessionsOnlyOnce()
+    [TestCategory("UT344-01")]
+    public async Task UT344_01_ReviewAsync_DispatcherApproval_PromotesAndRevokesOnce()
     {
+        // Chức năng và mục đích: ReviewSupporterRegistration_DispatcherApproval_PromotesAndRevokesOnce; kiểm tra khi đơn pending và Dispatcher hoạt động.
+        // Arrange: đơn pending và Dispatcher hoạt động. Act: duyệt rồi duyệt lại. Assert: đổi vai trò, cấp điểm và thu hồi phiên đúng một lần.
         var service=Service(); var admin=Guid.NewGuid();
         staff.Setup(r=>r.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff,bool>>>(),It.IsAny<CancellationToken>())).ReturnsAsync(new Staff { StaffId=admin,Position="Dispatcher",Status="active" });
         var row=new SupporterRegistration { RegistrationId=Guid.NewGuid(),AppUserId=user.AppUserId,Status="pending" };
@@ -196,8 +238,11 @@ public sealed class SupporterRegistrationServiceTests
     }
 
     [TestMethod]
-    public async Task DispatcherApprovalOfReinstatementSkipsInitialGrant()
+    [TestCategory("UT344-04")]
+    public async Task UT344_04_ReviewAsync_ReinstatementApproval_SkipsInitialGrant()
     {
+        // Chức năng và mục đích: ReviewSupporterRegistration_ReinstatementApproval_SkipsInitialGrant; kiểm tra khi đơn reinstatement hợp lệ.
+        // Arrange: đơn reinstatement hợp lệ. Act: Dispatcher duyệt và duyệt lại. Assert: khôi phục một lần, không cấp điểm khởi tạo lần nữa.
         user.SupporterStatus = "demoted";
         user.CredibilityScore = 100;
         var dispatcherId = Guid.NewGuid();
@@ -234,8 +279,11 @@ public sealed class SupporterRegistrationServiceTests
             It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
     [TestMethod]
-    public async Task AdministratorCannotReviewAndRejectionRequiresReason()
+    [TestCategory("UT344-05")]
+    public async Task UT344_05_ReviewAsync_AdminAndMissingReason_RejectsInvalidReview()
     {
+        // Chức năng và mục đích: ReviewSupporterRegistration_AdminAndMissingReason_RejectsInvalidReview; kiểm tra khi đơn pending, Administrator và Dispatcher.
+        // Arrange: đơn pending, Administrator và Dispatcher. Act: thử duyệt sai quyền, thiếu lý do, rồi từ chối hợp lệ. Assert: chỉ Dispatcher với lý do được từ chối đơn; không thu hồi phiên.
         var service=Service();var actor=Guid.NewGuid();
         var row=new SupporterRegistration { RegistrationId=Guid.NewGuid(),AppUserId=user.AppUserId,Status="pending" };
         registrations.Setup(r=>r.FindAsync(row.RegistrationId,It.IsAny<bool>(),It.IsAny<CancellationToken>())).ReturnsAsync(row);
@@ -248,16 +296,22 @@ public sealed class SupporterRegistrationServiceTests
         devices.Verify(r=>r.RevokeAllAsync(It.IsAny<Guid>(),It.IsAny<bool>(),It.IsAny<DateTime>(),It.IsAny<CancellationToken>()),Times.Never);
     }
     [TestMethod]
-    public async Task ApplicationDetailIsScopedToOwnerAndFiltersAreValidated()
+    [TestCategory("UT342-01")]
+    public async Task UT342_01_DetailAsyncListAsync_WrongOwnerAndFilter_RejectsRequest()
     {
+        // Chức năng và mục đích: ViewSupporterRegistrationRequests_WrongOwnerAndFilter_RejectsRequest; kiểm tra khi yêu cầu chi tiết không thuộc chủ và bộ lọc sai.
+        // Arrange: yêu cầu chi tiết không thuộc chủ và bộ lọc sai. Act: xem chi tiết, lọc danh sách. Assert: không lộ chi tiết; bộ lọc sai bị từ chối.
         var service=Service();var id=Guid.NewGuid();var owner=Guid.NewGuid();
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(()=>service.DetailAsync(id,owner,default));
         registrations.Verify(r=>r.DetailAsync(id,owner,It.IsAny<CancellationToken>()),Times.Once);
         await Assert.ThrowsExactlyAsync<RequestValidationException>(()=>service.ListAsync("unknown",null,1,20,default));
     }
     [TestMethod]
-    public void DetailAndListProjectionUsesExistingTablesAndTranslatesToSql()
+    [TestCategory("UT381-01")]
+    public void UT381_01_SupporterRegistrationRepositoryInfo_PendingQuery_TranslatesToSql()
     {
+        // Chức năng và mục đích: ViewSupporterRegistrationRequests_PendingQuery_TranslatesToSql; kiểm tra khi truy vấn đơn pending trên Npgsql provider không kết nối DB.
+        // Arrange: truy vấn đơn pending trên Npgsql provider không kết nối DB. Act: dịch truy vấn danh sách và chi tiết. Assert: SQL chứa bảng đăng ký, EXISTS và LEFT JOIN.
         using var db=new SOS.DAL.Database.SosDbContext(new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<SOS.DAL.Database.SosDbContext>().UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused",o=>o.UseNetTopologySuite()).Options);
         var query=new SOS.DAL.Repositories.Implementations.SupporterRegistrationRepository(db).Info().Where(x=>x.Registration.Status=="pending").OrderBy(x=>x.Registration.SubmittedAt).Take(20);
         var sql=query.ToQueryString();StringAssert.Contains(sql,"supporter_registration");StringAssert.Contains(sql,"EXISTS");StringAssert.Contains(sql,"LEFT JOIN");

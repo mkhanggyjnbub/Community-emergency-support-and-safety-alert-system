@@ -14,9 +14,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('UT152-C01 saves notification preferences from SOS settings', (
+  // Thiết kế nghiệm thu: UTD-05.04-01.
+  testWidgets('[UT152-01] SettingSOS_ChangedPreferences_PersistsSelectedValues', (
     tester,
   ) async {
+    // Arrange: người dùng đang đăng nhập với cài đặt SOS mặc định.
     final sessionRepository = _FakeSessionRepository();
     final sessionProvider = SessionProvider(sessionRepository);
     final sosProvider = SosProvider(_UnusedSosRepository(), LocationService());
@@ -40,6 +42,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Act: đổi ba tùy chọn và lưu cấu hình SOS.
     final supporterSwitch = find.byKey(
       const Key('sos-notify-supporters-switch'),
     );
@@ -82,6 +85,7 @@ void main() {
     await tester.tap(saveButton);
     await tester.pumpAndSettle();
 
+    // Assert: kho phiên nhận đúng giá trị mới của từng tùy chọn.
     expect(sessionRepository.notifyContacts, isFalse);
     expect(sessionRepository.notifySafetyCircle, isTrue);
     expect(sessionRepository.useContactSettings, isFalse);

@@ -14,8 +14,11 @@ namespace SOS.Tests.Services;
 public sealed class DispatcherRescueServiceTests
 {
     [TestMethod]
-    public async Task GetAdditionalRequestsAsync_ReturnsNewestRequestsWithDispatcherContext()
+    [TestCategory("UT224-01")]
+    public async Task UT224_01_GetAdditionalRequestsAsync_ActiveRequest_ReturnsDispatcherContext()
     {
+        // Chức năng và mục đích: Dispatcher xem yêu cầu cứu hộ bổ sung đang active.
+        // Arrange: yêu cầu cần hai Supporter, một đã nhận. Act: xem danh sách. Assert: đúng SOS, người yêu cầu, mức nguy hiểm và số đã nhận.
         var sosId = Guid.CreateVersion7();
         var supporterId = Guid.CreateVersion7();
         var sosRequests = new Mock<ISosRequestRepository>();
@@ -66,7 +69,8 @@ public sealed class DispatcherRescueServiceTests
     }
 
     [TestMethod]
-    public async Task InvitationUsesPendingAssignmentAndRetryReturnsSameAssignment()
+    [TestCategory("UT226-01")]
+    public async Task UT226_01_InviteSupporterAsync_InvitationUsesPendingAssignmentAndRetryReturnsSameAssignment_InvitationUsesPendingAssignmentAndRetryReturnsSameAssignment()
     {
         var sosId = Guid.NewGuid(); var owner = Guid.NewGuid(); var dispatcher = Guid.NewGuid();
         var coordination = new Mock<ISupporterCoordinationService>();
@@ -84,7 +88,8 @@ public sealed class DispatcherRescueServiceTests
     }
 
     [TestMethod]
-    public async Task CandidatesRejectMissingStaleFutureGpsBusyAndSelfAndSortEligibleNearestFirst()
+    [TestCategory("UT225-02")]
+    public async Task UT225_02_GetSupportersAsync_CandidatesRejectMissingStaleFutureGpsBusyAndSelfAndSortEligibleNearestFirst_CandidatesRejectMissingStaleFutureGpsBusyAndSelfAndSortEligibleNearestFirst()
     {
         var sosId = Guid.NewGuid(); var requester = Guid.NewGuid(); var near = Supporter(106.001); var far = Supporter(106.02);
         var missing = Supporter(106); missing.SupportLocation = null;
@@ -109,7 +114,8 @@ public sealed class DispatcherRescueServiceTests
     }
 
     [TestMethod]
-    public async Task CandidatesIncludeDeclinedResponsesBeyondFirstRepositoryPage()
+    [TestCategory("UT225-01")]
+    public async Task UT225_01_GetSupportersAsync_CandidatesIncludeDeclinedResponsesBeyondFirstRepositoryPage_CandidatesIncludeDeclinedResponsesBeyondFirstRepositoryPage()
     {
         var sosId = Guid.NewGuid(); var supporter = Supporter(106.001);
         var users = new Mock<IUserRepository>(); var sos = new Mock<ISosRequestRepository>(); var rescues = new Mock<IRescueRepository>();
@@ -131,7 +137,8 @@ public sealed class DispatcherRescueServiceTests
     }
 
     [TestMethod]
-    public async Task ProbationSupporterIsExposedOnlyAsDispatcherRecoveryCandidate()
+    [TestCategory("UT225-03")]
+    public async Task UT225_03_GetSupportersAsync_ProbationSupporterIsExposedOnlyAsDispatcherRecoveryCandidate_ProbationSupporterIsExposedOnlyAsDispatcherRecoveryCandidate()
     {
         var sosId = Guid.NewGuid();
         var probation = Supporter(106.001);

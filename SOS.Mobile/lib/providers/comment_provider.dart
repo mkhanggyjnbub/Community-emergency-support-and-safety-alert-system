@@ -272,7 +272,7 @@ class CommentProvider extends ChangeNotifier {
       final created = await _repository.create(current, content);
       if (revision != _revision || target?.key != current.key) return false;
       if (created.status != 'published') {
-        _startCommentCooldown(created.cooldownSeconds ?? 3);
+        _startCommentCooldown(created.cooldownSeconds ?? 10);
         errorMessage =
             'Your comment was saved but hidden for violating community guidelines.';
         return true;
@@ -316,7 +316,7 @@ class CommentProvider extends ChangeNotifier {
           : (totalCount + pageSize - 1) ~/ pageSize;
       if (hadLoadedAllComments) currentPage = totalPages;
       _paginationNeedsSync = _pendingCreatedCommentIds.isNotEmpty;
-      _startCommentCooldown(created.cooldownSeconds ?? 3);
+      _startCommentCooldown(created.cooldownSeconds ?? 10);
       isSubmitting = false;
       errorMessage = null;
       _notify();

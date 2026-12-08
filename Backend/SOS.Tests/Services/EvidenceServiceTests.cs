@@ -14,7 +14,7 @@ public sealed class EvidenceServiceTests
 {
     [TestMethod]
     [TestCategory("UT034-02")]
-    public async Task CreatePinAsync_RejectsPinThatIsNotExactlySixDigits()
+    public async Task UT034_02_CreatePinAsync_CreatePinAsyncRejectsPinThatIsNotExactlySixDigits_CreatePinAsyncRejectsPinThatIsNotExactlySixDigits()
     {
         var service = new EvidenceService(
             new EvidenceRepositoryStub(),
@@ -29,12 +29,13 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
+    // Thiết kế nghiệm thu: UTD-08.03-01, gồm cả năm dòng dữ liệu kiểm thử.
     [TestCategory("BR123-01")]
-    [DataRow("000000", true)]
-    [DataRow("12345", false)]
-    [DataRow("1234567", false)]
-    [DataRow("12345a", false)]
-    [DataRow("١٢٣٤٥٦", false)]
+    [DataRow("000000", true, DisplayName = "UT034_06_CreatePinAsync_CreatePinAsyncAcceptsExactlySixAsciiDigits000000True_CreatePinAsyncAcceptsExactlySixAsciiDigits")]
+    [DataRow("12345", false, DisplayName = "UT034_07_CreatePinAsync_CreatePinAsyncAcceptsExactlySixAsciiDigits12345False_CreatePinAsyncAcceptsExactlySixAsciiDigits")]
+    [DataRow("1234567", false, DisplayName = "UT034_08_CreatePinAsync_CreatePinAsyncAcceptsExactlySixAsciiDigits1234567False_CreatePinAsyncAcceptsExactlySixAsciiDigits")]
+    [DataRow("12345a", false, DisplayName = "UT034_09_CreatePinAsync_CreatePinAsyncAcceptsExactlySixAsciiDigits12345aFalse_CreatePinAsyncAcceptsExactlySixAsciiDigits")]
+    [DataRow("١٢٣٤٥٦", false, DisplayName = "UT034_10_CreatePinAsync_CreatePinAsyncAcceptsExactlySixAsciiDigitsFalse_CreatePinAsyncAcceptsExactlySixAsciiDigits")]
     public async Task CreatePinAsync_AcceptsExactlySixAsciiDigits(
         string pin, bool accepted)
     {
@@ -64,7 +65,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT034-01")]
-    public async Task CreatePinAsync_StoresBcryptHashInsteadOfPlainPin()
+    public async Task UT034_01_CreatePinAsync_CreatePinAsyncStoresBcryptHashInsteadOfPlainPin_CreatePinAsyncStoresBcryptHashInsteadOfPlainPin()
     {
         var repository = new EvidenceRepositoryStub { UserExists = true };
         var service = new EvidenceService(
@@ -85,7 +86,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT034-03")]
-    public async Task CreatePinAsync_WhenPinAlreadyExists_RejectsWithoutReplacingHash()
+    public async Task UT034_03_CreatePinAsync_WhenPinAlreadyExists_RejectsWithoutReplacingHash()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -103,7 +104,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT034-04")]
-    public async Task CreatePinAsync_WithMismatchedConfirmation_RejectsBeforeRepositoryLookup()
+    public async Task UT034_04_CreatePinAsync_WithMismatchedConfirmation_RejectsBeforeRepositoryLookup()
     {
         var repository = new EvidenceRepositoryStub { UserExists = true };
         var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
@@ -119,7 +120,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT034-05")]
-    public async Task CreatePinAsync_WhenUserDoesNotExist_ThrowsWithoutSaving()
+    public async Task UT034_05_CreatePinAsync_WhenUserDoesNotExist_ThrowsWithoutSaving()
     {
         var repository = new EvidenceRepositoryStub { UserExists = false };
         var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
@@ -134,7 +135,8 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
-    public async Task SetAccessAsync_CannotTurnOffInitializedEvidence()
+    [TestCategory("UT237-01")]
+    public async Task UT237_01_SetAccessAsync_SetAccessAsyncCannotTurnOffInitializedEvidence_SetAccessAsyncCannotTurnOffInitializedEvidence()
     {
         var repository = new EvidenceRepositoryStub { UserExists = true };
         var service = new EvidenceService(
@@ -157,7 +159,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT035-01")]
-    public async Task ChangePinAsync_WithValidCurrentPin_ReplacesTheHash()
+    public async Task UT035_01_ChangePinAsync_WithValidCurrentPin_ReplacesTheHash()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -182,7 +184,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT035-02")]
-    public async Task ChangePinAsync_WithInvalidCurrentPin_DoesNotReplaceTheHash()
+    public async Task UT035_02_ChangePinAsync_WithInvalidCurrentPin_DoesNotReplaceTheHash()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -204,7 +206,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT035-03")]
-    public async Task ChangePinAsync_RejectsMismatchedNewPinConfirmation()
+    public async Task UT035_03_ChangePinAsync_ChangePinAsyncRejectsMismatchedNewPinConfirmation_ChangePinAsyncRejectsMismatchedNewPinConfirmation()
     {
         var service = new EvidenceService(
             new EvidenceRepositoryStub(),
@@ -224,7 +226,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT035-04")]
-    public async Task ChangePinAsync_RejectsNewPinThatMatchesCurrentPin()
+    public async Task UT035_04_ChangePinAsync_ChangePinAsyncRejectsNewPinThatMatchesCurrentPin_ChangePinAsyncRejectsNewPinThatMatchesCurrentPin()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -246,7 +248,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT035-05")]
-    public async Task ChangePinAsync_OnFifthWrongAttempt_LocksForFifteenMinutes()
+    public async Task UT035_05_ChangePinAsync_OnFifthWrongAttempt_LocksForFifteenMinutes()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -276,7 +278,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT035-06")]
-    public async Task ChangePinAsync_WhileLocked_ReturnsExistingLockWithoutSavingAgain()
+    public async Task UT035_06_ChangePinAsync_WhileLocked_ReturnsExistingLockWithoutSavingAgain()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -300,7 +302,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT035-07")]
-    public async Task ChangePinAsync_WhenPinDoesNotExist_ThrowsWithoutSaving()
+    public async Task UT035_07_ChangePinAsync_WhenPinDoesNotExist_ThrowsWithoutSaving()
     {
         var repository = new EvidenceRepositoryStub();
         var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
@@ -315,7 +317,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT036-01")]
-    public async Task CreateAsync_ReturnsExistingEvidenceForRepeatedClientRequestId()
+    public async Task UT036_01_CreateAsync_CreateAsyncReturnsExistingEvidenceForRepeatedClientRequestId_CreateAsyncReturnsExistingEvidenceForRepeatedClientRequestId()
     {
         var userId = Guid.NewGuid();
         var clientRequestId = Guid.NewGuid();
@@ -350,7 +352,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT036-02")]
-    public async Task CreateAsync_WhenQuotaExceeded_ReturnsRetryDelayWithoutSaving()
+    public async Task UT036_02_CreateAsync_WhenQuotaExceeded_ReturnsRetryDelayWithoutSaving()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true, CreateRetryAfterSeconds = 120 };
@@ -369,7 +371,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT036-03")]
-    public async Task CreateAsync_WithMaximumAttachmentCount_CreatesEvidence()
+    public async Task UT036_03_CreateAsync_WithMaximumAttachmentCount_CreatesEvidence()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -387,7 +389,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT036-04")]
-    public async Task CreateAsync_WithWrongPin_ThrowsBeforeEvidenceLookupOrInsert()
+    public async Task UT036_04_CreateAsync_WithWrongPin_ThrowsBeforeEvidenceLookupOrInsert()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -404,7 +406,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT036-05")]
-    public async Task CreateAsync_WithForeignSosRequest_RejectsWithoutInsert()
+    public async Task UT036_05_CreateAsync_WithForeignSosRequest_RejectsWithoutInsert()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true, SosRequestOwnedByUser = false };
@@ -422,7 +424,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT036-06")]
-    public async Task CreateAsync_WithMoreThanFiveAttachments_RejectsWithoutInsert()
+    public async Task UT036_06_CreateAsync_WithMoreThanFiveAttachments_RejectsWithoutInsert()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -442,7 +444,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT036-07")]
-    public async Task CreateAsync_WithTwoAudioAttachments_RejectsWithoutInsert()
+    public async Task UT036_07_CreateAsync_WithTwoAudioAttachments_RejectsWithoutInsert()
     {
         var userId = Guid.NewGuid();
         var repository = new EvidenceRepositoryStub { UserExists = true };
@@ -463,7 +465,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT036-08")]
-    public async Task CreateAsync_WhenConcurrentInsertReturnsExisting_ReturnsExistingEvidence()
+    public async Task UT036_08_CreateAsync_WhenConcurrentInsertReturnsExisting_ReturnsExistingEvidence()
     {
         var userId = Guid.NewGuid();
         var request = ValidCreateRequest(userId);
@@ -494,8 +496,10 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateAsync_SosEvidence_AllowsMetadataOnlyChanges()
+    [TestCategory("UT238-01")]
+    public async Task UT238_01_UpdateAsync_SosMetadataOnly_CreatesNewVersion()
     {
+        // Arrange: bằng chứng SOS thuộc chủ, có PIN và tệp gốc không thay đổi.
         var userId = Guid.NewGuid();
         var groupId = Guid.NewGuid();
         var sosRequestId = Guid.NewGuid();
@@ -510,10 +514,12 @@ public sealed class EvidenceServiceTests
         var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
         await service.CreatePinAsync(new CreateEvidencePinRequest(userId, "123456", "123456"));
 
+        // Act: cập nhật tiêu đề và mô tả của bằng chứng.
         var result = await service.UpdateAsync(groupId, new UpdateEvidenceRequest(
             Guid.NewGuid(), userId, "123456", sosRequestId, "Updated title", "Updated content",
             [new EvidenceAttachmentRequest("audio", "https://example.test/sos.m4a", 42, capturedAt, 1)]));
 
+        // Assert: metadata mới được lưu trong một phiên bản mới, liên kết SOS được giữ nguyên.
         Assert.AreEqual("Updated title", result.EvidenceTitle);
         Assert.AreEqual("Updated content", result.Description);
         Assert.AreEqual(sosRequestId, result.SosRequestId);
@@ -521,8 +527,10 @@ public sealed class EvidenceServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateAsync_SosEvidence_RejectsAttachmentChanges()
+    [TestCategory("UT238-02")]
+    public async Task UT238_02_UpdateAsync_ChangedSosAttachment_RejectsWithoutVersion()
     {
+        // Arrange: bằng chứng SOS có tệp ghi âm đã được chụp tại thời điểm sự cố.
         var userId = Guid.NewGuid();
         var groupId = Guid.NewGuid();
         var sosRequestId = Guid.NewGuid();
@@ -536,18 +544,20 @@ public sealed class EvidenceServiceTests
         var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
         await service.CreatePinAsync(new CreateEvidencePinRequest(userId, "123456", "123456"));
 
+        // Act: thử thay URL tệp SOS đã lưu.
         var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             service.UpdateAsync(groupId, new UpdateEvidenceRequest(
                 Guid.NewGuid(), userId, "123456", sosRequestId, "Updated title", null,
                 [new EvidenceAttachmentRequest("audio", "https://example.test/replaced.m4a", 42, capturedAt, 1)])));
 
+        // Assert: từ chối thay tệp và không tạo phiên bản bằng chứng mới.
         Assert.AreEqual("Files captured for SOS evidence cannot be changed or removed.", exception.Message);
         Assert.AreEqual(0, repository.CreateVersionCallCount);
     }
 
     [TestMethod]
     [TestCategory("UT037-01")]
-    public async Task GetAllAsync_ReturnsMetadataWithoutProtectedFileUrls()
+    public async Task UT037_01_GetAllAsync_GetAllAsyncReturnsMetadataWithoutProtectedFileUrls_GetAllAsyncReturnsMetadataWithoutProtectedFileUrls()
     {
         var userId = Guid.NewGuid();
         var evidenceId = Guid.NewGuid();
@@ -592,7 +602,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT037-02")]
-    public async Task GetAllAsync_WhenNoEvidenceExists_ReturnsEmptyList()
+    public async Task UT037_02_GetAllAsync_WhenNoEvidenceExists_ReturnsEmptyList()
     {
         var repository = new EvidenceRepositoryStub();
         var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
@@ -605,7 +615,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT037-03")]
-    public async Task GetAllAsync_WithEmptyUserId_RejectsBeforeRepositoryLookup()
+    public async Task UT037_03_GetAllAsync_WithEmptyUserId_RejectsBeforeRepositoryLookup()
     {
         var repository = new EvidenceRepositoryStub();
         var service = new EvidenceService(repository, new EvidenceFileStorageStub(), new BcryptPasswordHasher());
@@ -617,7 +627,7 @@ public sealed class EvidenceServiceTests
 
     [TestMethod]
     [TestCategory("UT037-04")]
-    public async Task GetAllAsync_WhenRepositoryFails_PropagatesFailure()
+    public async Task UT037_04_GetAllAsync_WhenRepositoryFails_PropagatesFailure()
     {
         var repository = new EvidenceRepositoryStub
         {

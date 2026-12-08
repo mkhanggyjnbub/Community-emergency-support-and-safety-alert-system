@@ -5,12 +5,23 @@ import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/credibility_model.dart';
 import 'package:community_emergency_sos/providers/credibility_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../unit_case_titles.dart';
+
+const reportTitles = {
+  "CredibilityProvider.submitRestoreRequest trims content and exposes the created request": "[UT440-03] SubmitRestoreRequest_TheCreatedRequest_ExposesTheCreatedRequest",
+  "CredibilityProvider.submitRestoreRequest prevents a duplicate submission while the first is running": "[UT440-02] SubmitRestoreRequest_CredibilityProviderSubmitRestoreRequestPreventsADuplicateSubmissionWhileTheFir_CredibilityProviderSubmitRestoreRequestPreventsADuplicateSubmissionWhileTheFirstIs",
+  "CredibilityProvider.submitRestoreRequest exposes repository failure message": "[UT440-01] SubmitRestoreRequest_RepositoryFailureMessage_ExposesRepositoryFailureMessage",
+  "CredibilityProvider request lifecycle loads access status and exposes feature decisions": "[UT438-01] FetchAccessStatus_FeatureDecisions_ExposesFeatureDecisions",
+  "CredibilityProvider request lifecycle ignores an older history response": "[UT439-02] FetchCredibilityHistory_CredibilityProviderRequestLifecycleIgnoresAnOlderHistoryResponse_CredibilityProviderRequestLifecycleIgnoresAnOlderHistoryResponse",
+  "CredibilityProvider request lifecycle does not notify after disposal": "[UT439-01] FetchCredibilityHistory_CredibilityProviderRequestLifecycleDoesNotNotifyAfterDisposal_CredibilityProviderRequestLifecycleDoesNotNotifyAfterDisposal"
+};
+
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('CredibilityProvider.submitRestoreRequest', () {
-    test('trims content and exposes the created request', () async {
+    test(reportCaseTitle('trims content and exposes the created request', reportTitles), () async {
       final repository = _FakeCredibilityRepository();
       final provider = CredibilityProvider(repository);
 
@@ -27,7 +38,7 @@ void main() {
     });
 
     test(
-      'prevents a duplicate submission while the first is running',
+      reportCaseTitle('prevents a duplicate submission while the first is running', reportTitles),
       () async {
         final completer = Completer<CredibilityRestoreRequestModel>();
         final repository = _FakeCredibilityRepository(completer: completer);
@@ -50,7 +61,7 @@ void main() {
       },
     );
 
-    test('exposes repository failure message', () async {
+    test(reportCaseTitle('exposes repository failure message', reportTitles), () async {
       final repository = _FakeCredibilityRepository(
         failure: const AppFailure(
           FailureKind.conflict,
@@ -73,7 +84,7 @@ void main() {
   });
 
   group('CredibilityProvider request lifecycle', () {
-    test('loads access status and exposes feature decisions', () async {
+    test(reportCaseTitle('loads access status and exposes feature decisions', reportTitles), () async {
       final provider = CredibilityProvider(_AccessCredibilityRepository());
 
       await provider.fetchAccessStatus();
@@ -85,7 +96,7 @@ void main() {
       expect(provider.accessErrorMessage, isNull);
     });
 
-    test('ignores an older history response', () async {
+    test(reportCaseTitle('ignores an older history response', reportTitles), () async {
       final repository = _DeferredCredibilityRepository();
       final provider = CredibilityProvider(repository);
 
@@ -100,7 +111,7 @@ void main() {
       expect(provider.historyItems.single.reason, 'Page 2');
     });
 
-    test('does not notify after disposal', () async {
+    test(reportCaseTitle('does not notify after disposal', reportTitles), () async {
       final repository = _DeferredCredibilityRepository();
       final provider = CredibilityProvider(repository);
       final request = provider.fetchCredibilityHistory();

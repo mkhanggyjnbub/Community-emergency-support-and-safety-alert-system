@@ -88,7 +88,7 @@
             <div class="action-grid">
               <button class="btn-outline btn-sm action-btn" id="btnEditProfile">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
-                Edit Profile
+                <span id="editProfileActionLabel">Edit Name</span>
               </button>
               <button class="btn-danger-outline btn-sm action-btn" id="btnToggleStatus">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 0 0 5.636 5.636m12.728 12.728A9 9 0 0 1 5.636 5.636m12.728 12.728L5.636 5.636" /></svg>
@@ -291,24 +291,24 @@
   <div class="modal" id="editProfileModal" role="dialog" aria-modal="true" aria-labelledby="editProfileTitle">
     <div class="modal-content">
       <div class="modal-header">
-        <h2 id="editProfileTitle">Edit Profile</h2><p class="account-hint">Keep account information accurate and up to date.</p>
-        <button class="modal-close" id="closeEditProfileModal" aria-label="Close edit profile">&times;</button>
+        <h2 id="editProfileTitle">Edit Name</h2>
+        <button class="modal-close" id="closeEditProfileModal" aria-label="Close editor">&times;</button>
       </div>
       <div class="modal-body">
         <form id="editProfileForm">
           <div class="form-group">
             <label for="editFullName">Full Name *</label>
-            <input type="text" id="editFullName" class="form-control" required>
+            <input type="text" id="editFullName" class="form-control" maxlength="150" required>
           </div>
-          <div class="form-group">
+          <div class="form-group" id="editContactFields" hidden>
             <label for="editEmail">Email *</label>
-            <input type="email" id="editEmail" class="form-control" required>
+            <input type="email" id="editEmail" class="form-control" required disabled>
           </div>
         </form>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" id="cancelEditProfile">Cancel</button>
-        <button class="btn btn-primary" id="saveEditProfile">Save Changes</button>
+        <button type="submit" form="editProfileForm" class="btn btn-primary" id="saveEditProfile">Save Changes</button>
       </div>
     </div>
   </div>

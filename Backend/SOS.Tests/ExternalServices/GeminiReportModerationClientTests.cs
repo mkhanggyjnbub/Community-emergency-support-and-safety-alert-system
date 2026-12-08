@@ -14,7 +14,8 @@ public sealed class GeminiReportModerationClientTests
         "comment", Guid.NewGuid(), "published", null, "Contact test@example.com");
 
     [TestMethod]
-    public async Task Analyze_SendsAllegationBehaviorAndRedactedOriginal()
+    [TestCategory("UT364-06")]
+    public async Task UT364_06_GeminiReportModerationClient_AnalyzeSendsAllegationBehaviorAndRedactedOriginal_AnalyzeSendsAllegationBehaviorAndRedactedOriginal()
     {
         using var handler = new Provider(49.9m, "STOP");
         using var http = new HttpClient(handler) { BaseAddress = new("https://example.test/v1beta/") };
@@ -31,9 +32,9 @@ public sealed class GeminiReportModerationClientTests
     }
 
     [TestMethod]
-    [DataRow(-1, "STOP")]
-    [DataRow(101, "STOP")]
-    [DataRow(25, "MAX_TOKENS")]
+    [DataRow(-1, "STOP", DisplayName = "UT364_01_GeminiReportModerationClient_AnalyzeRejectsInvalidOrIncompleteOutput1STOP_AnalyzeRejectsInvalidOrIncompleteOutput1STOP")]
+    [DataRow(101, "STOP", DisplayName = "UT364_02_GeminiReportModerationClient_AnalyzeRejectsInvalidOrIncompleteOutput101STOP_AnalyzeRejectsInvalidOrIncompleteOutput101STOP")]
+    [DataRow(25, "MAX_TOKENS", DisplayName = "UT364_03_GeminiReportModerationClient_RejectsInvalidOrIncompleteOutput25MAX_TOKENS")]
     public async Task Analyze_RejectsInvalidOrIncompleteOutput(int score, string finish)
     {
         using var handler = new Provider(score, finish);
@@ -44,8 +45,8 @@ public sealed class GeminiReportModerationClientTests
     }
 
     [TestMethod]
-    [DataRow("Không thấy vi phạm")]
-    [DataRow("more_evidence_needed")]
+    [DataRow("Không thấy vi phạm", DisplayName = "UT364_04_GeminiReportModerationClient_AnalyzeRejectsUnknownOrInconsistentFindingKhNgThYViPhM_AnalyzeRejectsUnknownOrInconsistentFindingKhNgThYViPhM")]
+    [DataRow("more_evidence_needed", DisplayName = "UT364_05_GeminiReportModerationClient_RejectsUnknownOrInconsistentFindingMore_EvidenceNeeded")]
     public async Task Analyze_RejectsUnknownOrInconsistentFinding(string findingCode)
     {
         using var handler = new Provider(10, "STOP", findingCode);

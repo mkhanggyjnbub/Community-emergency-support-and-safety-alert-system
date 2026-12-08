@@ -20,6 +20,32 @@ val staffApplicationId = "com.example.community_emergency_sos_staff"
 // Firebase client configuration is environment-specific and ignored by Git.
 val legacyFirebase = file("google-services.json")
 val flavorFirebase = fileTree("src") { include("**/google-services.json") }
+fun firebaseConfigSupports(configFile: File, applicationId: String): Boolean =
+    configFile.isFile && runCatching {
+        val config = JsonSlurper().parse(configFile) as Map<*, *>
+        (config["client"] as List<*>).any { client ->
+            val clientInfo = (client as Map<*, *>)["client_info"] as? Map<*, *>
+            val androidInfo = clientInfo?.get("android_client_info") as? Map<*, *>
+            androidInfo?.get("package_name") == applicationId
+        }
+    }.getOrDefault(false)
+
+val checkUserFirebase by tasks.registering {
+    doLast {
+        check(firebaseConfigSupports(file("src/user/google-services.json"), userApplicationId) ||
+            firebaseConfigSupports(legacyFirebase, userApplicationId)) {
+            "User release requires google-services.json with Android package $userApplicationId."
+        }
+    }
+}
+val checkStaffFirebase by tasks.registering {
+    doLast {
+        check(firebaseConfigSupports(file("src/staff/google-services.json"), staffApplicationId) ||
+            firebaseConfigSupports(legacyFirebase, staffApplicationId)) {
+            "Staff push requires src/staff/google-services.json with Android package $staffApplicationId."
+        }
+    }
+}
 if (legacyFirebase.isFile || !flavorFirebase.isEmpty) {
     apply(plugin = "com.google.gms.google-services")
     extensions.configure<GoogleServicesPlugin.GoogleServicesPluginConfig> {
@@ -206,10 +232,13 @@ dependencies {
 }
 
 tasks.matching { it.name == "preUserReleaseBuild" }.configureEach {
-    dependsOn(checkReleaseKey, checkReleaseConnection)
+    dependsOn(checkReleaseKey, checkReleaseConnection, checkUserFirebase)
 }
 tasks.matching { it.name == "preStaffReleaseBuild" }.configureEach {
-    dependsOn(checkStaffReleaseKey, checkReleaseConnection)
+    dependsOn(checkStaffReleaseKey, checkReleaseConnection, checkStaffFirebase)
+}
+tasks.matching { it.name == "preStaffDebugBuild" }.configureEach {
+    dependsOn(checkStaffFirebase)
 }
 
 kotlin {

@@ -10,12 +10,21 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "expired reset session keeps HTTP 410 for recovery in provider": "[UT390-01] ExpiredPasswordResetSessionTransport_HTTP410ForRecoveryInProvider_KeepsHTTP410ForRecoveryInProvider",
+  "login sends device identity and platform through repository": "[UT392-01] SendDeviceIdentityOnLogin_LoginSendsDeviceIdentityAndPlatformThroughRepository_LoginSendsDeviceIdentityAndPlatformThroughRepository",
+  "registration challenge follows resend into OTP verification": "[UT391-01] RegistrationChallengeResendAndVerification_RegistrationChallengeFollowsResendIntoOTPVerification_RegistrationChallengeFollowsResendIntoOTPVerification",
+  "device identity survives token deletion and a new storage service": "[UT511-01] InstallationIdentityStorage_DeviceIdentitySurvivesTokenDeletionAndANewStorageService_DeviceIdentitySurvivesTokenDeletionAndANewStorageService"
+};
+
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'expired reset session keeps HTTP 410 for recovery in provider',
+    reportCaseTitle('expired reset session keeps HTTP 410 for recovery in provider', reportTitles),
     () async {
       final client = ApiClient(
         client: MockClient(
@@ -45,7 +54,7 @@ void main() {
     },
   );
 
-  test('login sends device identity and platform through repository', () async {
+  test(reportCaseTitle('login sends device identity and platform through repository', reportTitles), () async {
     Map<String, dynamic>? sent;
     final client = ApiClient(
       client: MockClient((request) async {
@@ -84,7 +93,7 @@ void main() {
     });
   });
 
-  test('registration challenge follows resend into OTP verification', () async {
+  test(reportCaseTitle('registration challenge follows resend into OTP verification', reportTitles), () async {
     final sent = <Map<String, dynamic>>[];
     final client = ApiClient(
       client: MockClient((request) async {
@@ -116,7 +125,7 @@ void main() {
   });
 
   test(
-    'device identity survives token deletion and a new storage service',
+    reportCaseTitle('device identity survives token deletion and a new storage service', reportTitles),
     () async {
       FlutterSecureStorage.setMockInitialValues({});
       debugDefaultTargetPlatformOverride = TargetPlatform.android;

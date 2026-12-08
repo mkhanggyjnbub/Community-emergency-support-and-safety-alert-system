@@ -11,8 +11,8 @@ public sealed class PenaltyAppealScheduleTests
     private static readonly DateTime IssuedAt = new(2026, 11, 27, 1, 0, 0, DateTimeKind.Utc);
 
     [TestMethod]
-    [DataRow(0, 2, 30)]
-    [DataRow(2, 6, 15)]
+    [DataRow(0, 2, 30, DisplayName = "UT373_04_PenaltyAppealSchedule_RejectedAppealRebasesFullOriginalDurationAtReviewTime0230_RejectedAppealRebasesFullOriginalDurationAtReviewTime0230")]
+    [DataRow(2, 6, 15, DisplayName = "UT373_05_PenaltyAppealSchedule_RejectedAppealRebasesFullOriginalDurationAtReviewTime2615_RejectedAppealRebasesFullOriginalDurationAtReviewTime2615")]
     public void RejectedAppeal_RebasesFullOriginalDurationAtReviewTime(int days, int hours, int minutes)
     {
         var record = new ViolationRecord
@@ -32,7 +32,8 @@ public sealed class PenaltyAppealScheduleTests
     }
 
     [TestMethod]
-    public void PendingAppealSchedulesPermanentSuspensionAndAcceptanceClearsIt()
+    [TestCategory("UT373-02")]
+    public void UT373_02_PenaltyAppealSchedule_PendingAppealSchedulesPermanentSuspensionAndAcceptanceClearsIt_PendingAppealSchedulesPermanentSuspensionAndAcceptanceClearsIt()
     {
         var record = new ViolationRecord
         {
@@ -50,7 +51,8 @@ public sealed class PenaltyAppealScheduleTests
     }
 
     [TestMethod]
-    public void PendingAppealStartsSevenDaysAfterSubmissionAndLateRejectionDoesNotRestartIt()
+    [TestCategory("UT373-03")]
+    public void UT373_03_PenaltyAppealSchedule_PendingAppealStartsSevenDaysAfterSubmissionAndLateRejectionDoesNotRestartIt_PendingAppealStartsSevenDaysAfterSubmissionAndLateRejectionDoesNotRestartIt()
     {
         var record = new ViolationRecord { CreatedAt = IssuedAt, AppliedSuspensionMinutes = 1440 };
         var submittedAt = IssuedAt.AddDays(5);
@@ -73,7 +75,8 @@ public sealed class PenaltyAppealScheduleTests
     }
 
     [TestMethod]
-    public void SeparateWindowsKeepGapOpenAndInvalidateOlderSessions()
+    [TestCategory("UT373-06")]
+    public void UT373_06_PenaltyAppealSchedule_SeparateWindowsKeepGapOpenAndInvalidateOlderSessions_SeparateWindowsKeepGapOpenAndInvalidateOlderSessions()
     {
         ViolationRecord[] decisions = [
             new ViolationRecord { CreatedAt = IssuedAt.AddDays(-7), AppliedSuspensionMinutes = 1440 },
@@ -94,7 +97,8 @@ public sealed class PenaltyAppealScheduleTests
     }
 
     [TestMethod]
-    public void LegacyPermanentBanStillBlocksAndOtherAccountStatusIsPreserved()
+    [TestCategory("UT373-01")]
+    public void UT373_01_PenaltyAppealSchedule_LegacyPermanentBanStillBlocksAndOtherAccountStatusIsPreserved_LegacyPermanentBanStillBlocksAndOtherAccountStatusIsPreserved()
     {
         var user = new AppUser { Status = "suspended", SuspensionIsPermanent = true };
         Assert.IsTrue(AccountSuspensionState.IsSuspended(user, IssuedAt));

@@ -11,7 +11,8 @@ namespace SOS.Tests.ExternalServices;
 public sealed class GeminiMapHazardClientTests
 {
     [TestMethod]
-    public async Task AnalyzeAsync_SendsImageAndStructuredSchemaAndParsesResult()
+    [TestCategory("UT363-01")]
+    public async Task UT363_01_AnalyzeAsync_AnalyzeAsyncSendsImageAndStructuredSchemaAndParsesResult_AnalyzeAsyncSendsImageAndStructuredSchemaAndParsesResult()
     {
         const string responseJson = """
             {
@@ -63,7 +64,8 @@ public sealed class GeminiMapHazardClientTests
     }
 
     [TestMethod]
-    public async Task AnalyzeAsync_WhenProviderRejectsRequest_PreservesStatusAndSafeError()
+    [TestCategory("UT363-03")]
+    public async Task UT363_03_AnalyzeAsync_WhenProviderRejectsRequest_PreservesStatusAndSafeError()
     {
         const string responseJson = """
             {"error":{"code":400,"message":"Response schema is invalid.","status":"INVALID_ARGUMENT"}}
@@ -95,7 +97,8 @@ public sealed class GeminiMapHazardClientTests
     }
 
     [TestMethod]
-    public async Task AnalyzeAsync_WhenProviderIsTemporarilyUnavailable_RetriesAndReturnsResult()
+    [TestCategory("UT363-02")]
+    public async Task UT363_02_AnalyzeAsync_WhenProviderIsTemporarilyUnavailable_RetriesAndReturnsResult()
     {
         const string successfulResponse = """
             {

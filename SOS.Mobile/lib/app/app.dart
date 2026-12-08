@@ -511,6 +511,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
   }
 
   static bool _hasPushPresentation(String type) => const {
+    'normal',
     'emergency',
     'sos_alert',
     'additional_rescue_support',

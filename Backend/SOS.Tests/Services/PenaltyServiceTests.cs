@@ -10,9 +10,14 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class PenaltyServiceTests
 {
+    // Mục đích: kiểm tra CreatePenalty với điều kiện tên có khoảng trắng và hành vi vi phạm hợp lệ.
     [TestMethod]
-    public async Task CreateAsync_NormalizesAndPersistsPenalty()
+    [TestCategory("UT285-01")]
+    public async Task UT285_01_CreateAsync_TrimmedName_PersistsDefinition()
     {
+        // Arrange: tên có khoảng trắng và hành vi vi phạm hợp lệ.
+        // Act: tạo penalty.
+        // Assert: tên được trim, actor được lưu và repository lưu một lần.
         var repository = new RepositoryStub();
         var service = new PenaltyService(repository);
         var behaviorId = repository.Behavior.BehaviorId;
@@ -29,9 +34,14 @@ public sealed class PenaltyServiceTests
         Assert.IsNotNull(repository.Added);
     }
 
+    // Mục đích: kiểm tra CreatePenalty với điều kiện hành vi thuộc Supporter và trừ 15 Support Points.
     [TestMethod]
-    public async Task CreateAsync_ForSupporter_PersistsSupportPointDeduction()
+    [TestCategory("UT285-02")]
+    public async Task UT285_02_CreateAsync_SupporterConsequence_PersistsSupportPointDeduction()
     {
+        // Arrange: hành vi thuộc Supporter và trừ 15 Support Points.
+        // Act: tạo penalty.
+        // Assert: mức trừ được lưu đúng.
         var repository = new RepositoryStub();
         repository.Behavior.TargetActorType = "SUPPORTER";
         var result = await new PenaltyService(repository).CreateAsync(
@@ -47,9 +57,14 @@ public sealed class PenaltyServiceTests
         Assert.AreEqual(15, repository.Added?.SupportPointDeduction);
     }
 
+    // Mục đích: kiểm tra CreatePenalty với điều kiện Supporter chỉ bị trừ Support Points.
     [TestMethod]
-    public async Task CreateAsync_ForSupporter_AllowsSupportPointOnlyConsequence()
+    [TestCategory("UT285-03")]
+    public async Task UT285_03_CreateAsync_SupportPointOnly_AllowsSupporterConsequence()
     {
+        // Arrange: Supporter chỉ bị trừ Support Points.
+        // Act: tạo penalty.
+        // Assert: không trừ credibility và ghi đúng Support Points.
         var repository = new RepositoryStub();
         repository.Behavior.TargetActorType = "SUPPORTER";
         var result = await new PenaltyService(repository).CreateAsync(
@@ -65,9 +80,14 @@ public sealed class PenaltyServiceTests
         Assert.AreEqual(10, result.SupportPointDeduction);
     }
 
+    // Mục đích: kiểm tra CreatePenalty với điều kiện hành vi Customer nhưng penalty trừ Support Points.
     [TestMethod]
-    public async Task CreateAsync_ForCustomer_RejectsSupportPointDeduction()
+    [TestCategory("UT285-04")]
+    public async Task UT285_04_CreateAsync_CustomerSupportPointDeduction_RejectsInput()
     {
+        // Arrange: hành vi Customer nhưng penalty trừ Support Points.
+        // Act: tạo penalty.
+        // Assert: báo lỗi dữ liệu.
         var repository = new RepositoryStub();
         repository.Behavior.TargetActorType = "CUSTOMER";
 
@@ -82,9 +102,14 @@ public sealed class PenaltyServiceTests
                 Guid.NewGuid()));
     }
 
+    // Mục đích: kiểm tra CreatePenalty với điều kiện behavior được tham chiếu không tồn tại.
     [TestMethod]
-    public async Task CreateAsync_WhenBehaviorDoesNotExist_ReturnsValidationFailure()
+    [TestCategory("UT285-05")]
+    public async Task UT285_05_CreateAsync_MissingBehavior_RejectsInput()
     {
+        // Arrange: behavior được tham chiếu không tồn tại.
+        // Act: tạo penalty.
+        // Assert: báo lỗi validation.
         var repository = new RepositoryStub { BehaviorExists = false };
         var service = new PenaltyService(repository);
 
@@ -93,9 +118,14 @@ public sealed class PenaltyServiceTests
             Guid.NewGuid()));
     }
 
+    // Mục đích: kiểm tra CreatePenalty với điều kiện mức trừ credibility là 41.
     [TestMethod]
-    public async Task CreateAsync_WhenDeductionExceedsCredibilityMaximum_IsRejected()
+    [TestCategory("UT285-06")]
+    public async Task UT285_06_CreateAsync_DeductionAboveForty_RejectsInput()
     {
+        // Arrange: mức trừ credibility là 41.
+        // Act: tạo penalty.
+        // Assert: báo lỗi ranh giới.
         var repository = new RepositoryStub();
         var service = new PenaltyService(repository);
 
@@ -104,9 +134,14 @@ public sealed class PenaltyServiceTests
             Guid.NewGuid()));
     }
 
+    // Mục đích: kiểm tra CreatePenalty với điều kiện hành vi high nhưng hậu quả quá nhẹ.
     [TestMethod]
-    public async Task CreateAsync_WhenConsequenceDoesNotMatchSeverity_IsRejected()
+    [TestCategory("UT285-07")]
+    public async Task UT285_07_CreateAsync_ConsequenceBelowSeverity_RejectsInput()
     {
+        // Arrange: hành vi high nhưng hậu quả quá nhẹ.
+        // Act: tạo penalty.
+        // Assert: báo lỗi quy tắc severity.
         var repository = new RepositoryStub();
         var service = new PenaltyService(repository);
 
@@ -115,9 +150,14 @@ public sealed class PenaltyServiceTests
             Guid.NewGuid()));
     }
 
+    // Mục đích: kiểm tra CreatePenalty với điều kiện phiên bản penalty mới ở trạng thái active.
     [TestMethod]
-    public async Task CreateAsync_ActiveVersion_UsesExclusiveActivationWorkflow()
+    [TestCategory("UT285-08")]
+    public async Task UT285_08_CreateAsync_ActiveVersion_UsesExclusiveActivation()
     {
+        // Arrange: phiên bản penalty mới ở trạng thái active.
+        // Act: tạo penalty.
+        // Assert: lưu bằng quy trình kích hoạt độc quyền.
         var repository = new RepositoryStub();
         var service = new PenaltyService(repository);
 
@@ -129,9 +169,14 @@ public sealed class PenaltyServiceTests
         Assert.AreSame(repository.Added, repository.ExclusivelySaved);
     }
 
+    // Mục đích: kiểm tra CreatePenalty với điều kiện hành vi critical và đình chỉ vĩnh viễn.
     [TestMethod]
-    public async Task CreateAsync_ForCriticalPermanentSuspension_PersistsPermanentFlag()
+    [TestCategory("UT285-09")]
+    public async Task UT285_09_CreateAsync_CriticalPermanentSuspension_PersistsFlag()
     {
+        // Arrange: hành vi critical và đình chỉ vĩnh viễn.
+        // Act: tạo penalty.
+        // Assert: cờ vĩnh viễn được lưu, thời hạn bằng không.
         var repository = new RepositoryStub();
         repository.Behavior.Severity = "critical";
         var service = new PenaltyService(repository);
@@ -149,9 +194,14 @@ public sealed class PenaltyServiceTests
         Assert.AreEqual(0, result.SuspensionMinutes);
     }
 
+    // Mục đích: kiểm tra ViewPenalties với điều kiện Customer/Supporter yêu cầu penalty inactive.
     [TestMethod]
-    public async Task GetAsync_ForCustomerOrSupporter_ForcesActiveFilter()
+    [TestCategory("UT287-01")]
+    public async Task UT287_01_GetAsync_PublicActor_ForcesActiveOnly()
     {
+        // Arrange: Customer/Supporter yêu cầu penalty inactive.
+        // Act: xem danh sách penalty.
+        // Assert: repository chỉ truy vấn active và audience được chuẩn hóa.
         var repository = new RepositoryStub();
         var service = new PenaltyService(repository);
 
@@ -163,9 +213,14 @@ public sealed class PenaltyServiceTests
         Assert.AreEqual("supporter", repository.RequestedAudience);
     }
 
+    // Mục đích: kiểm tra ViewPenalties với điều kiện audience GENERAL có khoảng trắng.
     [TestMethod]
-    public async Task GetAsync_WithGeneralAudience_NormalizesAndForwardsAudience()
+    [TestCategory("UT287-02")]
+    public async Task UT287_02_GetAsync_GeneralAudience_NormalizesFilter()
     {
+        // Arrange: audience GENERAL có khoảng trắng.
+        // Act: xem danh sách penalty.
+        // Assert: audience thành general và chỉ truy vấn active.
         var repository = new RepositoryStub();
 
         await new PenaltyService(repository).GetAsync(
@@ -176,9 +231,14 @@ public sealed class PenaltyServiceTests
         Assert.AreEqual(true, repository.RequestedIsActive);
     }
 
+    // Mục đích: kiểm tra ViewPenalty với điều kiện penalty inactive và actor không có quyền quản lý.
     [TestMethod]
-    public async Task GetByIdAsync_ForCustomerOrSupporter_HidesInactivePenalty()
+    [TestCategory("UT288-01")]
+    public async Task UT288_01_GetByIdAsync_InactiveForPublicActor_RejectsAccess()
     {
+        // Arrange: penalty inactive và actor không có quyền quản lý.
+        // Act: xem chi tiết penalty.
+        // Assert: báo không tìm thấy.
         var penalty = Penalty();
         penalty.IsActive = false;
         var service = new PenaltyService(new RepositoryStub { Current = penalty });
@@ -187,9 +247,14 @@ public sealed class PenaltyServiceTests
             service.GetByIdAsync(penalty.PenaltyId, includeInactive: false));
     }
 
+    // Mục đích: kiểm tra UpdatePenalty với điều kiện penalty tồn tại và hậu quả mới hợp lệ.
     [TestMethod]
-    public async Task UpdateAsync_UpdatesConfiguredConsequence()
+    [TestCategory("UT289-01")]
+    public async Task UT289_01_UpdateAsync_ValidConsequence_PersistsChanges()
     {
+        // Arrange: penalty tồn tại và hậu quả mới hợp lệ.
+        // Act: cập nhật penalty.
+        // Assert: mức trừ, thời hạn và active được cập nhật.
         var penalty = Penalty();
         var repository = new RepositoryStub { Current = penalty };
         var service = new PenaltyService(repository);
@@ -210,10 +275,14 @@ public sealed class PenaltyServiceTests
         Assert.AreEqual(1, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra UpdatePenalty với điều kiện penalty có lịch sử vi phạm.
     [TestMethod]
-    [TestCategory("UT160-C01")]
-    public async Task UpdateAsync_WhenPenaltyHasHistory_CreatesNewVersionAndPreservesOldValues()
+    [TestCategory("UT289-02")]
+    public async Task UT289_02_UpdateAsync_ReferencedHistory_CreatesNewVersion()
     {
+        // Arrange: penalty có lịch sử vi phạm.
+        // Act: cập nhật penalty.
+        // Assert: tạo phiên bản mới, giữ giá trị cũ và actor cập nhật.
         var penalty = Penalty();
         var originalName = penalty.PenaltyName;
         var originalDeduction = penalty.CredibilityDeduction;
@@ -245,9 +314,14 @@ public sealed class PenaltyServiceTests
         Assert.AreSame(repository.Added, repository.ExclusivelySaved);
     }
 
+    // Mục đích: kiểm tra UpdatePenalty với điều kiện penalty có lịch sử và bản thay thế inactive.
     [TestMethod]
-    public async Task UpdateAsync_WhenHistoricalReplacementIsInactive_KeepsOldVersionActive()
+    [TestCategory("UT289-03")]
+    public async Task UT289_03_UpdateAsync_InactiveReplacement_KeepsOldVersionActive()
     {
+        // Arrange: penalty có lịch sử và bản thay thế inactive.
+        // Act: cập nhật penalty.
+        // Assert: bản cũ vẫn active, bản mới inactive.
         var penalty = Penalty();
         var repository = new RepositoryStub
         {
@@ -270,10 +344,14 @@ public sealed class PenaltyServiceTests
         Assert.AreNotEqual(penalty.PenaltyId, result.PenaltyId);
     }
 
+    // Mục đích: kiểm tra DeletePenalty với điều kiện penalty được tham chiếu bởi lịch sử vi phạm.
     [TestMethod]
-    [TestCategory("UT160-C02")]
-    public async Task DeleteAsync_WhenPenaltyHasViolationRecords_DeactivatesAndPreservesPenalty()
+    [TestCategory("UT286-01")]
+    public async Task UT286_01_DeleteAsync_ReferencedHistory_DeactivatesInstead()
     {
+        // Arrange: penalty được tham chiếu bởi lịch sử vi phạm.
+        // Act: xóa penalty.
+        // Assert: chỉ deactive và giữ bản ghi.
         var penalty = Penalty();
         var repository = new RepositoryStub
         {
@@ -290,10 +368,14 @@ public sealed class PenaltyServiceTests
         Assert.AreEqual(1, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra DeletePenalty với điều kiện penalty không có lịch sử phụ thuộc.
     [TestMethod]
-    [TestCategory("UT160-C03")]
-    public async Task DeleteAsync_WhenPenaltyHasNoHistory_HardDeletesPenalty()
+    [TestCategory("UT286-02")]
+    public async Task UT286_02_DeleteAsync_UnreferencedDefinition_RemovesRecord()
     {
+        // Arrange: penalty không có lịch sử phụ thuộc.
+        // Act: xóa penalty.
+        // Assert: xóa vật lý một lần.
         var penalty = Penalty();
         var repository = new RepositoryStub { Current = penalty };
         var service = new PenaltyService(repository);
@@ -305,9 +387,14 @@ public sealed class PenaltyServiceTests
         Assert.AreEqual(1, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra DeletePenalty với điều kiện ID penalty không tồn tại.
     [TestMethod]
-    public async Task DeleteAsync_WhenPenaltyDoesNotExist_ReturnsNotFound()
+    [TestCategory("UT286-03")]
+    public async Task UT286_03_DeleteAsync_MissingDefinition_RejectsRequest()
     {
+        // Arrange: ID penalty không tồn tại.
+        // Act: xóa penalty.
+        // Assert: báo không tìm thấy.
         var service = new PenaltyService(new RepositoryStub());
 
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>

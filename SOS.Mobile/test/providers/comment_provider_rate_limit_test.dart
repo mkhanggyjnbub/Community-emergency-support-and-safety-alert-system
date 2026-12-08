@@ -4,27 +4,42 @@ import 'package:community_emergency_sos/data/repositories/comment_repository.dar
 import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/comment_model.dart';
 import 'package:community_emergency_sos/providers/comment_provider.dart';
+import '../unit_case_titles.dart';
+
+const reportTitles = {
+  "[UT107-26] CreateComment_SuccessWithoutCooldown_UsesTenSecondFallback": "[UT432-01] Create_SuccessWithoutCooldown_UsesTenSecondFallback",
+  "[UT107-27] CreateComment_ModerationHidesContent_AcknowledgesWithoutPublicListing": "[UT432-02] Create_ModerationHidesContent_AcknowledgesWithoutPublicListing",
+  "[UT107-28] CreateComment_ModerationUnavailable_PreservesDraftWithoutCooldown": "[UT432-03] Create_ModerationUnavailable_PreservesDraftWithoutCooldown",
+  "[UT107-29] CreateComment_RateLimited_UsesServerDelayAndBlocksRepeatTap": "[UT432-04] Create_RateLimited_UsesServerDelayAndBlocksRepeatTap",
+  "[UT107-30] CreateComment_DuplicateContent_OffersEditWithoutCooldown": "[UT432-05] Create_DuplicateContent_OffersEditWithoutCooldown",
+  "[UT107-31] CreateComment_OneSecondRetry_UsesSingularMessage": "[UT432-06] Create_OneSecondRetry_UsesSingularMessage"
+};
+
 
 void main() {
   const target = CommentTarget('checkpoint', 'target-1');
 
+  // Chức năng: tạo bình luận. Arrange: repository trả bình luận thành công không kèm cooldown.
+  // Act: gửi nội dung. Assert: provider áp dụng cooldown dự phòng 10 giây và chỉ gọi repository một lần.
   test(
-    'successful comment starts cooldown after backend confirmation',
+    reportCaseTitle('[UT107-26] CreateComment_SuccessWithoutCooldown_UsesTenSecondFallback', reportTitles),
     () async {
       final repository = _CommentRepository();
       final provider = CommentProvider(repository)..target = target;
 
       expect(await provider.create('Comment'), isTrue);
       expect(provider.isCommentCooldownActive, isTrue);
-      expect(provider.commentCooldownSeconds, inInclusiveRange(2, 3));
+      expect(provider.commentCooldownSeconds, inInclusiveRange(9, 10));
       expect(repository.createCalls, 1);
 
       provider.dispose();
     },
   );
 
+  // Chức năng: tạo bình luận bị ẩn. Arrange: repository trả status hidden.
+  // Act: gửi bình luận. Assert: thông báo đã lưu nhưng không thêm vào danh sách công khai.
   test(
-    'hidden comment is acknowledged without entering the public list',
+    reportCaseTitle('[UT107-27] CreateComment_ModerationHidesContent_AcknowledgesWithoutPublicListing', reportTitles),
     () async {
       final repository = _CommentRepository(status: 'hidden');
       final provider = CommentProvider(repository)..target = target;
@@ -41,8 +56,10 @@ void main() {
     },
   );
 
+  // Chức năng: tạo bình luận khi kiểm duyệt lỗi. Arrange: repository trả lỗi 503.
+  // Act: gửi bình luận. Assert: giữ nội dung để thử lại và không kích hoạt cooldown.
   test(
-    'moderation unavailable keeps draft retryable without cooldown',
+    reportCaseTitle('[UT107-28] CreateComment_ModerationUnavailable_PreservesDraftWithoutCooldown', reportTitles),
     () async {
       final repository = _CommentRepository(
         createError: const AppFailure(
@@ -63,7 +80,9 @@ void main() {
     },
   );
 
-  test('429 uses server retry delay and blocks duplicate taps', () async {
+  // Chức năng: giới hạn tạo bình luận. Arrange: máy chủ trả 429 và Retry-After 23 giây.
+  // Act: gửi rồi thử bấm lại. Assert: hiển thị thời gian chờ và chỉ gọi repository một lần.
+  test(reportCaseTitle('[UT107-29] CreateComment_RateLimited_UsesServerDelayAndBlocksRepeatTap', reportTitles), () async {
     final repository = _CommentRepository(
       createError: const AppFailure(
         FailureKind.network,
@@ -85,7 +104,9 @@ void main() {
     provider.dispose();
   });
 
-  test('duplicate response exposes an editable friendly error', () async {
+  // Chức năng: chống bình luận trùng. Arrange: máy chủ trả lỗi DUPLICATE_COMMENT.
+  // Act: gửi nội dung trùng. Assert: gợi ý chỉnh sửa và không khóa cooldown.
+  test(reportCaseTitle('[UT107-30] CreateComment_DuplicateContent_OffersEditWithoutCooldown', reportTitles), () async {
     final repository = _CommentRepository(
       createError: const AppFailure(
         FailureKind.conflict,
@@ -106,7 +127,9 @@ void main() {
     provider.dispose();
   });
 
-  test('429 uses singular English wording for one second', () async {
+  // Chức năng: thông báo giới hạn bình luận. Arrange: máy chủ trả Retry-After một giây.
+  // Act: gửi nội dung. Assert: hiển thị đúng đơn vị số ít trong thông báo.
+  test(reportCaseTitle('[UT107-31] CreateComment_OneSecondRetry_UsesSingularMessage', reportTitles), () async {
     final repository = _CommentRepository(
       createError: const AppFailure(
         FailureKind.network,

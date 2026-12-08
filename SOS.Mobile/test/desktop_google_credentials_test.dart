@@ -5,6 +5,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/services/desktop_google_credentials.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "debug run reads local credentials without dart defines": "[UT505-01] DesktopGoogleCredentialsResolution_DebugRunReadsLocalCredentialsWithoutDartDefines_DebugRunReadsLocalCredentialsWithoutDartDefines",
+  "runner finds project config from build output ancestors": "[UT505-06] DesktopGoogleCredentialsResolution_RunnerFindsProjectConfigFromBuildOutputAncestors_RunnerFindsProjectConfigFromBuildOutputAncestors",
+  "explicit compile-time credentials take precedence": "[UT505-02] DesktopGoogleCredentialsResolution_ExplicitCompileTimeCredentialsTakePrecedence_ExplicitCompileTimeCredentialsTakePrecedence",
+  "release mode never reads project credentials": "[UT505-05] DesktopGoogleCredentialsResolution_ReleaseModeNeverReadsProjectCredentials_ReleaseModeNeverReadsProjectCredentials",
+  "invalid configuration produces a safe actionable error": "[UT505-03] DesktopGoogleCredentialsResolution_InvalidConfigurationProducesASafeActionableError_InvalidConfigurationProducesASafeActionableError",
+  "missing local configuration fails without changing files": "[UT505-04] DesktopGoogleCredentialsResolution_MissingLocalConfigurationFailsWithoutChangingFiles_MissingLocalConfigurationFailsWithoutChangingFiles"
+};
+
 
 void main() {
   late Directory project;
@@ -48,13 +59,13 @@ void main() {
     allowLocalFile: allowLocalFile,
   );
 
-  test('debug run reads local credentials without dart defines', () async {
+  test(reportCaseTitle('debug run reads local credentials without dart defines', reportTitles), () async {
     final result = await resolve();
     expect(result.clientId, 'local-client');
     expect(result.clientSecret, 'local-test-secret');
   });
 
-  test('runner finds project config from build output ancestors', () async {
+  test(reportCaseTitle('runner finds project config from build output ancestors', reportTitles), () async {
     final runner = Directory(
       path.join(project.path, 'build/windows/x64/runner/Debug'),
     );
@@ -66,21 +77,21 @@ void main() {
     expect(result.clientId, 'local-client');
   });
 
-  test('explicit compile-time credentials take precedence', () async {
+  test(reportCaseTitle('explicit compile-time credentials take precedence', reportTitles), () async {
     await config.writeAsString('invalid json');
     final result = await resolve(secret: 'compiled-test-secret');
     expect(result.clientId, 'compiled-client');
     expect(result.clientSecret, 'compiled-test-secret');
   });
 
-  test('release mode never reads project credentials', () async {
+  test(reportCaseTitle('release mode never reads project credentials', reportTitles), () async {
     await expectLater(
       resolve(allowLocalFile: false),
       throwsA(isA<AppFailure>()),
     );
   });
 
-  test('invalid configuration produces a safe actionable error', () async {
+  test(reportCaseTitle('invalid configuration produces a safe actionable error', reportTitles), () async {
     await config.writeAsString(
       '{"GOOGLE_DESKTOP_CLIENT_SECRET":"private-test-value"',
     );
@@ -99,7 +110,7 @@ void main() {
     );
   });
 
-  test('missing local configuration fails without changing files', () async {
+  test(reportCaseTitle('missing local configuration fails without changing files', reportTitles), () async {
     await config.delete();
     await expectLater(resolve(), throwsA(isA<AppFailure>()));
     expect(await config.exists(), false);

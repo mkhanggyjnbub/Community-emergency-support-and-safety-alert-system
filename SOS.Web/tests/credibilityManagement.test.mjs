@@ -1,3 +1,13 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "loads current credibility and history for the selected account": "[UT537-01] CurrentCredibilityAndHistory_LoadsCurrentCredibilityAndHistoryForTheSelectedAccount_LoadsCurrentCredibilityAndHistoryForTheSelectedAccount",
+  "administrator loads computed access for the selected account": "[UT540-01] GetAccess_AdministratorLoadsComputedAccessForTheSelectedAccount_AdministratorLoadsComputedAccessForTheSelectedAccount",
+  "updates credibility with an audited point delta and reason": "[UT543-01] UpdateCredibilityPoint_CredibilityWithAnAuditedPointDeltaAndReason_UpdatesCredibilityWithAnAuditedPointDeltaAndReason",
+  "lists restore requests for the selected account and status": "[UT539-01] FetchRestoreRequests_ListsRestoreRequestsForTheSelectedAccountAndStatus_ListsRestoreRequestsForTheSelectedAccountAndStatus",
+  "reviews a pending restore request with the administrator token": "[UT542-01] ReviewRestoreRequest_ReviewsAPendingRestoreRequestWithTheAdministratorToken_ReviewsAPendingRestoreRequestWithTheAdministratorToken",
+  "rejects invalid credibility list contracts": "[UT539-02] FetchRestoreRequests_InvalidCredibilityListContracts_RejectsInvalidCredibilityListContracts"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 
@@ -20,7 +30,7 @@ function json(body, status = 200) {
   });
 }
 
-test("loads current credibility and history for the selected account", async () => {
+test(reportCaseTitle("loads current credibility and history for the selected account", reportTitles), async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -44,7 +54,7 @@ test("loads current credibility and history for the selected account", async () 
   assert.deepEqual(history.items, []);
 });
 
-test("administrator loads computed access for the selected account", async () => {
+test(reportCaseTitle("administrator loads computed access for the selected account", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url: new URL(url), options };
@@ -61,7 +71,7 @@ test("administrator loads computed access for the selected account", async () =>
   assert.equal(result.level, "Restricted");
 });
 
-test("updates credibility with an audited point delta and reason", async () => {
+test(reportCaseTitle("updates credibility with an audited point delta and reason", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -86,7 +96,7 @@ test("updates credibility with an audited point delta and reason", async () => {
   assert.equal(result.credibilityScore, 85);
 });
 
-test("lists restore requests for the selected account and status", async () => {
+test(reportCaseTitle("lists restore requests for the selected account and status", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -108,7 +118,7 @@ test("lists restore requests for the selected account and status", async () => {
   assert.equal(request.options.headers.Authorization, "Bearer admin-token");
 });
 
-test("reviews a pending restore request with the administrator token", async () => {
+test(reportCaseTitle("reviews a pending restore request with the administrator token", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
@@ -138,7 +148,7 @@ test("reviews a pending restore request with the administrator token", async () 
   assert.equal(result.status, "approved");
 });
 
-test("rejects invalid credibility list contracts", async () => {
+test(reportCaseTitle("rejects invalid credibility list contracts", reportTitles), async () => {
   globalThis.fetch = async () => json({ success: true, data: { items: null } });
   await assert.rejects(
     credibilityService.fetchRestoreRequests(),

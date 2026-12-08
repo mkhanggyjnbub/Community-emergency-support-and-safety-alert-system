@@ -294,42 +294,48 @@ function setupEventHandlers(profile, type, session) {
     const cancelEditProfile = document.getElementById('cancelEditProfile');
     const saveEditProfile = document.getElementById('saveEditProfile');
     const editProfileForm = document.getElementById('editProfileForm');
+    const fullNameInput = document.getElementById('editFullName');
+    const emailInput = document.getElementById('editEmail');
+    const isStaff = type === 'staff';
 
+    if (isStaff) {
+        document.getElementById('editProfileActionLabel').textContent = 'Edit Profile';
+        document.getElementById('editProfileTitle').textContent = 'Edit Profile';
+        document.getElementById('editContactFields').hidden = false;
+        emailInput.disabled = false;
+    }
     btnEditProfile.onclick = () => {
-        // Pre-fill data
-        document.getElementById('editFullName').value = profile.fullName || '';
-        document.getElementById('editEmail').value = profile.email || '';
+        fullNameInput.value = profile.fullName || '';
+        if (isStaff) emailInput.value = profile.email || '';
         editProfileModal.classList.add('active');
+        fullNameInput.focus();
     };
 
     const closeProfile = () => editProfileModal.classList.remove('active');
     closeEditProfileModal.onclick = closeProfile;
     cancelEditProfile.onclick = closeProfile;
 
-    saveEditProfile.onclick = async () => {
+    editProfileForm.onsubmit = async event => {
+        event.preventDefault();
         if (saveEditProfile.disabled) return;
-        if (!editProfileForm.checkValidity()) {
-            editProfileForm.reportValidity();
-            return;
+        fullNameInput.value = fullNameInput.value.trim();
+        if (!editProfileForm.reportValidity()) return;
+
+        const data = { fullName: fullNameInput.value };
+        if (isStaff) {
+            data.email = emailInput.value;
+            data.phoneNumber = profile.phoneNumber ?? null;
         }
 
-        const data = {
-            fullName: document.getElementById('editFullName').value,
-            email: document.getElementById('editEmail').value,
-            // Preserve fields that are no longer editable in this dialog.
-            phoneNumber: profile.phoneNumber ?? null,
-            dateOfBirth: profile.dateOfBirth ?? null,
-            gender: profile.gender ?? null,
-            address: profile.address ?? null
-        };
-
+        const field = isStaff ? 'profile' : 'name';
         saveEditProfile.disabled = true;
         try {
-            await accountService.updateAccountBasicInfo(profile.code, type, data);
-            await showNotice({ title: "Profile updated", message: "The account profile was updated successfully.", tone: "success" });
+            if (!await accountService.updateAccountBasicInfo(profile.code, type, data))
+                throw new Error(`Failed to update the account ${field}.`);
+            await showNotice({ title: isStaff ? 'Profile updated' : 'Name updated', message: `The account ${field} was updated successfully.`, tone: 'success' });
             window.location.reload();
         } catch (error) {
-            await showNotice({ title: "Profile not updated", message: error.message || "Failed to update profile.", tone: "danger" });
+            await showNotice({ title: `Could not update ${field}`, message: error.message || `Failed to update the account ${field}.`, tone: 'danger' });
             console.error(error);
         } finally {
             saveEditProfile.disabled = false;

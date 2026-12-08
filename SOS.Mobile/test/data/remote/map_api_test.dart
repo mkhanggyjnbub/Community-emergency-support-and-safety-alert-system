@@ -10,6 +10,24 @@ import 'package:community_emergency_sos/models/safety_verification_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import '../../unit_case_titles.dart';
+
+const reportTitles = {
+  "public and owned checkpoints and routes retain separate endpoints": "[UT393-01] PublicAndOwnedCheckpointAndRouteRetrieval_PublicAndOwnedCheckpointsAndRoutesRetainSeparateEndpoints_PublicAndOwnedCheckpointsAndRoutesRetainSeparateEndpoints",
+  "danger zones reject an invalid boundary and retain a published polygon": "[UT394-01] GetDangerZones_AnInvalidBoundaryAndRetainAPublishedPolygon_RejectAnInvalidBoundaryAndRetainAPublishedPolygon",
+  "place lookup escapes the query and skips suggestions without identities": "[UT397-01] SearchPlaces_PlaceLookupEscapesTheQueryAndSkipsSuggestionsWithoutIdentities_PlaceLookupEscapesTheQueryAndSkipsSuggestionsWithoutIdentities",
+  "checkpoint changes keep their resource identity and request status": "[UT395-01] RequestCheckpointUpdate_TheirResourceIdentityAndRequestStatus_KeepTheirResourceIdentityAndRequestStatus",
+  "community route updates and removals use the pending moderation workflow": "[UT396-01] RequestDangerousRouteUpdate_AndRemovalsUseThePendingModerationWorkflow_UpdatesAndRemovalsUseThePendingModerationWorkflow",
+  "safety verification preserves client identity across a retry": "[UT398-01] SubmitSafetyVerification_ClientIdentityAcrossARetry_PreservesClientIdentityAcrossARetry",
+  "Map repository maps HTTP 400 to validation": "[UT413-01] RemoteFailureMapper_MapRepositoryMapsHTTP400ToValidation_MapRepositoryMapsHTTP400ToValidation",
+  "Map repository maps HTTP 401 to unauthorized": "[UT413-02] RemoteFailureMapper_MapRepositoryMapsHTTP401ToUnauthorized_MapRepositoryMapsHTTP401ToUnauthorized",
+  "Map repository maps HTTP 403 to unauthorized": "[UT413-03] RemoteFailureMapper_MapRepositoryMapsHTTP403ToUnauthorized_MapRepositoryMapsHTTP403ToUnauthorized",
+  "Map repository maps HTTP 404 to notFound": "[UT413-04] RemoteFailureMapper_MapRepositoryMapsHTTP404ToNotFound_MapRepositoryMapsHTTP404ToNotFound",
+  "Map repository maps HTTP 409 to conflict": "[UT413-05] RemoteFailureMapper_MapRepositoryMapsHTTP409ToConflict_MapRepositoryMapsHTTP409ToConflict",
+  "Map repository maps HTTP 429 to network": "[UT413-06] RemoteFailureMapper_MapRepositoryMapsHTTP429ToNetwork_MapRepositoryMapsHTTP429ToNetwork",
+  "Map repository maps HTTP 503 to server": "[UT413-07] RemoteFailureMapper_MapRepositoryMapsHTTP503ToServer_MapRepositoryMapsHTTP503ToServer"
+};
+
 
 const _checkpoint = {
   'checkpointId': 'checkpoint-1',
@@ -29,7 +47,7 @@ const _route = {
 
 void main() {
   test(
-    'public and owned checkpoints and routes retain separate endpoints',
+    reportCaseTitle('public and owned checkpoints and routes retain separate endpoints', reportTitles),
     () async {
       final paths = <String>[];
       final repository = _repository((request) {
@@ -63,7 +81,7 @@ void main() {
   );
 
   test(
-    'danger zones reject an invalid boundary and retain a published polygon',
+    reportCaseTitle('danger zones reject an invalid boundary and retain a published polygon', reportTitles),
     () async {
       final repository = _repository((request) {
         expect(request.url.path, '/api/map/danger-zones');
@@ -90,7 +108,7 @@ void main() {
   );
 
   test(
-    'place lookup escapes the query and skips suggestions without identities',
+    reportCaseTitle('place lookup escapes the query and skips suggestions without identities', reportTitles),
     () async {
       final repository = _repository((request) {
         if (request.url.path.endsWith('/search')) {
@@ -113,7 +131,7 @@ void main() {
   );
 
   test(
-    'checkpoint changes keep their resource identity and request status',
+    reportCaseTitle('checkpoint changes keep their resource identity and request status', reportTitles),
     () async {
       final methods = <String>[];
       final repository = _repository((request) {
@@ -151,7 +169,7 @@ void main() {
   );
 
   test(
-    'community route updates and removals use the pending moderation workflow',
+    reportCaseTitle('community route updates and removals use the pending moderation workflow', reportTitles),
     () async {
       final repository = _repository((request) {
         expect(request.url.path, '/api/map/dangerous-routes/route-1');
@@ -186,7 +204,7 @@ void main() {
   );
 
   test(
-    'safety verification preserves client identity across a retry',
+    reportCaseTitle('safety verification preserves client identity across a retry', reportTitles),
     () async {
       final responseIds = <String>[];
       final repository = _repository((request) {
@@ -239,7 +257,7 @@ void main() {
     (429, FailureKind.network),
     (503, FailureKind.server),
   ]) {
-    test('Map repository maps HTTP $status to ${failure.name}', () async {
+    test(reportCaseTitle('Map repository maps HTTP $status to ${failure.name}', reportTitles), () async {
       final repository = _repository(
         (_) => {'message': 'Fixture rejection'},
         status: status,

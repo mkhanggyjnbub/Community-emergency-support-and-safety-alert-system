@@ -13,9 +13,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "builds protected detail from a rescue history item": "[UT425-01] RescueRequestDetailsAndAvailableActions_BuildsProtectedDetailFromARescueHistoryItem_BuildsProtectedDetailFromARescueHistoryItem"
+};
+
 
 void main() {
-  testWidgets('shows protected rescue details after support is accepted', (
+  testWidgets(reportCaseTitle('shows protected rescue details after support is accepted', reportTitles), (
     tester,
   ) async {
     final detail = RescueDetail(
@@ -105,7 +111,7 @@ void main() {
 
   for (final sosStatus in ['active', 'resolved']) {
     testWidgets(
-      'hides map directions for cancelled support on $sosStatus SOS',
+      reportCaseTitle('hides map directions for cancelled support on $sosStatus SOS', reportTitles),
       (tester) async {
         await tester.pumpWidget(
           MultiProvider(
@@ -142,7 +148,7 @@ void main() {
     );
   }
 
-  test('builds protected detail from a rescue history item', () {
+  test(reportCaseTitle('builds protected detail from a rescue history item', reportTitles), () {
     final detail = RescueDetail.fromHistory(
       RescueHistoryItem(
         rescueRequestId: 'rescue-history-1',
@@ -168,7 +174,7 @@ void main() {
     expect(detail.completionImageUrl, 'https://example.test/evidence.jpg');
   });
 
-  testWidgets('requests more help from supporters and Dispatcher', (
+  testWidgets(reportCaseTitle('requests more help from supporters and Dispatcher', reportTitles), (
     tester,
   ) async {
     final repository = _FakeRescueRepository();
@@ -222,7 +228,7 @@ void main() {
     );
   });
 
-  testWidgets('requires a reason before cancelling an accepted rescue', (
+  testWidgets(reportCaseTitle('requires a reason before cancelling an accepted rescue', reportTitles), (
     tester,
   ) async {
     final repository = _FakeRescueRepository();
@@ -264,7 +270,7 @@ void main() {
     expect(repository.cancellationReason, 'I have an urgent personal issue');
   });
 
-  testWidgets('camera permission failure does not close rescue details', (
+  testWidgets(reportCaseTitle('camera permission failure does not close rescue details', reportTitles), (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -299,7 +305,7 @@ void main() {
     expect(find.textContaining('Camera access is required'), findsOneWidget);
   });
 
-  testWidgets('does not expose fields when route detail is missing', (
+  testWidgets(reportCaseTitle('does not expose fields when route detail is missing', reportTitles), (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -316,7 +322,7 @@ void main() {
     expect(find.byKey(const ValueKey('open-rescue-detail-map')), findsNothing);
   });
 
-  testWidgets('hides active mission actions after the SOS is resolved', (
+  testWidgets(reportCaseTitle('hides active mission actions after the SOS is resolved', reportTitles), (
     tester,
   ) async {
     await tester.pumpWidget(

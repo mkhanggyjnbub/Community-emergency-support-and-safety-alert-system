@@ -1,3 +1,23 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "UT073-01 concurrent protected requests share one refresh and replay their original payload once": "[UT523-17] ApiClient_ConcurrentProtectedRequestsShareOneRefreshAndReplayTheirOriginalPayloadOnce_ConcurrentProtectedRequestsShareOneRefreshAndReplayTheirOriginalPayloadOnce",
+  "UT073-02 rejected refresh clears credentials and never loops": "[UT523-18] ApiClient_RejectedRefreshClearsCredentialsAndNeverLoops_RejectedRefreshClearsCredentialsAndNeverLoops",
+  "UT073-03 a transient refresh error preserves the token for a later attempt": "[UT523-19] ApiClient_TheTokenForALaterAttempt_PreservesTheTokenForALaterAttempt",
+  "UT073-04 a refresh finishing after logout cannot restore the session": "[UT523-20] ApiClient_ARefreshFinishingAfterLogoutCannotRestoreTheSession_ARefreshFinishingAfterLogoutCannotRestoreTheSession",
+  "UT072-06 a retried request returning 401 stops after one refresh": "[UT523-06] ApiClient_ARetriedRequestReturning401StopsAfterOneRefresh_ARetriedRequestReturning401StopsAfterOneRefresh",
+  "UT073-05 refreshSession rejects a response for another user and clears credentials": "[UT523-21] ApiClient_AResponseForAnotherUserAndClearsCredentials_RejectsAResponseForAnotherUserAndClearsCredentials",
+  "UT073-06 refreshSession rejects before fetch when no refresh token exists": "[UT523-22] ApiClient_BeforeFetchWhenNoRefreshTokenExists_RejectsBeforeFetchWhenNoRefreshTokenExists",
+  "UT073-07 refreshSession rejects an invalid refresh response and clears credentials": "[UT523-23] ApiClient_AnInvalidRefreshResponseAndClearsCredentials_RejectsAnInvalidRefreshResponseAndClearsCredentials",
+  "UT073-08 refreshSession rejects an invalid refresh response and clears credentials": "[UT523-24] ApiClient_AnInvalidRefreshResponseAndClearsCredentials_RejectsAnInvalidRefreshResponseAndClearsCredentials",
+  "UT073-09 refreshSession rejects an invalid refresh response and clears credentials": "[UT523-25] ApiClient_AnInvalidRefreshResponseAndClearsCredentials_RejectsAnInvalidRefreshResponseAndClearsCredentials",
+  "UT073-10 refreshSession skips the request when another context already rotated the token": "[UT523-26] ApiClient_RefreshSessionSkipsTheRequestWhenAnotherContextAlreadyRotatedTheToken_RefreshSessionSkipsTheRequestWhenAnotherContextAlreadyRotatedTheToken",
+  "rate limiting exposes Retry-After without retrying": "[UT532-01] ResendRegistrationOtp_RetryAfterWithoutRetrying_ExposesRetryAfterWithoutRetrying",
+  "reset rejects weak or mismatched passwords before calling API and sends confirmation": "[UT534-01] ResetPassword_WeakOrMismatchedPasswordsBeforeCallingAPIAndSendsConfirmation_RejectsWeakOrMismatchedPasswordsBeforeCallingAPIAndSendsConfirmation",
+  "resend registration uses the API and logout clears both tokens on failure": "[UT533-01] ResendRegistrationOtp_ResendRegistrationUsesTheAPIAndLogoutClearsBothTokensOnFailure_ResendRegistrationUsesTheAPIAndLogoutClearsBothTokensOnFailure",
+  "/auth/login treats invalid credentials as a public authentication failure without refreshing": "[UT523-28] ApiClient_AuthLoginTreatsInvalidCredentialsAsAPublicAuthenticationFailureWithoutRefreshi_AuthLoginTreatsInvalidCredentialsAsAPublicAuthenticationFailureWithoutRefreshing",
+  "/auth/google treats invalid credentials as a public authentication failure without refreshing": "[UT523-27] ApiClient_AuthGoogleTreatsInvalidCredentialsAsAPublicAuthenticationFailureWithoutRefresh_AuthGoogleTreatsInvalidCredentialsAsAPublicAuthenticationFailureWithoutRefreshing"
+};
+
 const registrationValues = new Map();
 globalThis.sessionStorage = { getItem: key => registrationValues.get(key) ?? null, setItem: (key, value) => registrationValues.set(key, value), removeItem: key => registrationValues.delete(key) };
 import { test } from "vitest";
@@ -24,7 +44,7 @@ const refreshed = () => json({ success: true, data: {
   expiresAt: new Date(Date.now() + 60_000).toISOString(),
 } });
 
-test("UT073-01 concurrent protected requests share one refresh and replay their original payload once", async () => {
+test(reportCaseTitle("UT073-01 concurrent protected requests share one refresh and replay their original payload once", reportTitles), async () => {
   session();
   const client = new ApiClient("http://api.test");
   let refreshCalls = 0;
@@ -45,7 +65,7 @@ test("UT073-01 concurrent protected requests share one refresh and replay their 
   assert.equal(values.get("refreshToken"), "new-refresh");
 });
 
-test("UT073-02 rejected refresh clears credentials and never loops", async () => {
+test(reportCaseTitle("UT073-02 rejected refresh clears credentials and never loops", reportTitles), async () => {
   session();
   let calls = 0;
   globalThis.fetch = async () => { calls++; return json({ message: "Invalid token" }, 401); };
@@ -54,14 +74,14 @@ test("UT073-02 rejected refresh clears credentials and never loops", async () =>
   assert.equal(values.size, 0);
 });
 
-test("UT073-03 a transient refresh error preserves the token for a later attempt", async () => {
+test(reportCaseTitle("UT073-03 a transient refresh error preserves the token for a later attempt", reportTitles), async () => {
   session();
   globalThis.fetch = async url => json({}, url.endsWith("/auth/refresh") ? 503 : 401);
   await assert.rejects(new ApiClient("http://api.test").get("/contacts"), error => error.status === 503);
   assert.equal(values.get("refreshToken"), "refresh");
 });
 
-test("UT073-04 a refresh finishing after logout cannot restore the session", async () => {
+test(reportCaseTitle("UT073-04 a refresh finishing after logout cannot restore the session", reportTitles), async () => {
   session();
   let finish;
   let began;
@@ -81,7 +101,7 @@ test("UT073-04 a refresh finishing after logout cannot restore the session", asy
   assert.equal(values.size, 0);
 });
 
-test("UT072-06 a retried request returning 401 stops after one refresh", async () => {
+test(reportCaseTitle("UT072-06 a retried request returning 401 stops after one refresh", reportTitles), async () => {
   session();
   let calls = 0;
   globalThis.fetch = async url => { calls++; return url.endsWith("/auth/refresh") ? refreshed() : json({}, 401); };
@@ -90,7 +110,7 @@ test("UT072-06 a retried request returning 401 stops after one refresh", async (
   assert.equal(values.size, 0);
 });
 
-test("UT073-05 refreshSession rejects a response for another user and clears credentials", async () => {
+test(reportCaseTitle("UT073-05 refreshSession rejects a response for another user and clears credentials", reportTitles), async () => {
   session();
   globalThis.fetch = async () => json({ success: true, data: {
     token: "new-access",
@@ -103,7 +123,7 @@ test("UT073-05 refreshSession rejects a response for another user and clears cre
   assert.equal(values.size, 0);
 });
 
-test("UT073-06 refreshSession rejects before fetch when no refresh token exists", async () => {
+test(reportCaseTitle("UT073-06 refreshSession rejects before fetch when no refresh token exists", reportTitles), async () => {
   values.clear();
   let called = false;
   globalThis.fetch = async () => { called = true; return refreshed(); };
@@ -116,7 +136,7 @@ for (const [id, overrides] of [
   ["UT073-08", { loginType: "STAFF" }],
   ["UT073-09", { expiresAt: new Date(Date.now() - 1).toISOString() }],
 ]) {
-  test(`${id} refreshSession rejects an invalid refresh response and clears credentials`, async () => {
+  test(reportCaseTitle(`${id} refreshSession rejects an invalid refresh response and clears credentials`, reportTitles), async () => {
     session();
     globalThis.fetch = async () => json({ success: true, data: {
       token: "new-access",
@@ -131,7 +151,7 @@ for (const [id, overrides] of [
   });
 }
 
-test("UT073-10 refreshSession skips the request when another context already rotated the token", async () => {
+test(reportCaseTitle("UT073-10 refreshSession skips the request when another context already rotated the token", reportTitles), async () => {
   session();
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   let releaseLock;
@@ -160,14 +180,14 @@ test("UT073-10 refreshSession skips the request when another context already rot
   }
 });
 
-test("rate limiting exposes Retry-After without retrying", async () => {
+test(reportCaseTitle("rate limiting exposes Retry-After without retrying", reportTitles), async () => {
   values.clear();
   globalThis.fetch = async () => json({ message: "Wait" }, 429, { "Retry-After": "42" });
   await assert.rejects(authService.resendRegistrationOtp({ email: "user@example.com" }),
     error => error.status === 429 && error.retryAfter === 42);
 });
 
-test("reset rejects weak or mismatched passwords before calling API and sends confirmation", async () => {
+test(reportCaseTitle("reset rejects weak or mismatched passwords before calling API and sends confirmation", reportTitles), async () => {
   session();
   let sent;
   globalThis.fetch = async (url, options) => { sent = { url, body: JSON.parse(options.body) }; return json({ success: true }); };
@@ -184,7 +204,7 @@ test("reset rejects weak or mismatched passwords before calling API and sends co
   assert.equal(values.size, 0);
 });
 
-test("resend registration uses the API and logout clears both tokens on failure", async () => {
+test(reportCaseTitle("resend registration uses the API and logout clears both tokens on failure", reportTitles), async () => {
   session();
   let sent;
   globalThis.fetch = async (url, options) => { sent = { url, body: JSON.parse(options.body) }; return json({ success: true, data: { challengeId: "renewed-id" } }); };
@@ -200,7 +220,7 @@ test("resend registration uses the API and logout clears both tokens on failure"
 
 
 for (const path of ["/auth/login", "/auth/google"]) {
-  test(`${path} treats invalid credentials as a public authentication failure without refreshing`, async () => {
+  test(reportCaseTitle(`${path} treats invalid credentials as a public authentication failure without refreshing`, reportTitles), async () => {
     session();
     const calls = [];
     globalThis.fetch = async url => { calls.push(url); return json({ message: "Invalid credentials." }, 401); };

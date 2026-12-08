@@ -3,9 +3,16 @@ import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/penalty_model.dart';
 import 'package:community_emergency_sos/providers/penalty_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../unit_case_titles.dart';
+
+const reportTitles = {
+  "loads active penalties and normalizes search": "[UT472-02] ReadAndFilterActivePenalties_LoadsActivePenaltiesAndNormalizesSearch_LoadsActivePenaltiesAndNormalizesSearch",
+  "exposes repository failure": "[UT472-01] ReadAndFilterActivePenalties_RepositoryFailure_ExposesRepositoryFailure"
+};
+
 
 void main() {
-  test('loads active penalties and normalizes search', () async {
+  test(reportCaseTitle('loads active penalties and normalizes search', reportTitles), () async {
     final repository = _FakeRepository(
       result: PenaltyListModel(
         totalItems: 2,
@@ -22,7 +29,7 @@ void main() {
     expect(repository.audience, 'customer');
   });
 
-  test('exposes repository failure', () async {
+  test(reportCaseTitle('exposes repository failure', reportTitles), () async {
     final provider = PenaltyProvider(
       _FakeRepository(
         failure: const AppFailure(FailureKind.network, 'Không thể kết nối.'),

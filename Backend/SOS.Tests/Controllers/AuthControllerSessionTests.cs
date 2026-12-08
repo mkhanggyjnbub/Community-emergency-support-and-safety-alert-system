@@ -16,11 +16,11 @@ namespace SOS.Tests.Controllers;
 public sealed class AuthControllerSessionTests
 {
     [TestMethod]
-    [DataRow("USER", "Customer")]
-    [DataRow("USER", "Supporter")]
-    [DataRow("STAFF", "Administrator")]
-    [DataRow("STAFF", "MapModerator")]
-    [DataRow("STAFF", "Dispatcher")]
+    [DataRow("USER", "Customer", DisplayName = "UT168_05_Session_WithValidClaims_ReturnsLoginTypeAndRoleUSERCustomer")]
+    [DataRow("USER", "Supporter", DisplayName = "UT168_06_Session_WithValidClaims_ReturnsLoginTypeAndRoleUSERSupporter")]
+    [DataRow("STAFF", "Administrator", DisplayName = "UT168_02_Session_WithValidClaims_ReturnsLoginTypeAndRoleSTAFFAdministrator")]
+    [DataRow("STAFF", "MapModerator", DisplayName = "UT168_04_Session_WithValidClaims_ReturnsLoginTypeAndRoleSTAFFMapModerator")]
+    [DataRow("STAFF", "Dispatcher", DisplayName = "UT168_03_Session_WithValidClaims_ReturnsLoginTypeAndRoleSTAFFDispatcher")]
     public void Session_WithValidClaims_ReturnsLoginTypeAndRole(string loginType, string role)
     {
         var userId = Guid.NewGuid();
@@ -40,7 +40,8 @@ public sealed class AuthControllerSessionTests
     }
 
     [TestMethod]
-    public void Session_WithoutRole_ReturnsUnauthorized()
+    [TestCategory("UT168-07")]
+    public void UT168_07_Session_WithoutRole_ReturnsUnauthorized()
     {
         var controller = CreateController(
             new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
@@ -50,7 +51,8 @@ public sealed class AuthControllerSessionTests
     }
 
     [TestMethod]
-    public void Session_WithIssuedJwt_UsesTheRoleClaimWrittenByBackend()
+    [TestCategory("UT168-01")]
+    public void UT168_01_Session_WithIssuedJwt_UsesTheRoleClaimWrittenByBackend()
     {
         var provider = new JwtAccessTokenProvider(Options.Create(new JwtOptions
         {

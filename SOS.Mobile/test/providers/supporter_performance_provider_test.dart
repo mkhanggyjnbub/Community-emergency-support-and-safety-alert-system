@@ -5,9 +5,18 @@ import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/models/supporter_performance_model.dart';
 import 'package:community_emergency_sos/providers/supporter_performance_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../unit_case_titles.dart';
+
+const reportTitles = {
+  "loads and preserves Support Point pagination metadata": "[UT503-04] LoadHistory_SupportPointPaginationMetadata_PreservesSupportPointPaginationMetadata",
+  "ignores an older history response": "[UT503-03] LoadHistory_IgnoresAnOlderHistoryResponse_IgnoresAnOlderHistoryResponse",
+  "does not notify after disposal": "[UT503-01] LoadHistory_DoesNotNotifyAfterDisposal_DoesNotNotifyAfterDisposal",
+  "exposes a friendly repository failure": "[UT503-02] LoadHistory_AFriendlyRepositoryFailure_ExposesAFriendlyRepositoryFailure"
+};
+
 
 void main() {
-  test('loads and preserves Support Point pagination metadata', () async {
+  test(reportCaseTitle('loads and preserves Support Point pagination metadata', reportTitles), () async {
     final repository = _FakeSupporterPerformanceRepository();
     final provider = SupporterPerformanceProvider(repository);
 
@@ -20,7 +29,7 @@ void main() {
     expect(provider.history.single.reason, 'Page 2');
   });
 
-  test('ignores an older history response', () async {
+  test(reportCaseTitle('ignores an older history response', reportTitles), () async {
     final repository = _DeferredSupporterPerformanceRepository();
     final provider = SupporterPerformanceProvider(repository);
 
@@ -35,7 +44,7 @@ void main() {
     expect(provider.history.single.reason, 'Page 2');
   });
 
-  test('does not notify after disposal', () async {
+  test(reportCaseTitle('does not notify after disposal', reportTitles), () async {
     final repository = _DeferredSupporterPerformanceRepository();
     final provider = SupporterPerformanceProvider(repository);
     final request = provider.loadHistory();
@@ -46,7 +55,7 @@ void main() {
     await request;
   });
 
-  test('exposes a friendly repository failure', () async {
+  test(reportCaseTitle('exposes a friendly repository failure', reportTitles), () async {
     final provider = SupporterPerformanceProvider(
       _FailingSupporterPerformanceRepository(),
     );

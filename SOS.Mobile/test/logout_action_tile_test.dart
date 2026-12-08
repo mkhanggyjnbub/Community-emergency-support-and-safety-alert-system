@@ -7,11 +7,17 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:community_emergency_sos/presentation/components/logout_action_tile.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "logout location stop has a bounded remote wait": "[UT420-01] LogoutActionTile_LogoutLocationStopHasABoundedRemoteWait_LogoutLocationStopHasABoundedRemoteWait"
+};
+
 
 class _SafetyRepository extends Mock implements SafetyCircleRepository {}
 
 void main() {
-  test('logout location stop has a bounded remote wait', () async {
+  test(reportCaseTitle('logout location stop has a bounded remote wait', reportTitles), () async {
     SharedPreferences.setMockInitialValues({});
     final repository = _SafetyRepository();
     when(() => repository.stop()).thenAnswer((_) => Completer<void>().future);
@@ -33,7 +39,7 @@ void main() {
     ),
   );
   testWidgets(
-    'Cancel preserves the session and confirmation uses the agreed wording',
+    reportCaseTitle('Cancel preserves the session and confirmation uses the agreed wording', reportTitles),
     (tester) async {
       var prepared = 0, loggedOut = 0;
       await mount(
@@ -58,7 +64,7 @@ void main() {
     },
   );
   testWidgets(
-    'location cleanup failure does not prevent authentication logout',
+    reportCaseTitle('location cleanup failure does not prevent authentication logout', reportTitles),
     (tester) async {
       var loggedOut = 0;
       await mount(
@@ -78,7 +84,7 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('pending logout shows progress and ignores repeated taps', (
+  testWidgets(reportCaseTitle('pending logout shows progress and ignores repeated taps', reportTitles), (
     tester,
   ) async {
     final pending = Completer<void>();
@@ -106,7 +112,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Logging out...'), findsNothing);
   });
-  testWidgets('logout cleanup error offers retry instead of claiming success', (
+  testWidgets(reportCaseTitle('logout cleanup error offers retry instead of claiming success', reportTitles), (
     tester,
   ) async {
     await mount(

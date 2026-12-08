@@ -7,6 +7,20 @@ import 'package:community_emergency_sos/models/safety_circle_model.dart';
 import 'package:community_emergency_sos/providers/safety_circle_provider.dart';
 import 'package:community_emergency_sos/services/live_location_sharing_service.dart';
 import 'package:community_emergency_sos/services/location_service.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "[UT026-14] ViewCircleMembers_CachedSnapshot_ShowsBeforeApi": "[UT484-01] LoadRefreshFromRealtime_CachedSnapshot_ShowsBeforeApi",
+  "[UT026-15] ViewCircleMembers_RealtimeRefresh_UsesFreshRead": "[UT484-02] LoadRefreshFromRealtime_RealtimeRefresh_UsesFreshRead",
+  "[UT026-16] ViewCircleMembers_OfflineFailure_PreservesCache": "[UT484-03] LoadRefreshFromRealtime_OfflineFailure_PreservesCache",
+  "[UT026-17] ViewCircleMembers_NoCache_ShowsLoadingWithoutSharing": "[UT484-04] LoadRefreshFromRealtime_NoCache_ShowsLoadingWithoutSharing",
+  "[UT026-18] ViewCircleMembers_LogoutBeforeResponse_DiscardsOldData": "[UT484-05] LoadRefreshFromRealtime_LogoutBeforeResponse_DiscardsOldData",
+  "[UT026-19] DeleteCircleMember_ConcurrentRefresh_PreservesRemoval": "[UT483-01] DeleteMember_ConcurrentRefresh_PreservesRemoval",
+  "[UT026-20] ViewCircleMembers_RevokedAccess_ClearsPrivateMetadata": "[UT484-06] LoadRefreshFromRealtime_RevokedAccess_ClearsPrivateMetadata",
+  "[UT028-08] JoinCircle_Conflict_PreservesVerifiedOverview": "[UT485-01] RequestToJoin_Conflict_PreservesVerifiedOverview",
+  "[UT026-21] ViewCircleMembers_DisposedProvider_IgnoresLateResponse": "[UT484-07] LoadRefreshFromRealtime_DisposedProvider_IgnoresLateResponse"
+};
+
 
 const own = OwnSafetyCircle(
   id: 'circle',
@@ -38,8 +52,10 @@ void main() {
     sharing.dispose();
   });
 
+  // Mục đích: xác minh ViewCircleMembers_CachedSnapshot_ShowsBeforeApi khi SQLite có snapshot và hai tab cùng tải.
+  // Arrange: SQLite có snapshot và hai tab cùng tải. Act: xem Circle. Assert: cache hiện trước API, chỉ một refresh.
   test(
-    'SQLite snapshot appears before API and concurrent tabs reuse refresh',
+    reportCaseTitle('[UT026-14] ViewCircleMembers_CachedSnapshot_ShowsBeforeApi', reportTitles),
     () async {
       repository.snapshot = SafetyCircleSnapshot(own, [joined], DateTime.now());
       final pending = provider.load();
@@ -60,8 +76,10 @@ void main() {
     },
   );
 
+  // Mục đích: xác minh ViewCircleMembers_RealtimeRefresh_UsesFreshRead khi snapshot cũ đang tải.
+  // Arrange: snapshot cũ đang tải. Act: nhận realtime refresh. Assert: dữ liệu mới được áp dụng.
   test(
-    'realtime refresh follows an in-flight snapshot with a fresh read',
+    reportCaseTitle('[UT026-15] ViewCircleMembers_RealtimeRefresh_UsesFreshRead', reportTitles),
     () async {
       final initial = provider.load();
       await Future<void>.delayed(Duration.zero);
@@ -94,8 +112,10 @@ void main() {
     },
   );
 
+  // Mục đích: xác minh ViewCircleMembers_OfflineFailure_PreservesCache khi có cache và API lỗi.
+  // Arrange: có cache và API lỗi. Act: xem Circle. Assert: cache không bị thay bằng rỗng.
   test(
-    'offline/API failure keeps valid cache without replacing it with empty',
+    reportCaseTitle('[UT026-16] ViewCircleMembers_OfflineFailure_PreservesCache', reportTitles),
     () async {
       repository.snapshot = SafetyCircleSnapshot(own, [joined], DateTime.now());
       final pending = provider.load();
@@ -111,8 +131,10 @@ void main() {
     },
   );
 
+  // Mục đích: xác minh ViewCircleMembers_NoCache_ShowsLoadingWithoutSharing khi chưa có cache.
+  // Arrange: chưa có cache. Act: xem Circle. Assert: hiện loading và không tự chia sẻ vị trí.
   test(
-    'no cache still exposes loading state and does not start location',
+    reportCaseTitle('[UT026-17] ViewCircleMembers_NoCache_ShowsLoadingWithoutSharing', reportTitles),
     () async {
       final pending = provider.load();
       await Future<void>.delayed(Duration.zero);
@@ -126,8 +148,10 @@ void main() {
     },
   );
 
+  // Mục đích: xác minh ViewCircleMembers_LogoutBeforeResponse_DiscardsOldData khi logout trước khi API trả.
+  // Arrange: logout trước khi API trả. Act: nhận phản hồi cũ. Assert: không cập nhật hoặc ghi cache.
   test(
-    'late response after logout cannot update state or persist snapshot',
+    reportCaseTitle('[UT026-18] ViewCircleMembers_LogoutBeforeResponse_DiscardsOldData', reportTitles),
     () async {
       final pending = provider.load();
       await Future<void>.delayed(Duration.zero);
@@ -141,8 +165,10 @@ void main() {
     },
   );
 
+  // Mục đích: xác minh DeleteCircleMember_ConcurrentRefresh_PreservesRemoval khi lượt đọc cũ và xóa thành viên cùng lúc.
+  // Arrange: lượt đọc cũ và xóa thành viên cùng lúc. Act: xóa thành viên. Assert: snapshot mới không bị dữ liệu cũ ghi đè.
   test(
-    'mutation snapshot wins over refresh that completes out of order',
+    reportCaseTitle('[UT026-19] DeleteCircleMember_ConcurrentRefresh_PreservesRemoval', reportTitles),
     () async {
       final old = provider.load();
       await Future<void>.delayed(Duration.zero);
@@ -173,8 +199,10 @@ void main() {
     },
   );
 
+  // Mục đích: xác minh ViewCircleMembers_RevokedAccess_ClearsPrivateMetadata khi đồng ý vị trí thay đổi rồi quyền truy cập bị thu hồi.
+  // Arrange: đồng ý vị trí thay đổi rồi quyền truy cập bị thu hồi. Act: tải lại Circle. Assert: cache riêng tư bị xóa.
   test(
-    'confirmed consent refreshes cache and revoked access drops private metadata',
+    reportCaseTitle('[UT026-20] ViewCircleMembers_RevokedAccess_ClearsPrivateMetadata', reportTitles),
     () async {
       provider.memberships = [joined];
       repository.overview.complete(own);
@@ -199,7 +227,9 @@ void main() {
     },
   );
 
-  test('failed join request preserves verified overview state', () async {
+  // Mục đích: xác minh JoinCircle_Conflict_PreservesVerifiedOverview khi yêu cầu gia nhập bị xung đột.
+  // Arrange: yêu cầu gia nhập bị xung đột. Act: xin gia nhập. Assert: overview đã xác minh được giữ nguyên.
+  test(reportCaseTitle('[UT028-08] JoinCircle_Conflict_PreservesVerifiedOverview', reportTitles), () async {
     repository.overview.complete(own);
     repository.members.complete([joined]);
     await provider.load();
@@ -222,7 +252,9 @@ void main() {
     expect(repository.invalidations, 0);
   });
 
-  test('dispose suppresses late reads and notifications', () async {
+  // Mục đích: xác minh ViewCircleMembers_DisposedProvider_IgnoresLateResponse khi provider đã dispose.
+  // Arrange: provider đã dispose. Act: nhận phản hồi trễ. Assert: không cập nhật cache hay phát thông báo.
+  test(reportCaseTitle('[UT026-21] ViewCircleMembers_DisposedProvider_IgnoresLateResponse', reportTitles), () async {
     var notifications = 0;
     provider.addListener(() => notifications++);
     final pending = provider.load();

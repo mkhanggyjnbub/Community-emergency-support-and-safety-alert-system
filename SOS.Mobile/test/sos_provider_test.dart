@@ -16,11 +16,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "[UT150-12] UpdateSOSCountdownTimer_AuthenticatedOwner_RestoresSavesAndDeletes": "[UT497-01] SosProviderInitializeSaveCountdownTimerDurationDeleteCo_AuthenticatedOwner_RestoresSavesAndDeletes",
+  "[UT100-95] TrackSOS_MissingServerId_WaitsWithoutQuery": "[UT501-01] RefreshSupportStatus_MissingServerId_WaitsWithoutQuery",
+  "[UT090-06] ViewSOSShortcuts_CurrentOwner_RestoresSavedSlots": "[UT496-01] SosProviderInitializeLoadShortcuts_CurrentOwner_RestoresSavedSlots",
+  "[UT090-01] CreateSOSShortcut_OneConfiguredSlot_PersistsFourSlotLayout": "[UT498-01] SosProviderSaveShortcuts_OneConfiguredSlot_PersistsFourSlotLayout",
+  "[UT090-02] UpdateSOSShortcut_ChangedOwner_RejectsWithoutSaving": "[UT498-02] SosProviderSaveShortcuts_ChangedOwner_RejectsWithoutSaving",
+  "[UT090-03] CreateSOSShortcut_FifthSlot_TruncatesToFour": "[UT498-03] SosProviderSaveShortcuts_FifthSlot_TruncatesToFour",
+  "[UT090-04] CreateSOSShortcut_UnauthenticatedPreview_KeepsOnlyLocalState": "[UT498-04] SosProviderSaveShortcuts_UnauthenticatedPreview_KeepsOnlyLocalState",
+  "[UT090-05] UpdateSOSShortcut_PersistenceFailure_RetainsPriorState": "[UT498-05] SosProviderSaveShortcuts_PersistenceFailure_RetainsPriorState",
+  "[UT100-96] TrackSOS_SupporterAccepted_UpdatesWithoutDoubleCounting": "[UT500-01] ReceiveSupporterAccepted_SupporterAccepted_UpdatesWithoutDoubleCounting",
+  "[UT100-97] TrackSOS_ExistingActiveSos_RestoresRescueCount": "[UT089-01] Initialize_ExistingActiveSos_RestoresRescueCount",
+  "[UT100-98] TrackSOS_ExistingRescue_RestoresContactAndProgress": "[UT501-02] RefreshSupportStatus_ExistingRescue_RestoresContactAndProgress",
+  "UT089-01 initialize restores active SOS and starts pending sync": "[UT495-01] RestoreOrClearCurrentSOSState_InitializeRestoresActiveSOSAndStartsPendingSync_UT08901InitializeRestoresActiveSOSAndStartsPendingSync",
+  "UT089-02 initialize clears state after authentication is lost": "[UT495-02] RestoreOrClearCurrentSOSState_InitializeClearsStateAfterAuthenticationIsLost_UT08902InitializeClearsStateAfterAuthenticationIsLost",
+  "UT089-03 initialize exposes repository failure as retry pending": "[UT495-03] RestoreOrClearCurrentSOSState_RepositoryFailureAsRetryPending_ExposesRepositoryFailureAsRetryPending",
+  "UT089-04 initialize does not reload the same owner twice": "[UT495-04] RestoreOrClearCurrentSOSState_InitializeDoesNotReloadTheSameOwnerTwice_UT08904InitializeDoesNotReloadTheSameOwnerTwice",
+  "[UT131-91] ViewSOSCompletion_StaleLocalIdentity_LoadsRequestedConfirmation": "[UT499-01] LoadCompletionConfirmation_StaleLocalIdentity_LoadsRequestedConfirmation"
+};
+
 
 void main() {
   testWidgets(
-    'live SOS sends the newest GPS sample every five seconds and stops on close',
+    reportCaseTitle('[UT100-94] TrackSOS_FiveSecondWindow_SendsNewestAndStopsOnClose', reportTitles),
     (tester) async {
+      // Arrange: Chuẩn bị nhiều mẫu GPS trong một cửa sổ năm giây.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh chỉ gửi mẫu mới nhất và ngừng sau khi đóng SOS.
       var now = DateTime.now();
       final repository = _LiveSosRepository()
         ..requests.add(_FakeSosRepository.sos());
@@ -64,8 +88,11 @@ void main() {
   );
 
   testWidgets(
-    'live GPS waits for server acknowledgement and keeps latest sample across upload failure',
+    reportCaseTitle('[UT100-92] TrackSOS_ServerAcknowledgement_RetriesNewestGpsSample', reportTitles),
     (tester) async {
+      // Arrange: Chuẩn bị SOS chưa có mã máy chủ và lần gửi đầu lỗi.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh giữ tọa độ mới nhất để gửi lại sau xác nhận.
       var now = DateTime.now();
       final repository = _LiveSosRepository()
         ..requests.add(_FakeSosRepository.sos(acknowledged: false));
@@ -103,79 +130,85 @@ void main() {
     },
   );
 
-  testWidgets(
-    'late GPS and results from a cleared session cannot overwrite the next session',
-    (tester) async {
-      final now = DateTime.now();
-      final repository = _LiveSosRepository()
-        ..requests.add(_FakeSosRepository.sos());
-      final pending = Completer<void>();
-      repository.uploadWait = pending.future;
-      final location = _LiveSosLocation();
-      final provider = SosProvider(
-        repository,
-        location,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        () => now,
-      );
-      await provider.initialize();
-      location.emit(_gps(now, 10.2));
-      await tester.pump();
-      location.emit(_gps(now.subtract(const Duration(seconds: 1)), 10.1));
-      await tester.pump();
-      expect(provider.activeLatitude, 10.2);
-      provider.clearSession();
-      pending.complete();
-      await tester.pump();
-      expect(provider.activeLatitude, isNull);
-      expect(provider.locationUpdateError, isNull);
-      expect(location.positions.hasListener, isFalse);
-      expect(repository.sent, hasLength(1));
-      provider.dispose();
-      await location.positions.close();
-    },
-  );
+  testWidgets(reportCaseTitle('[UT100-93] TrackSOS_OldSession_DropsLateLocationAndError', reportTitles), (
+    tester,
+  ) async {
+    // Arrange: Chuẩn bị đổi phiên trong khi cập nhật GPS chưa xong.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh không ghi đè dữ liệu của phiên mới.
+    final now = DateTime.now();
+    final repository = _LiveSosRepository()
+      ..requests.add(_FakeSosRepository.sos());
+    final pending = Completer<void>();
+    repository.uploadWait = pending.future;
+    final location = _LiveSosLocation();
+    final provider = SosProvider(
+      repository,
+      location,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      () => now,
+    );
+    await provider.initialize();
+    location.emit(_gps(now, 10.2));
+    await tester.pump();
+    location.emit(_gps(now.subtract(const Duration(seconds: 1)), 10.1));
+    await tester.pump();
+    expect(provider.activeLatitude, 10.2);
+    provider.clearSession();
+    pending.complete();
+    await tester.pump();
+    expect(provider.activeLatitude, isNull);
+    expect(provider.locationUpdateError, isNull);
+    expect(location.positions.hasListener, isFalse);
+    expect(repository.sent, hasLength(1));
+    provider.dispose();
+    await location.positions.close();
+  });
 
-  testWidgets(
-    'server completion stops live GPS and closed SOS rejection stops retries',
-    (tester) async {
-      final now = DateTime.now();
-      final repository = _LiveSosRepository()
-        ..requests.add(_FakeSosRepository.sos());
-      final location = _LiveSosLocation();
-      final provider = SosProvider(
-        repository,
-        location,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        () => now,
-      );
-      await provider.initialize();
-      repository.uploadError = const ApiException(409, 'Closed');
-      location.emit(_gps(now, 10.1));
-      await tester.pump();
-      expect(location.positions.hasListener, isFalse);
-      expect(provider.locationUpdateError, contains('rejected'));
-      await tester.pump(const Duration(seconds: 20));
-      expect(repository.sent, hasLength(1));
-      await provider.receiveCompletionClosed(repository.requests.single.id);
-      expect(provider.isSosActive, isFalse);
-      provider.dispose();
-      await location.positions.close();
-    },
-  );
+  testWidgets(reportCaseTitle('[UT100-91] TrackSOS_ServerClosed_StopsGpsAndRetries', reportTitles), (
+    tester,
+  ) async {
+    // Arrange: Chuẩn bị máy chủ từ chối cập nhật vì SOS đã đóng.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh dừng gửi vị trí và xóa SOS đang hiển thị.
+    final now = DateTime.now();
+    final repository = _LiveSosRepository()
+      ..requests.add(_FakeSosRepository.sos());
+    final location = _LiveSosLocation();
+    final provider = SosProvider(
+      repository,
+      location,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      () => now,
+    );
+    await provider.initialize();
+    repository.uploadError = const ApiException(409, 'Closed');
+    location.emit(_gps(now, 10.1));
+    await tester.pump();
+    expect(location.positions.hasListener, isFalse);
+    expect(provider.locationUpdateError, contains('rejected'));
+    await tester.pump(const Duration(seconds: 20));
+    expect(repository.sent, hasLength(1));
+    await provider.receiveCompletionClosed(repository.requests.single.id);
+    expect(provider.isSosActive, isFalse);
+    provider.dispose();
+    await location.positions.close();
+  });
 
+  // Chức năng UC-7.1; UC-7.4; UC-7.5; cấp độ Unit. Mục đích: kiểm tra repository giả lập có 45 giây của người dùng hiện tại; kết quả mong đợi: provider đọc 45 giây, lưu 120 giây và xóa đúng chủ.
+  // Arrange: chuẩn bị repository giả lập có 45 giây của người dùng hiện tại; Act: gọi SosProvider.initialize; saveCountdownTimerDuration; deleteCountdownTimer; Assert: provider đọc 45 giây, lưu 120 giây và xóa đúng chủ.
   test(
-    'initialize restores and updates the current user countdown timer',
+    reportCaseTitle('[UT150-12] UpdateSOSCountdownTimer_AuthenticatedOwner_RestoresSavesAndDeletes', reportTitles),
     () async {
       final countdownTimers = _FakeCountdownTimerRepository()
         ..durations['user-1'] = 45;
@@ -206,7 +239,10 @@ void main() {
     },
   );
 
-  test('tracking waits for acknowledgement of the active SOS', () async {
+  test(reportCaseTitle('[UT100-95] TrackSOS_MissingServerId_WaitsWithoutQuery', reportTitles), () async {
+    // Arrange: Chuẩn bị SOS cục bộ chưa được máy chủ xác nhận.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh không truy vấn theo dõi khi chưa có mã máy chủ.
     final repository = _FakeSosRepository()
       ..requests.add(_FakeSosRepository.sos(acknowledged: false));
     final provider = SosProvider(repository, _FakeLocationService());
@@ -218,7 +254,9 @@ void main() {
     expect(repository.trackingCalls, 0);
     provider.dispose();
   });
-  test('initialize restores shortcuts saved for the current user', () async {
+  // Chức năng UC-6.2; cấp độ Unit. Mục đích: kiểm tra repository giả lập có slot y tế của người dùng hiện tại; kết quả mong đợi: provider nạp đúng slot và truy vấn đúng chủ sở hữu.
+  // Arrange: chuẩn bị repository giả lập có slot y tế của người dùng hiện tại; Act: gọi SosProvider.initialize; _loadShortcuts; Assert: provider nạp đúng slot và truy vấn đúng chủ sở hữu.
+  test(reportCaseTitle('[UT090-06] ViewSOSShortcuts_CurrentOwner_RestoresSavedSlots', reportTitles), () async {
     final shortcuts = _FakeShortcutRepository(
       saved: const [
         SosShortcutItem(name: 'Medical', type: SosShortcutType.medical),
@@ -244,63 +282,75 @@ void main() {
     provider.dispose();
   });
 
-  test('UT090-01 saveShortcuts persists four normalized slots', () async {
-    final shortcuts = _FakeShortcutRepository();
-    final provider = SosProvider(
-      _FakeSosRepository(),
-      _FakeLocationService(),
-      null,
-      null,
-      null,
-      shortcuts,
-    );
-    await provider.initialize();
-    const next = [
-      null,
-      SosShortcutItem(name: 'Family', type: SosShortcutType.family),
-      null,
-      null,
-    ];
+  // Chức năng UC-6.1; cấp độ Unit. Mục đích: kiểm tra một slot Family trong danh sách bốn vị trí; kết quả mong đợi: lưu đúng chủ sở hữu, bốn slot và vị trí của Family.
+  // Arrange: chuẩn bị một slot Family trong danh sách bốn vị trí; Act: gọi SosProvider.saveShortcuts; Assert: lưu đúng chủ sở hữu, bốn slot và vị trí của Family.
+  test(
+    reportCaseTitle('[UT090-01] CreateSOSShortcut_OneConfiguredSlot_PersistsFourSlotLayout', reportTitles),
+    () async {
+      final shortcuts = _FakeShortcutRepository();
+      final provider = SosProvider(
+        _FakeSosRepository(),
+        _FakeLocationService(),
+        null,
+        null,
+        null,
+        shortcuts,
+      );
+      await provider.initialize();
+      const next = [
+        null,
+        SosShortcutItem(name: 'Family', type: SosShortcutType.family),
+        null,
+        null,
+      ];
 
-    await provider.saveShortcuts(next);
+      await provider.saveShortcuts(next);
 
-    expect(shortcuts.savedOwner?.id, 'user-1');
-    expect(shortcuts.saved, hasLength(4));
-    expect(shortcuts.saved?[1]?.name, 'Family');
-    expect(provider.shortcuts[1]?.name, 'Family');
-    provider.dispose();
-  });
+      expect(shortcuts.savedOwner?.id, 'user-1');
+      expect(shortcuts.saved, hasLength(4));
+      expect(shortcuts.saved?[1]?.name, 'Family');
+      expect(provider.shortcuts[1]?.name, 'Family');
+      provider.dispose();
+    },
+  );
 
-  test('UT090-02 saveShortcuts rejects a changed session owner', () async {
-    final repository = _FakeSosRepository();
-    final shortcuts = _FakeShortcutRepository();
-    final provider = SosProvider(
-      repository,
-      _FakeLocationService(),
-      null,
-      null,
-      null,
-      shortcuts,
-    );
-    await provider.initialize();
-    repository.userId = 'user-2';
+  // Chức năng UC-6.4; cấp độ Unit. Mục đích: kiểm tra provider đã nạp user-1 nhưng phiên đổi sang user-2; kết quả mong đợi: báo lỗi phiên và không lưu dưới chủ mới.
+  // Arrange: chuẩn bị provider đã nạp user-1 nhưng phiên đổi sang user-2; Act: gọi SosProvider.saveShortcuts; Assert: báo lỗi phiên và không lưu dưới chủ mới.
+  test(
+    reportCaseTitle('[UT090-02] UpdateSOSShortcut_ChangedOwner_RejectsWithoutSaving', reportTitles),
+    () async {
+      final repository = _FakeSosRepository();
+      final shortcuts = _FakeShortcutRepository();
+      final provider = SosProvider(
+        repository,
+        _FakeLocationService(),
+        null,
+        null,
+        null,
+        shortcuts,
+      );
+      await provider.initialize();
+      repository.userId = 'user-2';
 
-    await expectLater(
-      provider.saveShortcuts(const []),
-      throwsA(
-        isA<StateError>().having(
-          (error) => error.message,
-          'message',
-          'Your sign-in session has changed. Please sign in again.',
+      await expectLater(
+        provider.saveShortcuts(const []),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            'Your sign-in session has changed. Please sign in again.',
+          ),
         ),
-      ),
-    );
+      );
 
-    expect(shortcuts.savedOwner, isNull);
-    provider.dispose();
-  });
+      expect(shortcuts.savedOwner, isNull);
+      provider.dispose();
+    },
+  );
 
-  test('UT090-03 saveShortcuts truncates input above four slots', () async {
+  // Chức năng UC-6.1; cấp độ Unit. Mục đích: kiểm tra đầu vào có năm slot; kết quả mong đợi: lưu và trả đúng bốn slot đầu.
+  // Arrange: chuẩn bị đầu vào có năm slot; Act: gọi SosProvider.saveShortcuts; Assert: lưu và trả đúng bốn slot đầu.
+  test(reportCaseTitle('[UT090-03] CreateSOSShortcut_FifthSlot_TruncatesToFour', reportTitles), () async {
     final shortcuts = _FakeShortcutRepository();
     final provider = SosProvider(
       _FakeSosRepository(),
@@ -325,8 +375,10 @@ void main() {
     provider.dispose();
   });
 
+  // Chức năng UC-6.1; cấp độ Unit. Mục đích: kiểm tra repository không có người dùng đăng nhập; kết quả mong đợi: hiển thị bản nháp bốn slot nhưng không lưu vào chủ sở hữu.
+  // Arrange: chuẩn bị repository không có người dùng đăng nhập; Act: gọi SosProvider.saveShortcuts; Assert: hiển thị bản nháp bốn slot nhưng không lưu vào chủ sở hữu.
   test(
-    'UT090-04 saveShortcuts keeps an unauthenticated preview local',
+    reportCaseTitle('[UT090-04] CreateSOSShortcut_UnauthenticatedPreview_KeepsOnlyLocalState', reportTitles),
     () async {
       final repository = _FakeSosRepository()..authenticated = false;
       final shortcuts = _FakeShortcutRepository();
@@ -350,8 +402,10 @@ void main() {
     },
   );
 
+  // Chức năng UC-6.4; cấp độ Unit. Mục đích: kiểm tra repository giả lập ném lỗi đầy bộ nhớ; kết quả mong đợi: chuyển tiếp lỗi, báo lỗi và giữ danh sách trước đó.
+  // Arrange: chuẩn bị repository giả lập ném lỗi đầy bộ nhớ; Act: gọi SosProvider.saveShortcuts; Assert: chuyển tiếp lỗi, báo lỗi và giữ danh sách trước đó.
   test(
-    'UT090-05 saveShortcuts reports persistence failure and rethrows',
+    reportCaseTitle('[UT090-05] UpdateSOSShortcut_PersistenceFailure_RetainsPriorState', reportTitles),
     () async {
       final shortcuts = _FakeShortcutRepository(
         saveError: StateError('Disk full'),
@@ -380,7 +434,13 @@ void main() {
     },
   );
 
-  testWidgets('BR118-01 does not create SOS before countdown finishes', (tester) async {
+  // Thiết kế nghiệm thu: UTD-07.02-01 (hết thời gian và gửi SOS).
+  testWidgets(reportCaseTitle('[UT062-91] TriggerSOS_BeforeCountdownEnds_DelaysCreation', reportTitles), (
+    tester,
+  ) async {
+    // Arrange: Chuẩn bị đếm ngược cho phím tắt Medical.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh chờ hết đếm ngược rồi chỉ tạo một SOS.
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
     final provider = SosProvider(repository, _FakeLocationService());
 
@@ -401,9 +461,12 @@ void main() {
     provider.dispose();
   });
 
-  testWidgets('countdown override triggers immediately with SOS settings', (
+  testWidgets(reportCaseTitle('[UT062-92] TriggerSOS_ZeroCountdown_CreatesImmediately', reportTitles), (
     tester,
   ) async {
+    // Arrange: Chuẩn bị ghi đè thời gian đếm ngược thành không.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh tạo SOS ngay và lưu cấu hình đã áp dụng.
     final repository = _FakeSosRepository(sosMessage: 'Please help me now');
     final provider = SosProvider(repository, _FakeLocationService());
 
@@ -416,8 +479,11 @@ void main() {
   });
 
   test(
-    'support acceptance updates the active customer SOS immediately',
+    reportCaseTitle('[UT100-96] TrackSOS_SupporterAccepted_UpdatesWithoutDoubleCounting', reportTitles),
     () async {
+      // Arrange: Chuẩn bị nhận lại sự kiện cùng người hỗ trợ.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh cập nhật ngay và không đếm trùng.
       final repository = _FakeSosRepository()
         ..requests.add(_FakeSosRepository.sos());
       final provider = SosProvider(repository, _FakeLocationService());
@@ -441,7 +507,10 @@ void main() {
     },
   );
 
-  test('support status is restored from the active SOS API', () async {
+  test(reportCaseTitle('[UT100-97] TrackSOS_ExistingActiveSos_RestoresRescueCount', reportTitles), () async {
+    // Arrange: Chuẩn bị API có SOS đang hoạt động và hai người hỗ trợ.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh khôi phục trạng thái nhận hỗ trợ và số lượng.
     final request = _FakeSosRepository.sos();
     final repository = _FakeSosRepository()
       ..requests.add(request)
@@ -473,66 +542,66 @@ void main() {
     provider.dispose();
   });
 
-  test(
-    'supporter contact and progress are restored from tracking API',
-    () async {
-      final request = _FakeSosRepository.sos();
-      final repository = _FakeSosRepository()
-        ..requests.add(request)
-        ..tracking = SosTrackingSnapshot(
-          sosRequestId: '018f47a0-7b7c-7000-8000-000000000001',
-          acceptedSupporterCount: 1,
-          supporters: const [
-            SosTrackingSupporter(
-              rescueRequestId: 'rescue-1',
-              supporterUserId: 'supporter-1',
-              supporterName: 'Tran Minh',
-              supporterAvatarUrl: 'https://example.test/supporter.jpg',
-              supporterPhoneNumber: '0909123456',
-              status: 'arrived',
-            ),
-          ],
-          additionalRescueRequests: [
-            SosTrackingAdditionalRescueRequest(
-              id: 'additional-1',
-              requestingRescueRequestId: 'rescue-1',
-              requestingSupporterUserId: 'supporter-1',
-              reason: 'Need medical assistance',
-              requestedSupporterCount: 2,
-              acceptedSupporterCount: 1,
-              status: 'active',
-              createdAt: DateTime.utc(2026, 11, 14, 2),
-              expiresAt: DateTime.utc(2026, 11, 14, 2, 15),
-            ),
-          ],
-        );
-      final provider = SosProvider(repository, _FakeLocationService());
-
-      await provider.initialize();
-
-      expect(provider.activeSupporters, hasLength(1));
-      expect(
-        provider.activeSupporters.single.supporterPhoneNumber,
-        '0909123456',
+  test(reportCaseTitle('[UT100-98] TrackSOS_ExistingRescue_RestoresContactAndProgress', reportTitles), () async {
+    // Arrange: Chuẩn bị API theo dõi trả người cứu hộ đã đến và yêu cầu hỗ trợ thêm.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh khôi phục liên hệ, tiến độ và yêu cầu hỗ trợ thêm.
+    final request = _FakeSosRepository.sos();
+    final repository = _FakeSosRepository()
+      ..requests.add(request)
+      ..tracking = SosTrackingSnapshot(
+        sosRequestId: '018f47a0-7b7c-7000-8000-000000000001',
+        acceptedSupporterCount: 1,
+        supporters: const [
+          SosTrackingSupporter(
+            rescueRequestId: 'rescue-1',
+            supporterUserId: 'supporter-1',
+            supporterName: 'Tran Minh',
+            supporterAvatarUrl: 'https://example.test/supporter.jpg',
+            supporterPhoneNumber: '0909123456',
+            status: 'arrived',
+          ),
+        ],
+        additionalRescueRequests: [
+          SosTrackingAdditionalRescueRequest(
+            id: 'additional-1',
+            requestingRescueRequestId: 'rescue-1',
+            requestingSupporterUserId: 'supporter-1',
+            reason: 'Need medical assistance',
+            requestedSupporterCount: 2,
+            acceptedSupporterCount: 1,
+            status: 'active',
+            createdAt: DateTime.utc(2026, 11, 14, 2),
+            expiresAt: DateTime.utc(2026, 11, 14, 2, 15),
+          ),
+        ],
       );
-      expect(provider.activeSupporters.single.status, 'arrived');
-      expect(provider.activeSupporterCount, 1);
-      expect(provider.activeAdditionalRescueRequests, hasLength(1));
-      expect(
-        provider.activeAdditionalRescueRequests.single.requestedSupporterCount,
-        2,
-      );
-      expect(repository.trackingCalls, 1);
-      await provider.refreshSupportStatus();
-      expect(repository.trackingCalls, 2);
-      expect(provider.supportTrackingError, isNull);
-      provider.dispose();
-    },
-  );
+    final provider = SosProvider(repository, _FakeLocationService());
 
-  testWidgets('SOS Tracking refreshes supporter data when opened', (
+    await provider.initialize();
+
+    expect(provider.activeSupporters, hasLength(1));
+    expect(provider.activeSupporters.single.supporterPhoneNumber, '0909123456');
+    expect(provider.activeSupporters.single.status, 'arrived');
+    expect(provider.activeSupporterCount, 1);
+    expect(provider.activeAdditionalRescueRequests, hasLength(1));
+    expect(
+      provider.activeAdditionalRescueRequests.single.requestedSupporterCount,
+      2,
+    );
+    expect(repository.trackingCalls, 1);
+    await provider.refreshSupportStatus();
+    expect(repository.trackingCalls, 2);
+    expect(provider.supportTrackingError, isNull);
+    provider.dispose();
+  });
+
+  testWidgets(reportCaseTitle('[UT100-99] TrackSOS_ScreenOpened_ReloadsSupporterData', reportTitles), (
     tester,
   ) async {
+    // Arrange: Chuẩn bị mở màn hình theo dõi sau khi đã khởi tạo.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh gọi tải lại dữ liệu người hỗ trợ.
     final request = _FakeSosRepository.sos();
     final repository = _FakeSosRepository()
       ..requests.add(request)
@@ -565,7 +634,13 @@ void main() {
     provider.dispose();
   });
 
-  testWidgets('BR118-01 cancelling countdown discards the SOS attempt', (tester) async {
+  // Thiết kế nghiệm thu: UTD-07.02-01 (hủy trước khi gửi SOS).
+  testWidgets(reportCaseTitle('[UT062-93] TriggerSOS_CountdownCancelled_DiscardsAttempt', reportTitles), (
+    tester,
+  ) async {
+    // Arrange: Chuẩn bị hủy trước khi đếm ngược kết thúc.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh không tạo SOS và quay về chờ.
     final repository = _FakeSosRepository();
     final provider = SosProvider(repository, _FakeLocationService());
 
@@ -579,9 +654,12 @@ void main() {
     provider.dispose();
   });
 
-  testWidgets('records, closes SOS locally, and saves evidence on stop', (
+  testWidgets(reportCaseTitle('[UT063-91] CancelSOS_RecordingActive_SavesEvidenceAndClosure', reportTitles), (
     tester,
   ) async {
+    // Arrange: Chuẩn bị SOS đang hoạt động và ghi bằng chứng.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh dừng ghi, lưu bằng chứng và giữ lý do đóng.
     final repository = _FakeSosRepository(autoRecordEvidence: true);
     final recorder = _FakeSosEvidenceRecorder();
     final provider = SosProvider(
@@ -611,9 +689,12 @@ void main() {
     provider.dispose();
   });
 
-  testWidgets('does not record when automatic SOS recording is disabled', (
+  testWidgets(reportCaseTitle('[UT062-94] TriggerSOS_RecordingDisabled_DoesNotStartRecorder', reportTitles), (
     tester,
   ) async {
+    // Arrange: Chuẩn bị tắt cấu hình ghi tự động.
+    // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+    // Assert: Xác minh vẫn phát SOS và không bật ghi âm.
     final repository = _FakeSosRepository(autoRecordEvidence: false);
     final recorder = _FakeSosEvidenceRecorder();
     final provider = SosProvider(
@@ -637,74 +718,82 @@ void main() {
     provider.dispose();
   });
 
-  testWidgets('shortcut overrides recording and Safety Circle settings', (
-    tester,
-  ) async {
-    final repository = _FakeSosRepository(autoRecordEvidence: false);
-    final recorder = _FakeSosEvidenceRecorder();
-    final provider = SosProvider(
-      repository,
-      _FakeLocationService(),
-      null,
-      recorder,
-    );
+  testWidgets(
+    reportCaseTitle('[UT062-95] TriggerSOS_ShortcutOverrides_AppliesRecordingAndCircleSettings', reportTitles),
+    (tester) async {
+      // Arrange: Chuẩn bị phím tắt ghi đè ghi âm và thông báo vòng an toàn.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh áp dụng cấu hình của phím tắt.
+      final repository = _FakeSosRepository(autoRecordEvidence: false);
+      final recorder = _FakeSosEvidenceRecorder();
+      final provider = SosProvider(
+        repository,
+        _FakeLocationService(),
+        null,
+        recorder,
+      );
 
-    final trigger = provider.startTrigger(
-      shortcut: 'Custom',
-      autoRecordEvidence: true,
-      notifySafetyCircle: true,
-    );
-    await tester.pump(const Duration(seconds: 5));
-    await trigger;
+      final trigger = provider.startTrigger(
+        shortcut: 'Custom',
+        autoRecordEvidence: true,
+        notifySafetyCircle: true,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await trigger;
 
-    expect(provider.isRecordingEvidence, isTrue);
-    expect(provider.activeLatitude, 10.7769);
-    expect(provider.activeLongitude, 106.7009);
-    expect(
-      repository.requests.single.settingsSnapshot['autoRecordEvidence'],
-      isTrue,
-    );
-    expect(
-      repository.requests.single.settingsSnapshot['notifySafetyCircle'],
-      isTrue,
-    );
-    expect(
-      repository.requests.single.settingsSnapshot,
-      isNot(contains('shareLiveLocation')),
-    );
+      expect(provider.isRecordingEvidence, isTrue);
+      expect(provider.activeLatitude, 10.7769);
+      expect(provider.activeLongitude, 106.7009);
+      expect(
+        repository.requests.single.settingsSnapshot['autoRecordEvidence'],
+        isTrue,
+      );
+      expect(
+        repository.requests.single.settingsSnapshot['notifySafetyCircle'],
+        isTrue,
+      );
+      expect(
+        repository.requests.single.settingsSnapshot,
+        isNot(contains('shareLiveLocation')),
+      );
 
-    await provider.stopActiveSos();
-    expect(recorder.savedSosRequestId, repository.requests.single.id);
-    expect(provider.activeLatitude, isNull);
-    provider.dispose();
-  });
+      await provider.stopActiveSos();
+      expect(recorder.savedSosRequestId, repository.requests.single.id);
+      expect(provider.activeLatitude, isNull);
+      provider.dispose();
+    },
+  );
 
-  testWidgets('keeps SOS active when microphone permission is unavailable', (
-    tester,
-  ) async {
-    final repository = _FakeSosRepository(autoRecordEvidence: true);
-    final recorder = _FakeSosEvidenceRecorder(startResult: false);
-    final provider = SosProvider(
-      repository,
-      _FakeLocationService(),
-      null,
-      recorder,
-    );
+  testWidgets(
+    reportCaseTitle('[UT062-96] TriggerSOS_MicrophoneUnavailable_PreservesActiveRequest', reportTitles),
+    (tester) async {
+      // Arrange: Chuẩn bị không cấp quyền micro khi phát SOS.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh giữ SOS hoạt động và hiển thị lỗi ghi âm.
+      final repository = _FakeSosRepository(autoRecordEvidence: true);
+      final recorder = _FakeSosEvidenceRecorder(startResult: false);
+      final provider = SosProvider(
+        repository,
+        _FakeLocationService(),
+        null,
+        recorder,
+      );
 
-    final trigger = provider.startTrigger();
-    await tester.pump(const Duration(seconds: 5));
-    await trigger;
+      final trigger = provider.startTrigger();
+      await tester.pump(const Duration(seconds: 5));
+      await trigger;
 
-    expect(provider.isSosActive, isTrue);
-    expect(provider.isRecordingEvidence, isFalse);
-    expect(recorder.startCalls, 1);
-    expect(provider.recordingErrorMessage, isNotNull);
-    expect(repository.requests, hasLength(1));
-    provider.dispose();
-  });
+      expect(provider.isSosActive, isTrue);
+      expect(provider.isRecordingEvidence, isFalse);
+      expect(recorder.startCalls, 1);
+      expect(provider.recordingErrorMessage, isNotNull);
+      expect(repository.requests, hasLength(1));
+      provider.dispose();
+    },
+  );
 
   test(
-    'UT089-01 initialize restores active SOS and starts pending sync',
+    reportCaseTitle('UT089-01 initialize restores active SOS and starts pending sync', reportTitles),
     () async {
       final repository = _FakeSosRepository()
         ..requests.add(_FakeSosRepository.sos());
@@ -719,7 +808,7 @@ void main() {
   );
 
   test(
-    'UT089-02 initialize clears state after authentication is lost',
+    reportCaseTitle('UT089-02 initialize clears state after authentication is lost', reportTitles),
     () async {
       final repository = _FakeSosRepository()
         ..requests.add(_FakeSosRepository.sos());
@@ -737,7 +826,7 @@ void main() {
   );
 
   test(
-    'UT089-03 initialize exposes repository failure as retry pending',
+    reportCaseTitle('UT089-03 initialize exposes repository failure as retry pending', reportTitles),
     () async {
       final repository = _FakeSosRepository(
         currentUserError: StateError('Storage unavailable'),
@@ -752,7 +841,7 @@ void main() {
     },
   );
 
-  test('UT089-04 initialize does not reload the same owner twice', () async {
+  test(reportCaseTitle('UT089-04 initialize does not reload the same owner twice', reportTitles), () async {
     final repository = _FakeSosRepository();
     final shortcuts = _FakeShortcutRepository();
     final provider = SosProvider(
@@ -774,8 +863,11 @@ void main() {
   });
 
   test(
-    'loads requester completion confirmation despite stale local SOS identity',
+    reportCaseTitle('[UT131-91] ViewSOSCompletion_StaleLocalIdentity_LoadsRequestedConfirmation', reportTitles),
     () async {
+      // Arrange: Chuẩn bị mã SOS cục bộ đã cũ.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh trả xác nhận kết thúc đúng mã máy chủ.
       final confirmation = SosCompletionConfirmation(
         id: 'confirmation-1',
         initiatedByRescueRequestId: 'rescue-1',
@@ -801,59 +893,67 @@ void main() {
     },
   );
 
-  testWidgets('dispatches emergency contacts after SOS is saved locally', (
-    tester,
-  ) async {
-    final repository = _FakeSosRepository();
-    final dispatcher = _FakeEmergencyContactDispatcher();
-    final provider = SosProvider(
-      repository,
-      _FakeLocationService(),
-      null,
-      null,
-      dispatcher,
-    );
+  testWidgets(
+    reportCaseTitle('[UT062-97] TriggerSOS_ContactsEnabled_DispatchesAfterLocalSave', reportTitles),
+    (tester) async {
+      // Arrange: Chuẩn bị bật gửi tin cho liên hệ khẩn cấp.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh chỉ gửi sau khi có SOS cục bộ với đúng tọa độ.
+      final repository = _FakeSosRepository();
+      final dispatcher = _FakeEmergencyContactDispatcher();
+      final provider = SosProvider(
+        repository,
+        _FakeLocationService(),
+        null,
+        null,
+        dispatcher,
+      );
 
-    final trigger = provider.startTrigger();
-    await tester.pump(const Duration(seconds: 5));
-    await trigger;
-    await tester.pump();
+      final trigger = provider.startTrigger();
+      await tester.pump(const Duration(seconds: 5));
+      await trigger;
+      await tester.pump();
 
-    expect(dispatcher.ownerUserId, 'user-1');
-    expect(dispatcher.message, 'I am in danger');
-    expect(dispatcher.latitude, 10.7769);
-    expect(dispatcher.longitude, 106.7009);
-    provider.dispose();
-  });
+      expect(dispatcher.ownerUserId, 'user-1');
+      expect(dispatcher.message, 'I am in danger');
+      expect(dispatcher.latitude, 10.7769);
+      expect(dispatcher.longitude, 106.7009);
+      provider.dispose();
+    },
+  );
 
-  testWidgets('shortcut can disable the shared Contact settings', (
-    tester,
-  ) async {
-    final repository = _FakeSosRepository();
-    final dispatcher = _FakeEmergencyContactDispatcher();
-    final provider = SosProvider(
-      repository,
-      _FakeLocationService(),
-      null,
-      null,
-      dispatcher,
-    );
+  testWidgets(
+    reportCaseTitle('[UT062-98] TriggerSOS_ShortcutDisablesContacts_SuppressesDispatch', reportTitles),
+    (tester) async {
+      // Arrange: Chuẩn bị phím tắt tắt dùng cấu hình liên hệ chung.
+      // Act: Thực hiện lời gọi hoặc thao tác đang kiểm thử.
+      // Assert: Xác minh không gửi cho liên hệ khẩn cấp.
+      final repository = _FakeSosRepository();
+      final dispatcher = _FakeEmergencyContactDispatcher();
+      final provider = SosProvider(
+        repository,
+        _FakeLocationService(),
+        null,
+        null,
+        dispatcher,
+      );
 
-    final trigger = provider.startTrigger(
-      shortcut: 'Silent shortcut',
-      useContactSettings: false,
-    );
-    await tester.pump(const Duration(seconds: 5));
-    await trigger;
-    await tester.pump();
+      final trigger = provider.startTrigger(
+        shortcut: 'Silent shortcut',
+        useContactSettings: false,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await trigger;
+      await tester.pump();
 
-    expect(dispatcher.dispatchCalls, 0);
-    expect(
-      repository.requests.single.settingsSnapshot['useContactSettings'],
-      isFalse,
-    );
-    provider.dispose();
-  });
+      expect(dispatcher.dispatchCalls, 0);
+      expect(
+        repository.requests.single.settingsSnapshot['useContactSettings'],
+        isFalse,
+      );
+      provider.dispose();
+    },
+  );
 }
 
 class _FakeSosRepository implements SosRepository, SosTrackingRepository {

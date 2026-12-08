@@ -10,7 +10,8 @@ public sealed class ReportSubjectServiceTests
     private readonly Mock<IReportRepository> reports = new();
     private ReportService Service() => new(reports.Object, Mock.Of<ICommentRepository>(), TimeProvider.System, Mock.Of<IUserRepository>());
     [TestMethod]
-    public async Task Subjects_ApprovedViewUsesValidReportsWithoutActiveThreshold()
+    [TestCategory("UT298-01")]
+    public async Task UT298_01_GetSubjectsAsync_SubjectsApprovedViewUsesValidReportsWithoutActiveThreshold_SubjectsApprovedViewUsesValidReportsWithoutActiveThreshold()
     {
         reports.Setup(r => r.GetSubjectsAsync(null, null, 1, 20, It.IsAny<CancellationToken>(), "valid"))
             .ReturnsAsync(((IReadOnlyList<ReportSubjectData>)new[] { new ReportSubjectData { ReportCount = 1 } }, 1));
@@ -19,7 +20,8 @@ public sealed class ReportSubjectServiceTests
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().GetSubjectsAsync(new(View: "unknown"), default));
     }
     [TestMethod]
-    public async Task Subjects_PreservesRepositoryRankingAndRoleAndNormalizesSearch()
+    [TestCategory("UT298-02")]
+    public async Task UT298_02_GetSubjectsAsync_SubjectsPreservesRepositoryRankingAndRoleAndNormalizesSearch_SubjectsPreservesRepositoryRankingAndRoleAndNormalizesSearch()
     {
         var id = Guid.NewGuid();
         reports.Setup(r => r.GetSubjectsAsync("test", "Supporter", 1, 20, It.IsAny<CancellationToken>(), "active"))
@@ -29,14 +31,16 @@ public sealed class ReportSubjectServiceTests
         Assert.AreEqual("Supporter", result.Items.Single().Role);
     }
     [TestMethod]
-    [DataRow(0, 20)] [DataRow(1, 101)]
+    [DataRow(0, 20, DisplayName = "UT298_03_GetSubjectsAsync_SubjectsRejectsInvalidPaging020_SubjectsRejectsInvalidPaging")]
+    [DataRow(1, 101, DisplayName = "UT298_04_GetSubjectsAsync_SubjectsRejectsInvalidPaging1101_SubjectsRejectsInvalidPaging")]
     public async Task Subjects_RejectsInvalidPaging(int page, int size)
     {
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().GetSubjectsAsync(new(Page: page, PageSize: size), default));
         reports.VerifyNoOtherCalls();
     }
     [TestMethod]
-    public async Task Drilldown_DefaultsToOnlyPendingAndReviewing()
+    [TestCategory("UT297-01")]
+    public async Task UT297_01_GetSubjectReportsAsync_DrilldownDefaultsToOnlyPendingAndReviewing_DrilldownDefaultsToOnlyPendingAndReviewing()
     {
         var id = Guid.NewGuid();
         reports.Setup(r => r.GetSubjectReportsAsync("user", id, "active", 1, 20, It.IsAny<CancellationToken>()))
@@ -46,7 +50,8 @@ public sealed class ReportSubjectServiceTests
         reports.Verify(r => r.GetSubjectReportsAsync("user", id, "active", 1, 20, It.IsAny<CancellationToken>()), Times.Once);
     }
     [TestMethod]
-    public async Task Drilldown_RejectsAmbiguousUnassignedIdentity()
+    [TestCategory("UT297-02")]
+    public async Task UT297_02_GetSubjectReportsAsync_DrilldownRejectsAmbiguousUnassignedIdentity_DrilldownRejectsAmbiguousUnassignedIdentity()
     {
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().GetSubjectReportsAsync("unassigned", Guid.NewGuid(), new(), default));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Service().GetSubjectReportsAsync("user", Guid.Empty, new(), default));

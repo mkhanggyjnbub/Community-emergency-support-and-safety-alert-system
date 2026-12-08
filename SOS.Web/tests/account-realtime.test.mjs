@@ -1,10 +1,16 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "bursts refresh the current tab once and other account types are ignored": "[UT525-01] SubscribeAccountUpdates_BurstsRefreshTheCurrentTabOnceAndOtherAccountTypesAreIgnored_BurstsRefreshTheCurrentTabOnceAndOtherAccountTypesAreIgnored",
+  "events during a refresh are queued and logout cancels later updates": "[UT525-02] SubscribeAccountUpdates_EventsDuringARefreshAreQueuedAndLogoutCancelsLaterUpdates_Updates"
+};
+
 // @vitest-environment jsdom
 import { test, expect, vi, afterEach } from 'vitest';
 import { subscribeAccountUpdates } from '../js/realtime/accountUpdates.js';
 
 afterEach(() => vi.useRealTimers());
 
-test('bursts refresh the current tab once and other account types are ignored', async () => {
+test(reportCaseTitle('bursts refresh the current tab once and other account types are ignored', reportTitles), async () => {
   vi.useFakeTimers();
   const refresh = vi.fn().mockResolvedValue();
   const stop = subscribeAccountUpdates(refresh, () => 'user');
@@ -20,7 +26,7 @@ test('bursts refresh the current tab once and other account types are ignored', 
   stop();
 });
 
-test('events during a refresh are queued and logout cancels later updates', async () => {
+test(reportCaseTitle('events during a refresh are queued and logout cancels later updates', reportTitles), async () => {
   vi.useFakeTimers();
   let resolve;
   const refresh = vi.fn().mockImplementationOnce(() => new Promise(r => { resolve = r; })).mockResolvedValue();

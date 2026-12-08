@@ -191,9 +191,9 @@ export function openReportForm(target, trigger) {
       submitted = true;
       const currentAccess = await loadReportAccess();
       const outcome = result?.status === "valid"
-        ? "Your report has been submitted and automatically approved."
+        ? "Your report has been reviewed and marked valid."
         : result?.status === "invalid"
-          ? "Your report was submitted and automatically marked invalid."
+          ? "Your report has been reviewed and marked invalid."
           : "Your report has been submitted and is pending review.";
       const accessSummary = currentAccess?.accessMode === "RequireReview"
         ? ` Your current credibility level requires moderator review. ${currentAccess.remaining} of ${currentAccess.limit} standard submissions remain in the current ${currentAccess.windowMinutes}-minute window.`

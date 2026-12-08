@@ -11,7 +11,8 @@ public sealed class ReportRealtimeTests
     private static SosDbContext Context() => new(new DbContextOptionsBuilder<SosDbContext>()
         .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);
     [TestMethod]
-    public async Task MultipleReportsPublishOnlyAfterCommit()
+    [TestCategory("UT196-01")]
+    public async Task UT196_01_ReportChangeBuffer_MultipleReportsPublishOnlyAfterCommit_MultipleReportsPublishOnlyAfterCommit()
     {
         using var db = Context();
         var publisher = new Mock<IReportRealtimePublisher>();
@@ -24,7 +25,8 @@ public sealed class ReportRealtimeTests
         publisher.Verify(p => p.PublishChangedAsync(), Times.Once);
     }
     [TestMethod]
-    public async Task RollbackOrSaveFailureDoesNotPublish()
+    [TestCategory("UT196-03")]
+    public async Task UT196_03_ReportChangeBuffer_RollbackOrSaveFailureDoesNotPublish_RollbackOrSaveFailureDoesNotPublish()
     {
         using var db = Context();
         var publisher = new Mock<IReportRealtimePublisher>();
@@ -35,7 +37,8 @@ public sealed class ReportRealtimeTests
         publisher.Verify(p => p.PublishChangedAsync(), Times.Never);
     }
     [TestMethod]
-    public async Task StatusChangeTriggersRefresh()
+    [TestCategory("UT196-04")]
+    public async Task UT196_04_ReportChangeBuffer_StatusChangeTriggersRefresh_StatusChangeTriggersRefresh()
     {
         using var db = Context();
         var publisher = new Mock<IReportRealtimePublisher>();
@@ -46,7 +49,8 @@ public sealed class ReportRealtimeTests
         publisher.Verify(p => p.PublishChangedAsync(), Times.Once);
     }
     [TestMethod]
-    public async Task PenaltyNotificationIsPrivateAndWaitsForCommit()
+    [TestCategory("UT196-02")]
+    public async Task UT196_02_ReportChangeBuffer_PenaltyNotificationIsPrivateAndWaitsForCommit_PenaltyNotificationIsPrivateAndWaitsForCommit()
     {
         using var db = Context();
         var realtime = new Mock<INotificationRealtimePublisher>();

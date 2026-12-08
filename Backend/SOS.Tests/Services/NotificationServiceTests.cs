@@ -18,8 +18,12 @@ namespace SOS.Tests.Services;
 public sealed class NotificationServiceTests
 {
     [TestMethod]
-    public async Task RescueAccepted_PushesCustomerOnlyAfterNotificationIsSaved()
+    [TestCategory("UT277-01")]
+    public async Task UT277_01_QueueRescueAcceptedAsync_SavedNotice_PushesToRequester()
     {
+        // Arrange: Chuẩn bị người hỗ trợ đã nhận SOS.
+        // Act: Gọi QueueRescueAcceptedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu thông báo trước khi gửi push cho người yêu cầu.
         var requesterId = Guid.NewGuid();
         var sosId = Guid.NewGuid();
         var rescueId = Guid.NewGuid();
@@ -44,8 +48,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task RescueAccepted_SaveFailure_DoesNotPush()
+    [TestCategory("UT277-02")]
+    public async Task UT277_02_QueueRescueAcceptedAsync_SaveFailure_SkipsPush()
     {
+        // Arrange: Chuẩn bị lưu thông báo nhận cứu hộ bị lỗi.
+        // Act: Gọi QueueRescueAcceptedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không gửi push.
         var repository = new NotificationRepositoryStub
         {
             PushTokens = ["customer-token"], SaveFailure = new InvalidOperationException("save failed")
@@ -67,8 +75,10 @@ public sealed class NotificationServiceTests
     }
     [TestMethod]
     [TestCategory("UT043-01")]
-    public async Task List_UsesAuthenticatedRecipientAndDoesNotMarkRead()
+    public async Task UT043_01_GetUserNotificationsAsync_AuthenticatedRecipient_DoesNotMarkRead()
     {
+        // Chức năng và mục đích: người nhận xem inbox mà không tự đánh dấu đã đọc.
+        // Arrange: một thông báo thuộc User. Act: xem inbox. Assert: đúng chủ, chưa đọc và không ghi DB.
         var actorId = Guid.NewGuid();
         var notification = MakeNotification();
         var repository = new NotificationRepositoryStub
@@ -93,7 +103,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT043-02")]
-    public async Task List_UsesStaffRecipientForStaffSession()
+    public async Task UT043_02_GetUserNotificationsAsync_ListUsesStaffRecipientForStaffSession_QueriesTheStaffRecipientAndReturnsOneItem()
     {
         var staffId = Guid.NewGuid();
         var notification = MakeNotification();
@@ -116,7 +126,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT043-03")]
-    public async Task GetUserNotificationsAsync_WithUnsupportedLoginType_RejectsRequest()
+    public async Task UT043_03_GetUserNotificationsAsync_WithUnsupportedLoginType_RejectsRequest()
     {
         var repository = new NotificationRepositoryStub();
 
@@ -128,7 +138,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT043-04")]
-    public async Task GetUserNotificationsAsync_WithEmptyActorId_RejectsBeforeLookup()
+    public async Task UT043_04_GetUserNotificationsAsync_WithEmptyActorId_RejectsBeforeLookup()
     {
         var repository = new NotificationRepositoryStub();
 
@@ -141,8 +151,10 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT044-01")]
-    public async Task Detail_OnlyMarksTheMatchedRecipientRead()
+    public async Task UT044_01_GetNotificationDetailAsync_OwnRecipient_MarksOnlyFirstRead()
     {
+        // Chức năng và mục đích: mở chi tiết chỉ đổi trạng thái đọc của người nhận hợp lệ.
+        // Arrange: một thông báo có nội dung đầy đủ. Act: người lạ rồi chủ mở hai lần. Assert: chỉ chủ đọc, ghi một lần.
         var actorId = Guid.NewGuid();
         var senderActorId = Guid.NewGuid();
         const string senderActorCode = "DEMO-SUPPORTER-001";
@@ -189,7 +201,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT044-02")]
-    public async Task GetNotificationDetailAsync_WhenNotificationDoesNotExist_ReturnsNullWithoutSaving()
+    public async Task UT044_02_GetNotificationDetailAsync_WhenNotificationDoesNotExist_ReturnsNullWithoutSaving()
     {
         var repository = new NotificationRepositoryStub();
 
@@ -202,7 +214,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT044-03")]
-    public async Task GetNotificationDetailAsync_WithEmptyNotificationId_RejectsBeforeLookup()
+    public async Task UT044_03_GetNotificationDetailAsync_WithEmptyNotificationId_RejectsBeforeLookup()
     {
         var repository = new NotificationRepositoryStub();
 
@@ -215,7 +227,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT044-04")]
-    public async Task GetNotificationDetailAsync_ForDifferentRecipient_ReturnsNullWithoutSaving()
+    public async Task UT044_04_GetNotificationDetailAsync_ForDifferentRecipient_ReturnsNullWithoutSaving()
     {
         var notification = MakeNotification();
         var repository = new NotificationRepositoryStub
@@ -237,8 +249,10 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task DeleteNotificationAsync_ForAppUser_HardDeletesOwnedRecipient()
+    [TestCategory("UT268-01")]
+    public async Task UT268_01_DeleteNotificationAsync_AppUserOwner_RemovesOwnRecipient()
     {
+        // Arrange: thông báo thuộc người dùng hiện tại.
         var actorId = Guid.NewGuid();
         var notification = MakeNotification();
         var recipient = new NotificationRecipient
@@ -249,17 +263,21 @@ public sealed class NotificationServiceTests
         };
         var repository = new NotificationRepositoryStub { Recipient = recipient };
 
+        // Act: chủ hộp thư xóa thông báo.
         await CreateService(repository).DeleteNotificationAsync(
             notification.NotificationId, actorId, AuthConstants.UserLoginType);
 
+        // Assert: xóa đúng bản ghi người nhận và lưu một lần.
         Assert.AreSame(recipient, repository.DeletedRecipient);
         Assert.IsFalse(recipient.IsHidden);
         Assert.AreEqual(1, repository.SaveCount);
     }
 
     [TestMethod]
-    public async Task DeleteNotificationAsync_ForStaff_SoftDeletesOwnedRecipient()
+    [TestCategory("UT268-02")]
+    public async Task UT268_02_DeleteNotificationAsync_StaffOwner_HidesOwnRecipient()
     {
+        // Arrange: thông báo thuộc nhân viên hiện tại.
         var staffId = Guid.NewGuid();
         var notification = MakeNotification();
         var recipient = new NotificationRecipient
@@ -270,20 +288,25 @@ public sealed class NotificationServiceTests
         };
         var repository = new NotificationRepositoryStub { Recipient = recipient };
 
+        // Act: nhân viên xóa thông báo khỏi hộp thư.
         await CreateService(repository).DeleteNotificationAsync(
             notification.NotificationId, staffId, AuthConstants.StaffLoginType);
 
+        // Assert: bản ghi được ẩn thay vì xóa cứng và lưu một lần.
         Assert.IsNull(repository.DeletedRecipient);
         Assert.IsTrue(recipient.IsHidden);
         Assert.AreEqual(1, repository.SaveCount);
     }
 
     [TestMethod]
-    [DataRow(NotificationConstants.SentStatus)]
-    [DataRow(NotificationConstants.FailedStatus)]
-    [DataRow(NotificationConstants.ScheduledStatus)]
+    [DataRow(NotificationConstants.SentStatus, DisplayName = "UT267_01_DeleteCreatedNotificationAsync_ForStaff_HidesOwnedNotification")]
+    [DataRow(NotificationConstants.FailedStatus, DisplayName = "UT267_02_DeleteCreatedNotificationAsync_ForStaff_HidesOwnedNotification")]
+    [DataRow(NotificationConstants.ScheduledStatus, DisplayName = "UT267_03_DeleteCreatedNotificationAsync_ForStaff_HidesOwnedNotification")]
     public async Task DeleteCreatedNotificationAsync_ForStaff_HidesOwnedNotification(string status)
     {
+        // Arrange: Chuẩn bị nhân viên xóa thông báo do mình tạo.
+        // Act: Gọi luồng DeleteNotification qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống ẩn theo người tạo và giữ trạng thái gửi.
         var notification = MakeNotification();
         notification.LifecycleStatus = status;
         var service = CreateServiceForManagedDeletion(notification);
@@ -295,8 +318,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task DeleteCreatedNotificationAsync_WhenDeliveryStarted_ReportsConflict()
+    [TestCategory("UT267-04")]
+    public async Task UT267_04_DeleteCreatedNotificationAsync_WhenDeliveryStarted_ReportsConflict()
     {
+        // Arrange: Chuẩn bị thông báo đang được gửi.
+        // Act: Gọi luồng DeleteNotification qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống báo xung đột và không ẩn.
         var notification = MakeNotification();
         notification.LifecycleStatus = NotificationConstants.ProcessingStatus;
         var service = CreateServiceForManagedDeletion(notification);
@@ -333,8 +360,11 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task CreateManagedNotificationAsync_WhenScheduled_PersistsRecipientSnapshot()
+    [TestCategory("UT266-01")]
+    public async Task UT266_01_CreateManagedNotificationAsync_ScheduledAudience_PersistsRecipientSnapshot()
     {
+        // Chức năng và mục đích: Administrator tạo thông báo hẹn giờ cho đúng tập người nhận.
+        // Arrange: một Customer đích và thời điểm tương lai. Act: tạo thông báo. Assert: scheduled, lưu snapshot, chưa phát realtime.
         var now = new DateTimeOffset(2026, 11, 3, 5, 0, 0, TimeSpan.Zero);
         var staffId = Guid.NewGuid();
         var recipientId = Guid.NewGuid();
@@ -379,13 +409,59 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    [TestCategory("UT266-02")]
+    public async Task UT266_02_CreateManagedNotificationAsync_CreateManagedNotificationAsync_PushesNormalNoticeToUser()
+    {
+        // Arrange: Chuẩn bị quản trị viên gửi thông báo trực tiếp đến khách hàng.
+        // Act: Gọi luồng CreateNotification qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống chỉ gửi push sau khi lưu.
+        var creatorId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub
+        {
+            TargetAppUserIds = [userId],
+            PushTokens = ["user-token"]
+        };
+        var push = new Mock<INotificationPushSender>();
+        push.Setup(sender => sender.SendEmergencyAsync(
+                It.Is<IReadOnlyCollection<string>>(tokens => tokens.Contains("user-token")),
+                It.IsAny<Guid>(), "Notice", "Notice body", "Administrator", "Administrator",
+                It.IsAny<DateTime>(), NotificationConstants.NormalType,
+                It.IsAny<CancellationToken>(), null, null))
+            .Callback(() => Assert.IsTrue(repository.SaveCount > 0))
+            .ReturnsAsync(new PushSendResult(1, 0, null));
+        var service = new NotificationService(repository, new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(), new StaffRepositoryStub
+            {
+                Staff = [new Staff
+                {
+                    StaffId = creatorId, Position = "Administrator", Status = "active",
+                    FullName = "Administrator"
+                }]
+            }, new RealtimePublisherStub(), NullLogger<NotificationService>.Instance,
+            pushSender: push.Object);
+
+        await service.CreateManagedNotificationAsync(creatorId, new CreateNotificationRequest
+        {
+            Title = "Notice", Content = "Notice body",
+            TargetAudiences = ["customer"], RecipientScope = "all"
+        });
+
+        push.VerifyAll();
+    }
+
+    [TestMethod]
+    // Thiết kế nghiệm thu: UTD-14.04-03, gồm cả ba mốc thời gian kiểm thử.
     [TestCategory("BR200-01")]
-    [DataRow(-1, false)]
-    [DataRow(0, false)]
-    [DataRow(1, true)]
+    [DataRow(-1, false, DisplayName = "UT266_03_CreateManagedNotificationAsync_CreateManagedNotificationAsync_ScheduleMustBeStrictlyFuture")]
+    [DataRow(0, false, DisplayName = "UT266_04_CreateManagedNotificationAsync_CreateManagedNotificationAsync_ScheduleMustBeStrictlyFuture")]
+    [DataRow(1, true, DisplayName = "UT266_05_CreateManagedNotificationAsync_CreateManagedNotificationAsync_ScheduleMustBeStrictlyFuture")]
     public async Task CreateManagedNotificationAsync_ScheduleMustBeStrictlyFuture(
         int ticksFromNow, bool accepted)
     {
+        // Arrange: Chuẩn bị thời gian gửi ở sát hai phía của giờ hiện tại.
+        // Act: Gọi luồng CreateNotification qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống chỉ nhận lịch nằm trong tương lai.
         var now = new DateTimeOffset(2026, 11, 3, 5, 0, 0, TimeSpan.Zero);
         var staffId = Guid.NewGuid();
         var repository = new NotificationRepositoryStub { TargetAppUserIds = [Guid.NewGuid()] };
@@ -430,8 +506,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task ProcessDueScheduledNotificationsAsync_WithSnapshottedRecipient_SendsAndCompletes()
+    [TestCategory("UT276-01")]
+    public async Task UT276_01_ProcessDueScheduledNotificationsAsync_WithSnapshottedRecipient_SendsAndCompletes()
     {
+        // Arrange: Chuẩn bị thông báo đến hạn đã được nhận xử lý.
+        // Act: Gọi luồng CreateNotification qua dịch vụ với dữ liệu của ca.
+        // Assert: Xác minh hệ thống gửi đúng người nhận đã lưu và cập nhật trạng thái đã gửi.
         var recipientId = Guid.NewGuid();
         var notification = new Notification
         {
@@ -468,8 +548,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task ProcessPolicyChangeBroadcast_IncludesActiveCreatorAndOtherTargets()
+    [TestCategory("UT276-02")]
+    public async Task UT276_02_ProcessDueScheduledNotificationsAsync_Broadcast_IncludesEligibleRecipients()
     {
+        // Arrange: Chuẩn bị thông báo đổi quy tắc uy tín đang xử lý.
+        // Act: Gọi ProcessDueScheduledNotificationsAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh gửi đúng cả người tạo và các nhóm đích.
         var creatorId = Guid.NewGuid();
         var otherStaffId = Guid.NewGuid();
         var userId = Guid.NewGuid();
@@ -510,8 +594,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task QueueSafetyCircleRequest_StagesOneNotificationForOwner()
+    [TestCategory("UT279-01")]
+    public async Task UT279_01_QueueSafetyCircleRequestAsync_Owner_StagesOneRecipient()
     {
+        // Arrange: Chuẩn bị yêu cầu tham gia vòng an toàn.
+        // Act: Gọi QueueSafetyCircleRequestAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh xếp đúng một thông báo cho chủ vòng.
         var ownerId = Guid.NewGuid();
         var memberId = Guid.NewGuid();
         var repository = new NotificationRepositoryStub();
@@ -532,8 +620,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task NotifyMapModerationResult_PersistsAndPublishesToCreator()
+    [TestCategory("UT273-01")]
+    public async Task UT273_01_NotifyMapModerationResultAsync_Approved_SavesAndPublishesToCreator()
     {
+        // Arrange: Chuẩn bị checkpoint đã được điều hành viên duyệt.
+        // Act: Gọi NotifyMapModerationResultAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu và gửi kết quả cho đúng người tạo.
         var reviewerId = Guid.NewGuid();
         var creatorId = Guid.NewGuid();
         var checkpointId = Guid.NewGuid();
@@ -571,8 +663,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task NotifySupportPointChanged_PersistsAndPublishesToSupporter()
+    [TestCategory("UT274-01")]
+    public async Task UT274_01_NotifySupportPointChangedAsync_Deduction_SendsBalanceAndHistory()
     {
+        // Arrange: Chuẩn bị điều chỉnh trừ điểm hỗ trợ.
+        // Act: Gọi NotifySupportPointChangedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh gửi đúng số điểm trừ, số dư, lý do và đường dẫn lịch sử.
         var administratorId = Guid.NewGuid();
         var supporterId = Guid.NewGuid();
         var historyId = Guid.NewGuid();
@@ -606,11 +702,14 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    [DataRow("Administrator")]
-    [DataRow("Dispatcher")]
-    [DataRow("MapModerator")]
+    [DataRow("Administrator", DisplayName = "UT271_01_NotifyCredibilityRestoreRequestedAsync_ReviewerRole_ExcludesInactiveAndOtherRoles")]
+    [DataRow("Dispatcher", DisplayName = "UT271_02_NotifyCredibilityRestoreRequestedAsync_ReviewerRole_ExcludesInactiveAndOtherRoles")]
+    [DataRow("MapModerator", DisplayName = "UT271_03_NotifyCredibilityRestoreRequestedAsync_ReviewerRole_ExcludesInactiveAndOtherRoles")]
     public async Task NotifyCredibilityRestoreRequested_SendsOnlyToActiveStaffForTheRequestRole(string staffRole)
     {
+        // Arrange: Chuẩn bị yêu cầu hoàn điểm có vai trò duyệt xác định.
+        // Act: Gọi NotifyCredibilityRestoreRequestedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ gửi cho nhân viên đúng vai trò và đang hoạt động.
         var requesterId = Guid.NewGuid();
         var restoreRequestId = Guid.NewGuid();
         var activeReviewerId = Guid.NewGuid();
@@ -668,10 +767,10 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    [DataRow(50, 49, "Warning", "Restricted", "Your credibility is now Restricted")]
-    [DataRow(20, 19, "Restricted", "Critical", "Your credibility is now Critical")]
-    [DataRow(49, 50, "Restricted", "Warning", "Your credibility is now Warning")]
-    [DataRow(89, 90, "Good", "Excellent", "Your credibility restrictions have been lifted")]
+    [DataRow(50, 49, "Warning", "Restricted", "Your credibility is now Restricted", DisplayName = "UT269_01_NotifyCredibilityLevelChangedAsync_ScoreTransition_UsesExpectedTitle")]
+    [DataRow(20, 19, "Restricted", "Critical", "Your credibility is now Critical", DisplayName = "UT269_02_NotifyCredibilityLevelChangedAsync_ScoreTransition_UsesExpectedTitle")]
+    [DataRow(49, 50, "Restricted", "Warning", "Your credibility is now Warning", DisplayName = "UT269_03_NotifyCredibilityLevelChangedAsync_ScoreTransition_UsesExpectedTitle")]
+    [DataRow(89, 90, "Good", "Excellent", "Your credibility restrictions have been lifted", DisplayName = "UT269_04_NotifyCredibilityLevelChangedAsync_ScoreTransition_UsesExpectedTitle")]
     public async Task NotifyCredibilityLevelChanged_UsesAccessSpecificMessage(
         int previousScore,
         int newScore,
@@ -679,6 +778,9 @@ public sealed class NotificationServiceTests
         string newLevel,
         string expectedTitle)
     {
+        // Arrange: Chuẩn bị điểm uy tín vượt ngưỡng ở từng bộ dữ liệu.
+        // Act: Gọi NotifyCredibilityLevelChangedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh dùng tiêu đề tương ứng và nêu cả điểm cũ lẫn mới.
         var userId = Guid.NewGuid();
         var repository = new NotificationRepositoryStub();
 
@@ -699,8 +801,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task NotifyViolationApplied_DescribesAllAppliedConsequences()
+    [TestCategory("UT275-01")]
+    public async Task UT275_01_NotifyViolationAppliedAsync_AppliedPenalty_ShowsAllConsequences()
     {
+        // Arrange: Chuẩn bị đã áp hình phạt do vi phạm.
+        // Act: Gọi NotifyViolationAppliedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh nêu đủ điểm trừ, thời gian đình chỉ và nguyên nhân.
         var userId = Guid.NewGuid();
         var violationRecordId = Guid.NewGuid();
         var repository = new NotificationRepositoryStub();
@@ -722,13 +828,16 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    [DataRow("update", "Map update request approved", "approved changes are now applied")]
-    [DataRow("delete", "Map deletion request approved", "removed from the active map")]
+    [DataRow("update", "Map update request approved", "approved changes are now applied", DisplayName = "UT273_02_NotifyMapModerationResultAsync_ChangeRequest_DescribesDecision")]
+    [DataRow("delete", "Map deletion request approved", "removed from the active map", DisplayName = "UT273_03_NotifyMapModerationResultAsync_ChangeRequest_DescribesDecision")]
     public async Task NotifyMapModerationResult_ForChangeRequest_DescribesReviewedAction(
         string changeRequestType,
         string expectedTitle,
         string expectedContent)
     {
+        // Arrange: Chuẩn bị yêu cầu sửa hoặc xóa checkpoint đã được duyệt.
+        // Act: Gọi NotifyMapModerationResultAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh hiển thị tiêu đề và nội dung đúng loại thay đổi.
         var repository = new NotificationRepositoryStub();
         var service = CreateService(repository);
 
@@ -749,8 +858,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task NotifyMapModerationRequest_PersistsAndPublishesToActiveMapModerators()
+    [TestCategory("UT272-01")]
+    public async Task UT272_01_NotifyMapModerationRequestAsync_ActiveModerators_ReceivesNotice()
     {
+        // Arrange: Chuẩn bị checkpoint mới cần được kiểm duyệt.
+        // Act: Gọi NotifyMapModerationRequestAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh gửi đúng nhóm điều hành viên bản đồ đang hoạt động.
         var requesterId = Guid.NewGuid();
         var targetId = Guid.NewGuid();
         var moderatorOne = Guid.NewGuid();
@@ -799,11 +912,14 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    [DataRow(true, "approved")]
-    [DataRow(false, "declined")]
+    [DataRow(true, "approved", DisplayName = "UT280_01_QueueSafetyCircleRequestResultAsync_Decision_StagesRequesterNotice")]
+    [DataRow(false, "declined", DisplayName = "UT280_02_QueueSafetyCircleRequestResultAsync_Decision_StagesRequesterNotice")]
     public async Task QueueSafetyCircleRequestResult_StagesOneNotificationForRequester(
         bool approved, string expectedDecision)
     {
+        // Arrange: Chuẩn bị chủ vòng chấp thuận hoặc từ chối yêu cầu.
+        // Act: Gọi QueueSafetyCircleRequestResultAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh xếp đúng thông báo kết quả cho người gửi yêu cầu.
         var ownerId = Guid.NewGuid();
         var requesterId = Guid.NewGuid();
         var memberId = Guid.NewGuid();
@@ -830,8 +946,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task QueueSafetyCircleMemberJoined_StagesPersonalizedNotificationsForBothUsers()
+    [TestCategory("UT278-01")]
+    public async Task UT278_01_QueueSafetyCircleMemberJoinedAsync_TwoUsers_StagesPersonalizedNotices()
     {
+        // Arrange: Chuẩn bị thành viên mới đã được thêm vào vòng.
+        // Act: Gọi QueueSafetyCircleMemberJoinedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chuẩn bị thông báo riêng cho chủ vòng và thành viên.
         var ownerId = Guid.NewGuid();
         var memberId = Guid.NewGuid();
         var circleMemberId = Guid.NewGuid();
@@ -857,7 +977,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT045-01")]
-    public async Task SosAlert_NotifiesAcceptedSafetyCircleMembersOnce()
+    public async Task UT045_01_NotifySosAsync_SosAlertNotifiesAcceptedSafetyCircleMembersOnce_SosAlertNotifiesAcceptedSafetyCircleMembersOnce()
     {
         var requesterId = Guid.NewGuid();
         var acceptedMemberId = Guid.NewGuid();
@@ -913,7 +1033,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT045-02")]
-    public async Task SosAlert_NotifiesActiveSupportersAndDispatchers()
+    public async Task UT045_02_NotifySosAsync_SosAlertNotifiesActiveSupportersAndDispatchers_SosAlertNotifiesActiveSupportersAndDispatchers()
     {
         var requesterId = Guid.NewGuid();
         var supporterId = Guid.NewGuid();
@@ -975,7 +1095,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT045-03")]
-    public async Task NotifySosAsync_WithEmptyRequestId_RejectsWithoutCreatingNotification()
+    public async Task UT045_03_NotifySosAsync_WithEmptyRequestId_RejectsWithoutCreatingNotification()
     {
         var repository = new NotificationRepositoryStub();
 
@@ -988,7 +1108,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT045-04")]
-    public async Task NotifySosAsync_WithNoEligibleAudience_DoesNotCreateNotification()
+    public async Task UT045_04_NotifySosAsync_WithNoEligibleAudience_DoesNotCreateNotification()
     {
         var repository = new NotificationRepositoryStub();
 
@@ -1001,7 +1121,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT045-05")]
-    public async Task NotifySosAsync_WhenUserPublicationFails_PersistsAndLogsWarning()
+    public async Task UT045_05_NotifySosAsync_WhenUserPublicationFails_PersistsAndLogsWarning()
     {
         var requesterId = Guid.NewGuid();
         var recipientId = Guid.NewGuid();
@@ -1039,7 +1159,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT045-06")]
-    public async Task NotifySosAsync_WhenStaffPublicationFails_PersistsAndLogsWarning()
+    public async Task UT045_06_NotifySosAsync_WhenStaffPublicationFails_PersistsAndLogsWarning()
     {
         var dispatcherId = Guid.NewGuid();
         var repository = new NotificationRepositoryStub();
@@ -1076,7 +1196,7 @@ public sealed class NotificationServiceTests
 
     [TestMethod]
     [TestCategory("UT045-07")]
-    public async Task NotifySosAsync_WhenSaveFails_DoesNotPublish()
+    public async Task UT045_07_NotifySosAsync_WhenSaveFails_DoesNotPublish()
     {
         var requesterId = Guid.NewGuid();
         var recipientId = Guid.NewGuid();
@@ -1112,8 +1232,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task SafetyCircleRequest_PublishesOnlyAfterSave()
+    [TestCategory("UT028-06")]
+    public async Task UT028_06_RequestToJoinAsync_SavedRequest_PublishesAfterCommit()
     {
+        // Arrange: Chuẩn bị lưu thành công yêu cầu tham gia.
+        // Act: Gọi RequestToJoinAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ gửi thông báo sau khi lưu.
         var circleRepository = new SafetyCircleRepositoryStub();
         var notificationRepository = new NotificationRepositoryStub();
         var publisher = new RealtimePublisherStub(() => Assert.IsTrue(circleRepository.Saved));
@@ -1132,8 +1256,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task SafetyCircleRequest_WhenSaveFails_DoesNotPublish()
+    [TestCategory("UT028-07")]
+    public async Task UT028_07_RequestToJoinAsync_SaveFailure_SkipsPublication()
     {
+        // Arrange: Chuẩn bị lưu yêu cầu tham gia thất bại.
+        // Act: Gọi RequestToJoinAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh giữ lỗi và không phát thông báo.
         var circleRepository = new SafetyCircleRepositoryStub { FailSave = true };
         var notificationRepository = new NotificationRepositoryStub();
         var publisher = new RealtimePublisherStub();
@@ -1152,8 +1280,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task Overview_MapsSupporterOwnedCircle()
+    [TestCategory("UT316-01")]
+    public async Task UT316_01_GetOverviewAsync_SupporterOwner_MapsOwnedCircle()
     {
+        // Arrange: Chuẩn bị Supporter có vòng mới chưa có thành viên.
+        // Act: Gọi GetOverviewAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng chủ vòng và danh sách trống.
         var supporterId = Guid.NewGuid();
         var circleRepository = new SafetyCircleRepositoryStub
         {
@@ -1184,8 +1316,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task Memberships_ShowAcceptedMembersButKeepPendingCirclePrivate()
+    [TestCategory("UT315-01")]
+    public async Task UT315_01_GetMembershipsAsync_MixedMemberships_HidesInvitedRoster()
     {
+        // Arrange: Chuẩn bị có vòng chấp thuận và vòng mới được mời.
+        // Act: Gọi GetMembershipsAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ hiện thành viên của vòng đã chấp thuận.
         var userId = Guid.NewGuid();
         var acceptedCircle = new SafetyCircle
         {
@@ -1252,8 +1388,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task Memberships_RejectEmptyUserId()
+    [TestCategory("UT315-02")]
+    public async Task UT315_02_GetMembershipsAsync_EmptyUserId_RejectsLookup()
     {
+        // Arrange: Chuẩn bị mã người dùng rỗng.
+        // Act: Gọi GetMembershipsAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối truy vấn vòng.
         var service = new SafetyCircleService(new SafetyCircleRepositoryStub(),
             CreateService(new NotificationRepositoryStub()));
 
@@ -1262,8 +1402,12 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    public async Task QueueSosClosedAsync_ExcludesSupportersWhoDidNotAcceptTheSos()
+    [TestCategory("UT281-01")]
+    public async Task UT281_01_QueueSosClosedAsync_DeclinedSupporter_ExcludesRecipient()
     {
+        // Arrange: Chuẩn bị SOS đóng có người hỗ trợ đã nhận và đã từ chối.
+        // Act: Gọi QueueSosClosedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không gửi cho người đã từ chối.
         var requesterId = Guid.NewGuid();
         var activeSupporterId = Guid.NewGuid();
         var declinedSupporterId = Guid.NewGuid();
@@ -1314,11 +1458,85 @@ public sealed class NotificationServiceTests
             new UserRepositoryStub(), new StaffRepositoryStub(),
             new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
 
+    private static NotificationService CreateManagedService(NotificationRepositoryStub repository, Guid staffId) =>
+        new(repository, new SafetyCircleRepositoryStub(), new UserRepositoryStub(),
+            new StaffRepositoryStub
+            {
+                Staff = [new Staff { StaffId = staffId, Position = "Administrator", Status = "active", FullName = "Admin" }]
+            }, new RealtimePublisherStub(), NullLogger<NotificationService>.Instance);
+
     [TestMethod]
-    [DataRow(-10, NotificationConstants.CredibilityHistoryTarget)]
-    [DataRow(10, NotificationConstants.CredibilityTarget)]
+    [TestCategory("UT283-01")]
+    public async Task UT283_01_SearchReceivedNotificationsAsync_StaffKeyword_NormalizesAndScopesRecipient()
+    {
+        // Chức năng và mục đích: Staff tìm thông báo nhận được theo từ khóa của chính mình.
+        // Arrange: Administrator active, repository ghi nhận bộ lọc. Act: tìm chuỗi có khoảng trắng. Assert: từ khóa chuẩn hóa và staff ID đúng.
+        var staffId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+
+        var result = await CreateManagedService(repository, staffId).SearchReceivedNotificationsAsync(
+            staffId, new ReceivedNotificationQuery { Search = "  Rescue  " });
+
+        Assert.AreEqual(0, result.TotalCount);
+        Assert.AreEqual(staffId, repository.LastSearchStaffId);
+        Assert.AreEqual("Rescue", repository.LastReceivedFilter?.SearchTerm);
+    }
+
+    [TestMethod]
+    [TestCategory("UT283-02")]
+    public async Task UT283_02_SearchReceivedNotificationsAsync_UnreadAndSender_PassesScopedFilter()
+    {
+        // Chức năng và mục đích: Staff lọc thông báo chưa đọc và người gửi.
+        // Arrange: Administrator active. Act: lọc unread từ Dispatcher. Assert: repository nhận đúng điều kiện và staff ID.
+        var staffId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub();
+
+        await CreateManagedService(repository, staffId).SearchReceivedNotificationsAsync(
+            staffId, new ReceivedNotificationQuery { ReadStatus = "unread", SenderActor = "Dispatcher" });
+
+        Assert.AreEqual(staffId, repository.LastSearchStaffId);
+        Assert.AreEqual(false, repository.LastReceivedFilter?.IsRead);
+        Assert.AreEqual("dispatcher", repository.LastReceivedFilter?.SenderActor);
+    }
+
+    [TestMethod]
+    [TestCategory("UT284-01")]
+    public async Task UT284_01_UpdateScheduledNotificationAsync_OwnScheduledNotice_ReplacesContentAndRecipients()
+    {
+        // Chức năng và mục đích: người tạo sửa thông báo scheduled trước khi xử lý.
+        // Arrange: Administrator tạo notice hẹn giờ cho Customer. Act: đổi tiêu đề, nội dung và giờ. Assert: lưu thay đổi, giữ đúng chủ.
+        var staffId = Guid.NewGuid();
+        var recipientId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub { TargetAppUserIds = [recipientId] };
+        var service = CreateManagedService(repository, staffId);
+        var created = await service.CreateManagedNotificationAsync(staffId, new CreateNotificationRequest
+        {
+            Title = "Initial title", Content = "Initial content", TargetAudiences = ["customer"],
+            RecipientScope = "all", ScheduledAt = DateTime.UtcNow.AddMinutes(10)
+        });
+
+        var updated = await service.UpdateScheduledNotificationAsync(created.NotificationId, staffId,
+            new UpdateScheduledNotificationRequest
+            {
+                Title = "Updated title", Content = "Updated content", TargetAudiences = ["customer"],
+                RecipientScope = "all", ScheduledAt = DateTime.UtcNow.AddMinutes(20)
+            });
+
+        Assert.AreEqual(created.NotificationId, updated.NotificationId);
+        Assert.AreEqual("Updated title", updated.Title);
+        Assert.AreEqual("Updated content", updated.Content);
+        Assert.AreEqual(recipientId, repository.Added?.NotificationRecipients.Single().AppUserId);
+        Assert.AreEqual(2, repository.SaveCount);
+    }
+
+    [TestMethod]
+    [DataRow(-10, NotificationConstants.CredibilityHistoryTarget, DisplayName = "UT270_01_NotifyCredibilityPointChangedAsync_PositiveOrNegative_TargetsCorrectScreen")]
+    [DataRow(10, NotificationConstants.CredibilityTarget, DisplayName = "UT270_02_NotifyCredibilityPointChangedAsync_PositiveOrNegative_TargetsCorrectScreen")]
     public async Task CredibilityPointChangeLinksDeductionToItsHistory(int delta, string expectedTarget)
     {
+        // Arrange: Chuẩn bị tăng hoặc trừ điểm uy tín.
+        // Act: Gọi NotifyCredibilityPointChangedAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh tạo liên kết đúng màn hình tương ứng.
         var repository = new NotificationRepositoryStub();
         var owner = Guid.NewGuid();
         var historyId = Guid.NewGuid();
@@ -1331,11 +1549,14 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
-    [DataRow("report_penalty", NotificationConstants.ViolationRecordTarget)]
-    [DataRow(NotificationConstants.ViolationPenaltyAppliedType, NotificationConstants.ViolationRecordTarget)]
-    [DataRow(NotificationConstants.CredibilityPointChangedType, NotificationConstants.CredibilityHistoryTarget)]
+    [DataRow("report_penalty", NotificationConstants.ViolationRecordTarget, DisplayName = "UT044_05_GetNotificationDetailAsync_PenaltyNotice_ProtectsDeductionHistory")]
+    [DataRow(NotificationConstants.ViolationPenaltyAppliedType, NotificationConstants.ViolationRecordTarget, DisplayName = "UT044_06_GetNotificationDetailAsync_PenaltyNotice_ProtectsDeductionHistory")]
+    [DataRow(NotificationConstants.CredibilityPointChangedType, NotificationConstants.CredibilityHistoryTarget, DisplayName = "UT044_07_GetNotificationDetailAsync_PenaltyNotice_ProtectsDeductionHistory")]
     public async Task PenaltyDetailResolvesOnlyOwnDeductionAndCurrentRequestStatus(string type, string targetType)
     {
+        // Arrange: Chuẩn bị thông báo về khoản trừ điểm của người nhận.
+        // Act: Gọi GetNotificationDetailAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ chủ sở hữu xem được lịch sử và trạng thái yêu cầu.
         var owner = Guid.NewGuid();
         var notification = MakeNotification();
         var history = new CredibilityHistory { HistoryId = Guid.NewGuid(), UserId = owner, PointDelta = -10, Reason = "Penalty" };
@@ -1619,6 +1840,16 @@ public sealed class NotificationServiceTests
         public IReadOnlyList<Notification> ClaimedNotifications { get; init; } = [];
         public IReadOnlyList<Guid> AppUserRecipientIds { get; init; } = [];
         public IReadOnlyList<string> PushTokens { get; init; } = [];
+        public Guid? LastSearchStaffId { get; private set; }
+        public ReceivedNotificationFilter? LastReceivedFilter { get; private set; }
+
+        public Task<(IReadOnlyList<NotificationRecipient> Items, int TotalCount)> SearchReceivedNotificationsAsync(
+            Guid staffId, ReceivedNotificationFilter filter, CancellationToken cancellationToken = default)
+        {
+            LastSearchStaffId = staffId;
+            LastReceivedFilter = filter;
+            return Task.FromResult<(IReadOnlyList<NotificationRecipient>, int)>(([], 0));
+        }
 
         public Task<IReadOnlyList<Guid>> GetAppUserRecipientIdsAsync(
             Guid notificationId,

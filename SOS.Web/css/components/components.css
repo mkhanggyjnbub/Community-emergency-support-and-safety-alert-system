@@ -34,7 +34,6 @@
 .app-shell[data-layout="staff"] .navbar__content { max-width:none; }
 .app-shell[data-layout="staff"] .navbar__menu-toggle { order:-2; margin-right:12px; }
 .app-shell[data-layout="staff"] .navbar__identity { order:-1; }
-.navbar__primary .navbar__mobile-auth { display:none; }
 
 [data-component="footer"] { color:#dbe4ce; background:var(--brand-ink); }
 .site-footer__content { width:min(1328px,calc(100% - 80px)); margin-inline:auto; padding-block:28px 16px; }

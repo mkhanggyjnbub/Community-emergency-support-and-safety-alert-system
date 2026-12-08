@@ -9,7 +9,8 @@ namespace SOS.Tests.ExternalServices;
 public sealed class AuthTokenConfigurationTests
 {
     [TestMethod]
-    public void TokenModel_UsesExistingSchemaAndProtectsSingleUse()
+    [TestCategory("UT354-01")]
+    public void UT354_01_AuthTokenAndLoginDeviceMapping_TokenModelUsesExistingSchemaAndProtectsSingleUse_TokenModelUsesExistingSchemaAndProtectsSingleUse()
     {
         using var context = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
             .UseNpgsql("Host=localhost;Database=model_validation", options => options.UseNetTopologySuite()).Options);
@@ -23,7 +24,8 @@ public sealed class AuthTokenConfigurationTests
     }
 
     [TestMethod]
-    public void EvidenceAccessAuditModel_TracksRequestAndGrantDependencies()
+    [TestCategory("UT355-01")]
+    public void UT355_01_EvidenceAccessAuditMapping_EvidenceAccessAuditModelTracksRequestAndGrantDependencies_EvidenceAccessAuditModelTracksRequestAndGrantDependencies()
     {
         using var context = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
             .UseNpgsql("Host=localhost;Database=model_validation", options => options.UseNetTopologySuite()).Options);

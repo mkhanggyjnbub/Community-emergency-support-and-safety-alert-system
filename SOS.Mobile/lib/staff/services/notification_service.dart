@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,13 +51,14 @@ class NotificationService {
       final preferences = await SharedPreferences.getInstance();
       if (preferences.getBool(_permissionAskedKey) == true) return;
       final enabled = await _notificationsEnabled();
-      final recorded = await preferences.setBool(_permissionAskedKey, true);
-      if (enabled || !recorded) return;
-      if (defaultTargetPlatform == TargetPlatform.android) {
+      if (enabled) {
+        await preferences.setBool(_permissionAskedKey, true);
+      } else if (defaultTargetPlatform == TargetPlatform.android) {
         await _android?.requestNotificationsPermission();
       } else {
         await _apple?.requestPermissions(alert: true, badge: true, sound: true);
       }
+      if (!enabled) await preferences.setBool(_permissionAskedKey, true);
     } catch (_) {
       // Staff can sign in and read the inbox if permission is unavailable.
     }
@@ -192,9 +192,7 @@ class NotificationService {
   }
 
   Future<void> alert(String id) async {
-    if (!_permission ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
-        !_shownIds.add(id)) {
+    if (!_permission || !_localReady || !_shownIds.add(id)) {
       return;
     }
     if (_shownIds.length > 256) _shownIds.remove(_shownIds.first);

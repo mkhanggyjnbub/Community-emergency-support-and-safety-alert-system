@@ -14,7 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('contact settings provides add, edit and confirmed removal', (
+  // Chức năng UC-4.2, UC-4.4, UC-4.5, UC-4.6; cấp độ Widget. Mục đích: kiểm tra thao tác danh bạ trên màn hình cài đặt.
+  // Arrange: người dùng đăng nhập và repository giả lập; Act: thêm, sửa, hủy rồi xác nhận xóa; Assert: danh sách và dữ liệu lưu phản ánh đúng từng thao tác.
+  testWidgets('[UT022-14] SettingContact_AddEditCancelAndConfirmDelete_UpdatesSavedList', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(900, 1600);

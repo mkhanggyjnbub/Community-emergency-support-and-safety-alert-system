@@ -13,7 +13,8 @@ namespace SOS.Tests.Controllers;
 public sealed class RescueControllerTests
 {
     [TestMethod]
-    public async Task GetHistory_UsesAuthenticatedSupporterAndRequestedPage()
+    [TestCategory("UT177-01")]
+    public async Task UT177_01_GetHistory_GetHistoryUsesAuthenticatedSupporterAndRequestedPage_GetHistoryUsesAuthenticatedSupporterAndRequestedPage()
     {
         var supporterId = Guid.CreateVersion7();
         var service = new RescueServiceStub();

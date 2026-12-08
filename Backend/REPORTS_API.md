@@ -53,7 +53,7 @@ comment report contract. Do not send reporter IDs, processing status, or review
 metadata: these are server-controlled and are not request fields.
 
 Success: HTTP 201, `ApiResponse.data` contains `reportId`, `targetType`, `targetId`,
-`status: pending` (or `valid` when automatically approved), and server UTC `createdAt`. Pending message:
+`status: pending`, and server UTC `createdAt`. Pending message:
 `Your report has been submitted and is pending review.`
 
 The same reporter cannot create another active (`pending`/`reviewing`) report
@@ -63,8 +63,8 @@ advisory lock serializes duplicate checks and insertion across API instances;
 no new constraint/table is installed. Target rows are locked during persistence
 to protect availability checks from concurrent deletion/unpublishing.
 
-Creation changes only the report record. It does not hide/delete the target,
-resolve SOS, penalize an account, send notifications, or update credibility.
+Creation leaves the report pending for authorized staff review. An available AI
+assessment is stored separately for staff to read in report detail.
 
 ## Errors and limits
 
@@ -95,8 +95,11 @@ HTTP 200 returns `ApiResponse.data` with:
   remains available to the authorized reviewer. No evidence files, password
   hashes, contact information, exact locations, or raw audit metadata are exposed.
 - `reviewerName`: the current reviewer's display name, if available.
-- `allowedNextStatuses`: `reviewing` for pending; `valid, invalid` for reviewing;
-  empty for terminal reports.
+- `allowedNextStatuses`: `valid, invalid` for pending or reviewing reports when
+  the staff member has review permission. Staff may return a historical report
+  rejected by AI to pending when no newer active duplicate exists.
+- `aiAnalysis`: an optional assessment with a match score, confidence, evidence
+  sufficiency and explanation. New assessments use the recommendation `review`.
 - `history`: at most 100 committed status events, newest first with an ID
   tiebreaker; previous status, new status, actor staff ID, note, and timestamp.
   Historical comment-review entries without a previous status return null for
@@ -110,32 +113,21 @@ Missing report: HTTP 404. Reading detail does not change processing status.
 `PATCH /api/report/{reportId}/status` requires `Administrator`, `Dispatcher` or `MapModerator` and
 `LoginType=STAFF`. Reviewer identity comes from authenticated claims.
 
-Start review using the state read from detail:
-
-```json
-{
-  "status": "reviewing",
-  "expectedStatus": "pending",
-  "expectedReviewedAt": null
-}
-```
-
-Conclude using the latest detail or update response; the timestamp below is an
-example and must be replaced by the exact value returned by the server:
+Conclude using the current status and review timestamp returned by report detail.
+For a newly submitted report, send `pending` and a null timestamp:
 
 ```json
 {
   "status": "valid",
-  "expectedStatus": "reviewing",
-  "expectedReviewedAt": "2026-11-01T01:00:00Z",
+  "expectedStatus": "pending",
+  "expectedReviewedAt": null,
   "reviewNote": "The submitted information has been confirmed."
 }
 ```
 
-Manual workflow: `pending -> reviewing -> valid/invalid`. Direct manual pending-to-conclusion,
-same-state writes and reopening terminal reports return HTTP 409. A conclusion
-requires a non-whitespace note of 1–1000 characters. Starting review permits an
-optional note up to 1000 characters. Expected timestamps must be UTC (`Z`).
+Authorized staff can conclude pending or reviewing reports. Same-state writes
+return HTTP 409. A conclusion requires a non-whitespace note of 1–1000
+characters. Expected timestamps must be UTC (`Z`).
 Both expected status and expected last-review time must match the locked report
 row; a stale update returns HTTP 409 and the client must refresh. HTTP 200 returns
 `reportId`, `status`, `reviewedByStaffId`, `reviewNote`, and persisted `reviewedAt`.
@@ -145,8 +137,8 @@ review. PostgreSQL microsecond precision is preserved in the returned value.
 The report update and a new `REPORT_STATUS_UPDATE` entry in the existing
 `system_activity_log` are saved in one transaction. Existing history is retained.
 Failure is not reported as success; audit and status changes commit together.
-Valid review applies the credibility penalty described below. No SOS state changes, content removal or notifications are
-performed. Current database cascade-delete behavior is unchanged.
+Valid review applies the configured penalty and updates public content visibility
+where applicable.
 
 ## Existing comment endpoints
 
@@ -158,11 +150,8 @@ performed. Current database cascade-delete behavior is unchanged.
   Administrator, Dispatcher and MapModerator. It retains HTTP 204 on success but now requires `expectedStatus`
   and `expectedReviewedAt` in addition to status/reviewNote, and delegates to the
   same transition/concurrency checks. It cannot bypass the new workflow.
-- The existing Web comment controls allow all three staff roles for report review; comment
-  removal permission remains separate and unchanged. The comment service starts
-  review before submitting a conclusion and sends the returned snapshot. Its
-  active queue includes both pending and reviewing comment reports. A failed
-  conclusion may leave a successfully started report in reviewing, ready to retry.
+- The Web comment report queue includes pending and reviewing reports. The
+  comment service sends the current status and review timestamp with the decision.
 
 ## Deliberately not implemented
 
@@ -247,7 +236,7 @@ missing entries. It stores `BehaviorName - trimmed user description` in
 `report.reason`, using the canonical server-side behavior name. Total stored
 length is limited to 1000 characters; the form reduces the description limit
 by the selected name length and separator. No text is silently truncated.
-No schema changes are required. Review permissions and automatic credibility deductions follow the workflow below.
+Authorized staff select the configured penalty when marking a user-owned target as Valid.
 
 Legacy Mobile comment reporting through `/api/comments/{id}/reports` retains
 its reason-only contract until its own behavior-selection UI is updated. New
@@ -274,8 +263,7 @@ the detail dialog. An unreviewed report displays a dash without a profile button
 
 The overview displays name, email, role, active report count and actions; code,
 pending count and reviewing count remain in the API but are hidden in the table.
-Status updates use direct transition buttons with confirmation, retaining the
-pending -> reviewing -> valid/invalid workflow and mandatory conclusion notes.
+Status updates use direct transition buttons with confirmation and mandatory conclusion notes.
 A conflict displays a contextual Refresh details action; no default Reload button.
 
 `GET /api/report/{reportId}/target` allows Administrator, Dispatcher and
@@ -311,22 +299,20 @@ The transaction updates report status, deducts at most the available credibility
 
 A transaction advisory lock plus unique history idempotency key prevents multiple deductions for the same owner + target object ID + behavior ID, even across different reports. Different target IDs represent different incidents. Repeated Valid reports remain auditable but return `alreadyApplied=true`. Reusing the same content ID after editing still counts as the same incident under this rule.
 
-This workflow deducts credibility only; it does not apply suspension fields from the penalty. Automatic decisions require nullable violation_record.handled_by_staff_id. Web comment review opens Report Management to select the penalty before concluding Valid.
+Web comment review opens Report Management to select the penalty before concluding Valid.
 ## Account queue views
 
 `GET /api/report/subjects?view=active` (default) only returns accounts with at least ten Pending/Reviewing reports. Counts and ordering are computed in PostgreSQL before paging. `view=valid` returns accounts with Valid reports, without the ten-report minimum. The Web Needs review / Approved reports tabs use these respective views and open the matching status in account drilldown.
 
-## Automatic decisions at report creation
+## AI assessment and staff decisions
 
-Creation now serializes all submissions/conclusions for the same target. In the same transaction it saves the report + canonical behavior ID audit, counts distinct reporters of Pending/Reviewing/Valid reports for that exact target + behavior, and automatically concludes the group's pending reports when the count reaches three. Invalid reports do not contribute. No reason-string matching is used, so legacy reports without a recorded behavior ID remain available for manual review and do not count toward automatic grouping.
+Gemini assesses the supplied record after the report has been saved. An
+assessment is advisory regardless of its match score and confidence. Authorized
+staff record the final Valid or Invalid decision through the status endpoint.
 
-The behavior must have exactly one active penalty; missing/ambiguous configuration rejects the triggering submission with a configuration error and rolls back the entire transaction. No arbitrary penalty is chosen. The same ledger idempotency key is shared with manual conclusions, so the object + behavior is penalized once regardless of report count or concurrent reviews. Automatic violations have NULL handled_by_staff_id; audit metadata records automatic=true, and detail displays System as reviewer.
-
-Checkpoint, dangerous_route and danger_zone are archived; comments are hidden. Existing normal public map/comment queries exclude these statuses. SOS hiding remains deferred; rescue status and location remain unchanged. Archiving does not delete report targets or evidence. Map clients obtain the updated visibility on their next refresh; no new realtime removal event is added here.
-
-SOS is a separate immediate path: an active Supporter with an accepted/en_route/arrived/completed rescue request for that SOS may report it once it is resolved or at least 15 minutes after TriggeredAt. This automatically concludes matching reports and applies the unique behavior penalty without waiting for three reporters. Both service validation and transactional persistence recheck eligibility. Merely being assigned pending, or declining, is insufficient.
-
-`Database/production_migration.sql` makes `violation_record.handled_by_staff_id` nullable for system decisions. No SOS column or penalty index is required for this behavior. Admin retains manual review permissions.
+When staff mark a report Valid, checkpoints, dangerous routes and danger zones
+are archived, and comments are hidden. Public map and comment queries exclude
+archived or hidden content.
 
 ### Realtime report lists
 

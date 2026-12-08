@@ -21,22 +21,36 @@ public sealed class InMemoryCommentRateLimitStore(TimeProvider clock) : IComment
             Prune(now);
             if (!_users.TryGetValue(request.UserId, out var state))
                 _users[request.UserId] = state = new UserState();
+            state.MaxWindowSeconds = Math.Max(state.MaxWindowSeconds,
+                Math.Max(request.DailyWindowSeconds, Math.Max(request.ShortTermWindowSeconds, request.PerTargetWindowSeconds)));
             if (state.BlockedUntil > now)
                 return Task.FromResult(Limited(state.BlockedUntil - now));
             if (state.PendingUntil > now)
                 return Task.FromResult(Limited(TimeSpan.FromSeconds(1)));
 
             var window = TimeSpan.FromSeconds(request.ShortTermWindowSeconds);
-            state.Successes.RemoveAll(item => item.At <= now - window);
+            var targetKey = TargetKey(request.TargetType, request.TargetId);
+            state.Successes.RemoveAll(item => item.At <= now.AddSeconds(-state.MaxWindowSeconds));
             var retry = state.Successes.Count == 0 ? TimeSpan.Zero :
                 state.Successes[^1].At.AddSeconds(request.CooldownSeconds) - now;
-            if (state.Successes.Count >= request.ShortTermLimit)
-                retry = Max(retry, state.Successes[0].At + window - now);
+            var shortSuccesses = state.Successes.Where(item => item.At > now - window).ToList();
+            if (shortSuccesses.Count >= request.ShortTermLimit)
+                retry = Max(retry, shortSuccesses[0].At + window - now);
+            var dailyWindow = TimeSpan.FromSeconds(request.DailyWindowSeconds);
+            var dailySuccesses = state.Successes.Where(item => item.At > now - dailyWindow).ToList();
+            if (dailySuccesses.Count >= request.DailyLimit)
+                retry = Max(retry, dailySuccesses[0].At + dailyWindow - now);
+            var targetWindow = TimeSpan.FromSeconds(request.PerTargetWindowSeconds);
+            var targetSuccesses = state.Successes.Where(item => item.TargetKey == targetKey && item.At > now - targetWindow).ToList();
+            var targetRetry = targetSuccesses.Count >= request.PerTargetLimit
+                ? targetSuccesses[0].At + targetWindow - now : TimeSpan.Zero;
             if (retry > TimeSpan.Zero)
             {
                 state.BlockedUntil = now + Min(retry, TimeSpan.FromSeconds(request.MaxRetryAfterSeconds));
                 return Task.FromResult(Limited(state.BlockedUntil - now));
             }
+            if (targetRetry > TimeSpan.Zero)
+                return Task.FromResult(Limited(Min(targetRetry, TimeSpan.FromSeconds(request.MaxRetryAfterSeconds))));
 
             var duplicateKey = DuplicateKey(request.UserId, request.TargetType, request.TargetId, request.ContentHash);
             if (state.Duplicates.TryGetValue(duplicateKey, out var duplicate) && duplicate.Until > now)
@@ -48,7 +62,9 @@ public sealed class InMemoryCommentRateLimitStore(TimeProvider clock) : IComment
             return Task.FromResult(new CommentRateLimitResult(CommentRateLimitOutcome.Accepted,
                 Reservation: new CommentRateLimitReservation($"{Prefix}{request.UserId:N}",
                     $"{Prefix}{request.UserId:N}:pending", duplicateKey, id,
-                    request.ShortTermWindowSeconds, request.DuplicateWindowSeconds)));
+                    request.ShortTermWindowSeconds, request.DuplicateWindowSeconds,
+                    $"{Prefix}{request.UserId:N}:daily", targetKey,
+                    request.DailyWindowSeconds, request.PerTargetWindowSeconds)));
         }
     }
 
@@ -81,8 +97,8 @@ public sealed class InMemoryCommentRateLimitStore(TimeProvider clock) : IComment
             if (state!.Duplicates.TryGetValue(reservation.DuplicateKey, out var duplicate) &&
                 duplicate.Id == reservation.ReservationId)
                 return Task.FromResult(new CommentRateLimitCompletionResult(CommentRateLimitCompletionOutcome.AlreadyCompleted));
-            state.Successes.RemoveAll(item => item.At <= now.AddSeconds(-reservation.WindowSeconds));
-            state.Successes.Add((reservation.ReservationId, now));
+            state.Successes.RemoveAll(item => item.At <= now.AddSeconds(-state.MaxWindowSeconds));
+            state.Successes.Add((reservation.ReservationId, now, reservation.TargetKey));
             state.Duplicates[reservation.DuplicateKey] =
                 (reservation.ReservationId, now.AddSeconds(reservation.DuplicateWindowSeconds));
             if (state.PendingId == reservation.ReservationId)
@@ -141,7 +157,7 @@ public sealed class InMemoryCommentRateLimitStore(TimeProvider clock) : IComment
             var state = pair.Value;
             state.Duplicates.Where(item => item.Value.Until <= now).Select(item => item.Key)
                 .ToList().ForEach(key => state.Duplicates.Remove(key));
-            state.Successes.RemoveAll(item => item.At <= now.AddMinutes(-10));
+            state.Successes.RemoveAll(item => item.At <= now.AddSeconds(-state.MaxWindowSeconds));
             if (state.PendingUntil <= now) state.PendingId = null;
             if (state.PendingId is null && state.Successes.Count == 0 && state.Duplicates.Count == 0)
                 _users.Remove(pair.Key);
@@ -150,6 +166,7 @@ public sealed class InMemoryCommentRateLimitStore(TimeProvider clock) : IComment
 
     private static string DuplicateKey(Guid userId, string targetType, Guid targetId, string hash) =>
         $"{Prefix}{userId:N}:duplicate:{targetType}:{targetId:N}:{hash}";
+    private static string TargetKey(string targetType, Guid targetId) => $"{targetType}:{targetId:N}";
     private static CommentRateLimitResult Limited(TimeSpan remaining) =>
         new(CommentRateLimitOutcome.RateLimited, Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds)));
     private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
@@ -157,7 +174,8 @@ public sealed class InMemoryCommentRateLimitStore(TimeProvider clock) : IComment
 
     private sealed class UserState
     {
-        public List<(string Id, DateTimeOffset At)> Successes { get; } = [];
+        public List<(string Id, DateTimeOffset At, string TargetKey)> Successes { get; } = [];
+        public int MaxWindowSeconds { get; set; } = 86400;
         public Dictionary<string, (string Id, DateTimeOffset Until)> Duplicates { get; } = [];
         public string? PendingId { get; set; }
         public DateTimeOffset PendingUntil { get; set; }

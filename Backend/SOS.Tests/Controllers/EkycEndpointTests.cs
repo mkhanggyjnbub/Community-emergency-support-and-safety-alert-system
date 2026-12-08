@@ -16,6 +16,7 @@ using SOS.BLL.DTOs.Ekyc;
 using SOS.Shared.Constants;
 namespace SOS.Tests.Controllers;
 [TestClass]
+[TestCategory("Integration")]
 public sealed class EkycEndpointTests
 {
     [TestMethod]

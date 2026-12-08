@@ -2,6 +2,12 @@ import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/presentation/widgets/sos_request_details_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "parses requester contact details from the map detail response": "[UT427-01] RenderRequesterAndSOSDetail_ParsesRequesterContactDetailsFromTheMapDetailResponse_ParsesRequesterContactDetailsFromTheMapDetailResponse"
+};
+
 
 void main() {
   const details = SosMapDetails(
@@ -10,7 +16,7 @@ void main() {
     requesterPhoneNumber: '0909123456',
   );
 
-  test('parses requester contact details from the map detail response', () {
+  test(reportCaseTitle('parses requester contact details from the map detail response', reportTitles), () {
     final item = SosMapDetails.fromApiJson({
       'sosRequestId': 'sos-1',
       'requesterName': 'Nguyen An',
@@ -22,7 +28,7 @@ void main() {
     expect(item.requesterAvatarUrl, 'https://example.test/avatar.jpg');
   });
 
-  testWidgets('shows only the requested SOS sender details', (tester) async {
+  testWidgets(reportCaseTitle('shows only the requested SOS sender details', reportTitles), (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

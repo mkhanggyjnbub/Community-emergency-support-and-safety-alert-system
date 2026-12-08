@@ -19,8 +19,11 @@ namespace SOS.Tests.Services;
 public sealed class SupporterCoordinationTests
 {
     [TestMethod]
-    public void CandidateAndBusyQueriesTranslateToPostgresWithoutDatabaseAccess()
+    [TestCategory("UT378-01")]
+    public void UT378_01_SupporterCoordinationRepositoryCandidatesQuery_CandidateAndBusyQueries_TranslateToSql()
     {
+        // Chức năng và mục đích: ViewSupporters_CandidateAndBusyQueries_TranslateToSql; kiểm tra khi truy vấn ứng viên trên Npgsql provider không kết nối DB.
+        // Arrange: truy vấn ứng viên trên Npgsql provider không kết nối DB. Act: dịch truy vấn. Assert: SQL lọc ứng viên bận bằng NOT EXISTS.
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
             .UseNpgsql("Host=localhost;Database=coordination_translation;Username=unused", options => options.UseNetTopologySuite()).Options);
         var repository = new SupporterCoordinationRepository(db);
@@ -37,8 +40,11 @@ public sealed class SupporterCoordinationTests
     private readonly AppUser supporter = new() { AppUserId=Guid.NewGuid(),FullName="Supporter",Email="test@example.test",Status="active",UserType="Supporter",SupporterStatus="active",CredibilityScore=100,IsAvailableForSupport=true,SupportLocation=new Point(106,10),SupportLocationCapturedAt=DateTime.UtcNow };
     private readonly SosRequest sos = new() { SosRequestId=Guid.NewGuid(),RequesterUserId=Guid.NewGuid(),Status="pending",Location=new Point(106,10),RequesterUser=new AppUser { FullName="Requester" } };
     [TestMethod]
-    public async Task AssignAndAccept_WhenCredibilityIsBelowFifty_AreRejectedBeforeWrite()
+    [TestCategory("UT330-01")]
+    public async Task UT330_01_AssignAsyncRespondAsync_LowCredibility_RejectsAssignAndAccept()
     {
+        // Chức năng và mục đích: SupporterCoordination_LowCredibility_RejectsAssignAndAccept; kiểm tra khi Supporter có Credibility Score 49.
+        // Arrange: Supporter có Credibility Score 49. Act: giao và nhận nhiệm vụ. Assert: cả hai bị từ chối trước khi lưu.
         supporter.CredibilityScore = 49;
         var service = Service(new CredibilityAccessPolicy());
         var request = new AssignSupporterRequest(sos.SosRequestId, supporter.AppUserId, 5);
@@ -77,8 +83,11 @@ public sealed class SupporterCoordinationTests
         return new(repo.Object,new Mock<ISupporterSearchService>().Object,users.Object,staff.Object,work.Object,TimeProvider.System,new Mock<INotificationRealtimePublisher>().Object,Microsoft.Extensions.Logging.Abstractions.NullLogger<SupporterCoordinationService>.Instance, rescueService: rescueService, credibilityPolicy: policy, notifications: pushNotifications, pushSender: pushSender);
     }
     [TestMethod]
-    public async Task SearchFiltersRadiusExcludesOwnerAndOrdersNearestFirst()
+    [TestCategory("UT345-01")]
+    public async Task UT345_01_SupporterSearchServiceFindAsync_SearchRadiusAndOwner_FiltersAndOrdersNearest()
     {
+        // Chức năng và mục đích: ViewSupporters_SearchRadiusAndOwner_FiltersAndOrdersNearest; kiểm tra khi ứng viên gần, xa và chủ SOS.
+        // Arrange: ứng viên gần, xa và chủ SOS. Act: tìm theo tọa độ, bán kính và chủ. Assert: loại ngoài bán kính/chủ và xếp gần trước.
         var other = new AppUser { AppUserId=Guid.NewGuid(),FullName="Farther",Email="far@example.test",CredibilityScore=100,SupportLocation=new Point(106.02,10),SupportLocationCapturedAt=DateTime.UtcNow };
         var outside = new AppUser { AppUserId=Guid.NewGuid(),FullName="Outside",SupportLocation=new Point(107,10) };
         repo.Setup(r=>r.CandidatesAsync(It.IsAny<DateTime>(),It.IsAny<CancellationToken>())).ReturnsAsync([other,outside,supporter]);
@@ -90,8 +99,11 @@ public sealed class SupporterCoordinationTests
         await Assert.ThrowsExactlyAsync<RequestValidationException>(()=>service.FindAsync(91,106,5,null,default));
     }
     [TestMethod]
-    public async Task AssignCreatesPendingWithDispatcherAndDuplicateIsIdempotent()
+    [TestCategory("UT329-01")]
+    public async Task UT329_01_AssignAsync_AssignAndRepeat_CreatesPendingOnce()
     {
+        // Chức năng và mục đích: SupporterCoordination_AssignAndRepeat_CreatesPendingOnce; kiểm tra khi SOS active, Dispatcher và Supporter hợp lệ.
+        // Arrange: SOS active, Dispatcher và Supporter hợp lệ. Act: giao nhiệm vụ hai lần. Assert: lưu một nhiệm vụ pending gắn Dispatcher.
         var service=Service();var actor=Guid.NewGuid();
         var result=await service.AssignAsync(actor,new(sos.SosRequestId,supporter.AppUserId,5),default);
         Assert.AreEqual("pending",result.Status);Assert.IsNull(result.RespondedAt);
@@ -102,8 +114,11 @@ public sealed class SupporterCoordinationTests
     }
 
     [TestMethod]
-    public async Task AssignAsync_PushesOnlyNewDispatcherInvitation()
+    [TestCategory("UT329-02")]
+    public async Task UT329_02_AssignAsync_NewAndDuplicateAssignment_PushesOnce()
     {
+        // Chức năng và mục đích: SupporterCoordination_NewAndDuplicateAssignment_PushesOnce; kiểm tra khi Supporter có push token active.
+        // Arrange: Supporter có push token active. Act: giao nhiệm vụ rồi gửi trùng. Assert: chỉ lời mời mới phát push một lần.
         var pushNotifications = new Mock<INotificationRepository>();
         pushNotifications.Setup(item => item.GetActivePushTokensAsync(
                 It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -140,8 +155,11 @@ public sealed class SupporterCoordinationTests
             "sos_request", sos.SosRequestId), Times.Once);
     }
     [TestMethod]
-    public async Task DispatcherCanAssignProbationRecoveryMissionWithoutReadyMode()
+    [TestCategory("UT329-03")]
+    public async Task UT329_03_AssignAsync_ProbationRecovery_AllowsAssignment()
     {
+        // Chức năng và mục đích: SupporterCoordination_ProbationRecovery_AllowsAssignment; kiểm tra khi Supporter probation chưa bật ready mode.
+        // Arrange: Supporter probation chưa bật ready mode. Act: Dispatcher giao nhiệm vụ phục hồi. Assert: lưu nhiệm vụ RECOVERY_MISSION pending.
         supporter.SupporterStatus = "probation";
         supporter.IsAvailableForSupport = false;
         var service = Service(new CredibilityAccessPolicy());
@@ -155,8 +173,11 @@ public sealed class SupporterCoordinationTests
             row.SupporterUserId == supporter.AppUserId && row.DispatcherStaffId != null)), Times.Once);
     }
     [TestMethod]
-    public async Task AssignRejectsStaleUnavailableAndBusyCandidates()
+    [TestCategory("UT329-04")]
+    public async Task UT329_04_AssignAsync_StaleUnavailableOrBusy_RejectsAssignment()
     {
+        // Chức năng và mục đích: SupporterCoordination_StaleUnavailableOrBusy_RejectsAssignment; kiểm tra khi vị trí cũ, tắt sẵn sàng hoặc bận.
+        // Arrange: vị trí cũ, tắt sẵn sàng hoặc bận. Act: thử giao nhiệm vụ từng trạng thái. Assert: không tạo nhiệm vụ.
         var service=Service();var request=new AssignSupporterRequest(sos.SosRequestId,supporter.AppUserId,5);
         supporter.SupportLocationCapturedAt=DateTime.UtcNow.AddMinutes(-7);
         await Assert.ThrowsExactlyAsync<ConflictException>(()=>service.AssignAsync(Guid.NewGuid(),request,default));
@@ -167,8 +188,11 @@ public sealed class SupporterCoordinationTests
         repo.Verify(r=>r.Add(It.IsAny<RescueRequest>()),Times.Never);
     }
     [TestMethod]
-    public async Task PendingAssignmentBlocksAnotherAssignmentUntilReleased()
+    [TestCategory("UT329-05")]
+    public async Task UT329_05_AssignAsync_PendingThenReleased_BlocksThenAllows()
     {
+        // Chức năng và mục đích: SupporterCoordination_PendingThenReleased_BlocksThenAllows; kiểm tra khi có nhiệm vụ pending rồi được giải phóng.
+        // Arrange: có nhiệm vụ pending rồi được giải phóng. Act: thử giao hai lần. Assert: chặn khi bận; cho phép sau giải phóng.
         var service = Service();
         repo.Setup(r => r.BusyAsync(supporter.AppUserId, null, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         await Assert.ThrowsExactlyAsync<ConflictException>(() => service.AssignAsync(Guid.NewGuid(), new(sos.SosRequestId, supporter.AppUserId, 5), default));
@@ -179,8 +203,11 @@ public sealed class SupporterCoordinationTests
     }
 
     [TestMethod]
-    public async Task CannotAcceptWhenAnotherSosIsReservedButCanDecline()
+    [TestCategory("UT331-01")]
+    public async Task UT331_01_RespondAsync_ReservedOtherSos_RejectsAcceptAllowsDecline()
     {
+        // Chức năng và mục đích: SupporterCoordination_ReservedOtherSos_RejectsAcceptAllowsDecline; kiểm tra khi Supporter được giữ chỗ cho SOS khác.
+        // Arrange: Supporter được giữ chỗ cho SOS khác. Act: nhận rồi từ chối lời mời. Assert: không được nhận; được từ chối.
         var service = Service(); var row = Row();
         repo.Setup(r => r.FindAsync(row.RescueRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(row);
         repo.Setup(r => r.BusyAsync(supporter.AppUserId, sos.SosRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
@@ -191,8 +218,11 @@ public sealed class SupporterCoordinationTests
 
     private RescueRequest Row() => currentRow = new() { RescueRequestId=Guid.NewGuid(),SosRequestId=sos.SosRequestId,SupporterUserId=supporter.AppUserId,DispatcherStaffId=Guid.NewGuid(),Status="pending",AssignedAt=DateTime.UtcNow,SosRequest=sos,SupporterUser=supporter };
     [TestMethod]
-    public async Task ResponsesAreOwnerScopedTerminalAndIdempotent()
+    [TestCategory("UT331-02")]
+    public async Task UT331_02_RespondAsync_OwnerAndRepeatedResponse_EnforcesTerminalState()
     {
+        // Chức năng và mục đích: SupporterCoordination_OwnerAndRepeatedResponse_EnforcesTerminalState; kiểm tra khi lời mời pending thuộc Supporter.
+        // Arrange: lời mời pending thuộc Supporter. Act: người lạ nhận, chủ nhận lại và đổi ý. Assert: chỉ chủ nhận; lặp không đổi thời điểm; đổi ý bị chặn.
         var service=Service();var row=Row();repo.Setup(r=>r.FindAsync(row.RescueRequestId,It.IsAny<CancellationToken>())).ReturnsAsync(row);
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(()=>service.RespondAsync(Guid.NewGuid(),row.RescueRequestId,true,default));
         Assert.AreEqual("accepted",(await service.RespondAsync(supporter.AppUserId,row.RescueRequestId,true,default)).Status);Assert.AreEqual("active",sos.Status);
@@ -200,8 +230,11 @@ public sealed class SupporterCoordinationTests
         await Assert.ThrowsExactlyAsync<ConflictException>(()=>service.RespondAsync(supporter.AppUserId,row.RescueRequestId,false,default));
     }
     [TestMethod]
-    public async Task DeclineDoesNotActivateSosAndClosedSosCannotBeAccepted()
+    [TestCategory("UT331-03")]
+    public async Task UT331_03_RespondAsync_DeclineAndClosedSos_PreservesSosState()
     {
+        // Chức năng và mục đích: SupporterCoordination_DeclineAndClosedSos_PreservesSosState; kiểm tra khi lời mời pending và SOS đóng sau đó.
+        // Arrange: lời mời pending và SOS đóng sau đó. Act: từ chối rồi thử nhận. Assert: SOS không active; không nhận SOS đã đóng.
         var service=Service();var row=Row();repo.Setup(r=>r.FindAsync(row.RescueRequestId,It.IsAny<CancellationToken>())).ReturnsAsync(row);
         Assert.AreEqual("declined",(await service.RespondAsync(supporter.AppUserId,row.RescueRequestId,false,default)).Status);Assert.AreEqual("pending",sos.Status);
         row.Status="pending";sos.Status="resolved";

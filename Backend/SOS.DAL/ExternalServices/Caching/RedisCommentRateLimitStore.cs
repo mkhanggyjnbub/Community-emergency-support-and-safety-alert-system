@@ -19,6 +19,8 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
         local now = tonumber(serverTime[1]) * 1000 + math.floor(tonumber(serverTime[2]) / 1000)
         local window = tonumber(ARGV[3])
         redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+        redis.call('ZREMRANGEBYSCORE', KEYS[5], '-inf', now - tonumber(ARGV[7]))
+        redis.call('ZREMRANGEBYSCORE', KEYS[6], '-inf', now - tonumber(ARGV[9]))
         local blocked = redis.call('PTTL', KEYS[4])
         if blocked > 0 then return {1, blocked} end
         -- Retrying an ambiguous reserve with the same id is idempotent.
@@ -28,16 +30,28 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
             return {1, 1000}
         end
         local retryAfter = 0
+        local targetRetryAfter = 0
         local latest = redis.call('ZREVRANGE', KEYS[1], 0, 0, 'WITHSCORES')
         if #latest > 0 then retryAfter = math.max(0, tonumber(latest[2]) + tonumber(ARGV[2]) - now) end
         if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then
             local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
             retryAfter = math.max(retryAfter, tonumber(oldest[2]) + window - now)
         end
+        if redis.call('ZCARD', KEYS[5]) >= tonumber(ARGV[8]) then
+            local oldest = redis.call('ZRANGE', KEYS[5], 0, 0, 'WITHSCORES')
+            retryAfter = math.max(retryAfter, tonumber(oldest[2]) + tonumber(ARGV[7]) - now)
+        end
+        if redis.call('ZCARD', KEYS[6]) >= tonumber(ARGV[10]) then
+            local oldest = redis.call('ZRANGE', KEYS[6], 0, 0, 'WITHSCORES')
+            targetRetryAfter = math.max(0, tonumber(oldest[2]) + tonumber(ARGV[9]) - now)
+        end
         if retryAfter > 0 then
             retryAfter = math.min(retryAfter, tonumber(ARGV[5]))
             redis.call('SET', KEYS[4], '1', 'PX', retryAfter)
             return {1, retryAfter}
+        end
+        if targetRetryAfter > 0 then
+            return {1, math.min(targetRetryAfter, tonumber(ARGV[5]))}
         end
         if redis.call('EXISTS', KEYS[3]) == 1 then
             return {2, math.max(1, redis.call('PTTL', KEYS[3]))}
@@ -55,13 +69,21 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
     internal const string CompleteScript = """
         -- A response may be lost after Redis executed the first completion.
         if redis.call('ZSCORE', KEYS[1], ARGV[1])
+            or redis.call('ZSCORE', KEYS[4], ARGV[1])
+            or redis.call('ZSCORE', KEYS[5], ARGV[1])
             or redis.call('GET', KEYS[3]) == ARGV[1] then return 2 end
         local owner = redis.call('GET', KEYS[2])
         local serverTime = redis.call('TIME')
         local now = tonumber(serverTime[1]) * 1000 + math.floor(tonumber(serverTime[2]) / 1000)
         redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - tonumber(ARGV[2]))
+        redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', now - tonumber(ARGV[4]))
+        redis.call('ZREMRANGEBYSCORE', KEYS[5], '-inf', now - tonumber(ARGV[5]))
         redis.call('ZADD', KEYS[1], now, ARGV[1])
+        redis.call('ZADD', KEYS[4], now, ARGV[1])
+        redis.call('ZADD', KEYS[5], now, ARGV[1])
         redis.call('PEXPIRE', KEYS[1], ARGV[2])
+        redis.call('PEXPIRE', KEYS[4], ARGV[4])
+        redis.call('PEXPIRE', KEYS[5], ARGV[5])
         redis.call('SET', KEYS[3], ARGV[1], 'PX', ARGV[3])
         -- A newer reservation may only exist because this committed success was not yet visible.
         -- Invalidate it so the caller must reserve again against the corrected quota/cooldown.
@@ -105,9 +127,12 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var result = (RedisResult[]?)await _connection.GetDatabase().ScriptEvaluateAsync(
-                    ReserveScript, [keys.UserKey, keys.PendingKey, keys.DuplicateKey, keys.BlockKey],
+                    ReserveScript, [keys.UserKey, keys.PendingKey, keys.DuplicateKey, keys.BlockKey,
+                        keys.DailyKey, keys.TargetKey],
                     [reservationId, ToMilliseconds(request.CooldownSeconds), ToMilliseconds(request.ShortTermWindowSeconds),
-                        request.ShortTermLimit, ToMilliseconds(request.MaxRetryAfterSeconds), ToMilliseconds(LeaseSeconds)]);
+                        request.ShortTermLimit, ToMilliseconds(request.MaxRetryAfterSeconds), ToMilliseconds(LeaseSeconds),
+                        ToMilliseconds(request.DailyWindowSeconds), request.DailyLimit,
+                        ToMilliseconds(request.PerTargetWindowSeconds), request.PerTargetLimit]);
                 if (result is not { Length: >= 2 }) throw new RedisException("Invalid comment rate-limit result.");
                 var outcome = (int)(long)result[0];
                 var retryAfter = MillisecondsToSeconds((long)result[1]);
@@ -115,7 +140,9 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
                 {
                     0 => new CommentRateLimitResult(CommentRateLimitOutcome.Accepted, Reservation: new CommentRateLimitReservation(
                         keys.UserKey.ToString(), keys.PendingKey.ToString(), keys.DuplicateKey.ToString(), reservationId,
-                        request.ShortTermWindowSeconds, request.DuplicateWindowSeconds)),
+                        request.ShortTermWindowSeconds, request.DuplicateWindowSeconds,
+                        keys.DailyKey.ToString(), keys.TargetKey.ToString(),
+                        request.DailyWindowSeconds, request.PerTargetWindowSeconds)),
                     1 => new CommentRateLimitResult(CommentRateLimitOutcome.RateLimited, retryAfter),
                     2 => new CommentRateLimitResult(CommentRateLimitOutcome.Duplicate, retryAfter),
                     _ => throw new RedisException("Unknown comment rate-limit outcome.")
@@ -171,9 +198,12 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var result = (long)await _connection.GetDatabase().ScriptEvaluateAsync(
-                    CompleteScript, [reservation.UserKey, reservation.PendingKey, reservation.DuplicateKey],
+                    CompleteScript, [reservation.UserKey, reservation.PendingKey, reservation.DuplicateKey,
+                        reservation.DailyKey, reservation.TargetKey],
                     [reservation.ReservationId, ToMilliseconds(reservation.WindowSeconds),
-                        ToMilliseconds(reservation.DuplicateWindowSeconds)]);
+                        ToMilliseconds(reservation.DuplicateWindowSeconds),
+                        ToMilliseconds(reservation.DailyWindowSeconds),
+                        ToMilliseconds(reservation.PerTargetWindowSeconds)]);
                 var outcome = result switch
                 {
                     1 or 3 => CommentRateLimitCompletionOutcome.Completed,
@@ -267,13 +297,15 @@ public sealed class RedisCommentRateLimitStore : ICommentRateLimitStore
         }
     }
 
-    private (RedisKey UserKey, RedisKey PendingKey, RedisKey DuplicateKey, RedisKey BlockKey) CreateKeys(
+    private (RedisKey UserKey, RedisKey PendingKey, RedisKey DuplicateKey, RedisKey BlockKey,
+        RedisKey DailyKey, RedisKey TargetKey) CreateKeys(
         CommentRateLimitRequest request)
     {
         var userNamespace = $"{_keyPrefix}:{{{request.UserId:N}}}";
         return ($"{userNamespace}:success", $"{userNamespace}:pending",
             CreateDuplicateKey(request.UserId, request.TargetType, request.TargetId, request.ContentHash),
-            $"{userNamespace}:blocked");
+            $"{userNamespace}:blocked", $"{userNamespace}:daily",
+            $"{userNamespace}:target:{request.TargetType}:{request.TargetId:N}");
     }
 
     private RedisKey CreateDuplicateKey(Guid userId, string targetType, Guid targetId, string contentHash) =>

@@ -28,9 +28,12 @@ public sealed class EvidenceAccessServiceTests
     private readonly Mock<INotificationRealtimePublisher> _realtime = new();
     private readonly Mock<ILogger<EvidenceAccessService>> _logger = new();
 
+    // Mục đích: phát OTP duyệt quyền truy cập bằng chứng cho đúng chủ sở hữu.
     [TestMethod]
-    public async Task IssueEvidenceAccessReviewOtp_ReturnsCodeToAuthenticatedApp()
+    [TestCategory("UT232-01")]
+    public async Task UT232_01_IssueEvidenceAccessReviewOtpAsync_IssueOtp_ReturnsSixDigitCode()
     {
+        // Arrange: chuẩn bị yêu cầu truy cập, bộ băm và kho token giả lập.
         var (request, _) = Request();
         AuthToken? added = null;
         _access.Setup(x => x.GetRequestAsync(request.EvidenceAccessRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(request);
@@ -39,8 +42,10 @@ public sealed class EvidenceAccessServiceTests
         _tokens.Setup(x => x.AddAsync(It.IsAny<AuthToken>(), It.IsAny<CancellationToken>()))
             .Callback<AuthToken, CancellationToken>((token, _) => added = token);
 
+        // Act: yêu cầu phát OTP cho chủ sở hữu.
         var response = await Service().IssueEvidenceAccessReviewOtpAsync(request.TargetUserId, request.EvidenceAccessRequestId);
 
+        // Assert: OTP gồm sáu chữ số ASCII, hết hạn sau năm phút và token gắn với đúng yêu cầu.
         Assert.IsTrue(response.Otp.Length == 6 && response.Otp.All(char.IsAsciiDigit));
         Assert.AreEqual(Now.AddMinutes(5), response.ExpiresAt);
         Assert.IsNotNull(added);
@@ -48,9 +53,12 @@ public sealed class EvidenceAccessServiceTests
         Assert.AreEqual(request.EvidenceAccessRequestId, added.ContextId);
     }
 
+    // Mục đích: từ chối OTP sai mà không cấp quyền truy cập.
     [TestMethod]
-    public async Task ApproveEvidenceAccessReview_WrongOtp_DoesNotCreateGrant()
+    [TestCategory("UT230-01")]
+    public async Task UT230_01_ApproveEvidenceAccessReviewAsync_WrongOtp_RejectsWithoutGrant()
     {
+        // Arrange: chuẩn bị yêu cầu, token và bộ xác minh trả về sai.
         var (request, _) = Request();
         var token = Token(request);
         _access.Setup(x => x.GetRequestAsync(request.EvidenceAccessRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(request);
@@ -58,16 +66,21 @@ public sealed class EvidenceAccessServiceTests
             request.EvidenceAccessRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(token);
         _hasher.Setup(x => x.VerifyOtp(token.TokenId, token.Purpose, "111111", token.TokenHash)).Returns(false);
 
+        // Act: gửi yêu cầu duyệt với OTP sai.
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().ApproveEvidenceAccessReviewAsync(
             request.TargetUserId, request.EvidenceAccessRequestId, new ApproveEvidenceAccessRequest("111111")));
 
+        // Assert: không tạo grant và tăng số lần thử sai.
         _access.Verify(x => x.AddGrantAsync(It.IsAny<EvidenceAccessGrant>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.AreEqual(1, token.AttemptCount);
     }
 
+    // Mục đích: duyệt quyền bằng OTP hợp lệ cho đúng quản trị viên và yêu cầu.
     [TestMethod]
-    public async Task ApproveEvidenceAccessReview_CorrectOtp_CreatesOneGrantBoundToRequestAndAdmin()
+    [TestCategory("UT230-02")]
+    public async Task UT230_02_ApproveEvidenceAccessReviewAsync_ValidOtp_CreatesBoundGrant()
     {
+        // Arrange: chuẩn bị yêu cầu, token hợp lệ và quản trị viên.
         var (request, admin) = Request();
         var token = Token(request);
         EvidenceAccessGrant? added = null;
@@ -79,9 +92,11 @@ public sealed class EvidenceAccessServiceTests
             .Callback<EvidenceAccessGrant, CancellationToken>((grant, _) => { added = grant; request.Grant = grant; });
         _staff.Setup(x => x.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff, bool>>>(), It.IsAny<CancellationToken>())).ReturnsAsync(admin);
 
+        // Act: duyệt yêu cầu với OTP đúng.
         var response = await Service().ApproveEvidenceAccessReviewAsync(request.TargetUserId, request.EvidenceAccessRequestId,
             new ApproveEvidenceAccessRequest("123456"));
 
+        // Assert: grant gắn đúng người, hết hạn sau 15 phút và chỉ được tạo một lần.
         Assert.IsNotNull(added);
         Assert.AreEqual(request.RequestedByStaffId, added.GrantedToStaffId);
         Assert.AreEqual(request.TargetUserId, added.TargetUserId);
@@ -92,37 +107,50 @@ public sealed class EvidenceAccessServiceTests
         _access.Verify(x => x.AddGrantAsync(It.IsAny<EvidenceAccessGrant>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Mục đích: ngăn người không sở hữu yêu cầu dùng OTP để duyệt quyền.
     [TestMethod]
-    public async Task ApproveEvidenceAccessReview_RequestOwnedByAnotherUser_IsForbiddenBeforeOtpCheck()
+    [TestCategory("UT230-03")]
+    public async Task UT230_03_ApproveEvidenceAccessReviewAsync_ForeignOwner_RejectsBeforeOtpLookup()
     {
+        // Arrange: chuẩn bị yêu cầu thuộc một người khác.
         var (request, _) = Request();
         _access.Setup(x => x.GetRequestAsync(request.EvidenceAccessRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(request);
 
+        // Act: thử duyệt bằng định danh người lạ.
         await Assert.ThrowsExactlyAsync<ForbiddenException>(() => Service().ApproveEvidenceAccessReviewAsync(
             Guid.NewGuid(), request.EvidenceAccessRequestId, new ApproveEvidenceAccessRequest("123456")));
 
+        // Assert: báo cấm và không truy vấn OTP.
         _tokens.Verify(x => x.FindLatestByContextAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(),
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Mục đích: từ chối OTP đã hết hạn khi duyệt quyền.
     [TestMethod]
-    public async Task ApproveEvidenceAccessReview_ExpiredOtp_DoesNotCreateGrant()
+    [TestCategory("UT230-04")]
+    public async Task UT230_04_ApproveEvidenceAccessReviewAsync_ExpiredOtp_RejectsWithoutGrant()
     {
+        // Arrange: chuẩn bị token có thời điểm hết hạn bằng thời điểm hiện tại.
         var (request, _) = Request();
         var token = Token(request); token.ExpiresAt = Now;
         _access.Setup(x => x.GetRequestAsync(request.EvidenceAccessRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(request);
         _tokens.Setup(x => x.FindLatestByContextAsync(request.TargetUserId, AuthConstants.EvidenceAccessApprovalPurpose,
             request.EvidenceAccessRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(token);
 
+        // Act: gửi yêu cầu duyệt với OTP hết hạn.
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().ApproveEvidenceAccessReviewAsync(
             request.TargetUserId, request.EvidenceAccessRequestId, new ApproveEvidenceAccessRequest("123456")));
 
+        // Assert: không tạo grant.
         _access.Verify(x => x.AddGrantAsync(It.IsAny<EvidenceAccessGrant>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Mục đích: không tạo thêm grant khi yêu cầu đã được duyệt.
     [TestMethod]
-    public async Task ApproveEvidenceAccessReview_RepeatedCall_CannotCreateSecondGrant()
+    [TestCategory("UT230-05")]
+    public async Task UT230_05_ApproveEvidenceAccessReviewAsync_RepeatedApproval_PreventsSecondGrant()
     {
+        // Arrange: chuẩn bị yêu cầu, token hợp lệ và kho grant giả lập.
         var (request, admin) = Request();
         var token = Token(request);
         _access.Setup(x => x.GetRequestAsync(request.EvidenceAccessRequestId, It.IsAny<CancellationToken>())).ReturnsAsync(request);
@@ -133,60 +161,80 @@ public sealed class EvidenceAccessServiceTests
             .Callback<EvidenceAccessGrant, CancellationToken>((grant, _) => request.Grant = grant);
         _staff.Setup(x => x.FirstOrDefaultAsync(It.IsAny<Expression<Func<Staff, bool>>>(), It.IsAny<CancellationToken>())).ReturnsAsync(admin);
 
+        // Act: duyệt hai lần cùng một yêu cầu.
         await Service().ApproveEvidenceAccessReviewAsync(request.TargetUserId, request.EvidenceAccessRequestId, new ApproveEvidenceAccessRequest("123456"));
         await Assert.ThrowsExactlyAsync<ConflictException>(() => Service().ApproveEvidenceAccessReviewAsync(
             request.TargetUserId, request.EvidenceAccessRequestId, new ApproveEvidenceAccessRequest("123456")));
 
+        // Assert: lần thứ hai báo xung đột và tổng số grant vẫn là một.
         _access.Verify(x => x.AddGrantAsync(It.IsAny<EvidenceAccessGrant>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Mục đích: chặn quyền xem khi grant đã hết hạn dù trạng thái lưu vẫn active.
     [TestMethod]
-    public async Task ViewEvidenceAccess_ExpiredGrant_IsForbiddenEvenWhenStoredStatusIsActive()
+    [TestCategory("UT234-01")]
+    public async Task UT234_01_ViewEvidenceAccessAsync_ExpiredGrant_RejectsAccess()
     {
+        // Arrange: chuẩn bị grant hết hạn một giây và quản trị viên hợp lệ.
         var (request, admin) = Request();
         var grant = Grant(request, admin.StaffId, Now.AddSeconds(-1));
         SetupAdministrator(admin);
         _access.Setup(x => x.GetGrantAsync(grant.EvidenceAccessGrantId, It.IsAny<CancellationToken>())).ReturnsAsync(grant);
 
+        // Act: yêu cầu xem bằng chứng qua grant đó.
         var error = await Assert.ThrowsExactlyAsync<ForbiddenException>(() => Service().ViewEvidenceAccessAsync(
             admin.StaffId, grant.EvidenceAccessGrantId, request.Items.First().EvidenceId));
 
+        // Assert: báo hết hạn và không tải bằng chứng.
         StringAssert.Contains(error.Message, "expired");
         _access.Verify(x => x.GetEvidenceAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Mục đích: chặn xem bằng chứng nằm ngoài phạm vi grant.
     [TestMethod]
-    public async Task ViewEvidenceAccess_EvidenceOutsideApprovedScope_IsForbidden()
+    [TestCategory("UT234-02")]
+    public async Task UT234_02_ViewEvidenceAccessAsync_OutsideGrantScope_RejectsAccess()
     {
+        // Arrange: chuẩn bị grant hợp lệ cho một bằng chứng.
         var (request, admin) = Request();
         var grant = Grant(request, admin.StaffId, Now.AddMinutes(5));
         SetupAdministrator(admin);
         _access.Setup(x => x.GetGrantAsync(grant.EvidenceAccessGrantId, It.IsAny<CancellationToken>())).ReturnsAsync(grant);
 
+        // Act: yêu cầu xem ID bằng chứng khác.
         await Assert.ThrowsExactlyAsync<ForbiddenException>(() => Service().ViewEvidenceAccessAsync(
             admin.StaffId, grant.EvidenceAccessGrantId, Guid.NewGuid()));
 
+        // Assert: báo cấm và không tải bằng chứng.
         _access.Verify(x => x.GetEvidenceAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Mục đích: ngăn quản trị viên khác sử dụng grant được cấp riêng.
     [TestMethod]
-    public async Task ViewEvidenceAccess_AnotherAdministratorCannotUseGrant()
+    [TestCategory("UT234-03")]
+    public async Task UT234_03_ViewEvidenceAccessAsync_OtherAdministrator_RejectsAccess()
     {
+        // Arrange: chuẩn bị grant cho quản trị viên A và đăng nhập quản trị viên B.
         var (request, admin) = Request();
         var otherAdmin = new Staff { StaffId = Guid.NewGuid(), FullName = "Other", Position = "Administrator", Status = "active" };
         var grant = Grant(request, admin.StaffId, Now.AddMinutes(5));
         SetupAdministrator(otherAdmin);
         _access.Setup(x => x.GetGrantAsync(grant.EvidenceAccessGrantId, It.IsAny<CancellationToken>())).ReturnsAsync(grant);
 
+        // Act: B yêu cầu xem bằng chứng qua grant của A.
         await Assert.ThrowsExactlyAsync<ForbiddenException>(() => Service().ViewEvidenceAccessAsync(
             otherAdmin.StaffId, grant.EvidenceAccessGrantId, request.Items.First().EvidenceId));
 
+        // Assert: báo cấm và không tải bằng chứng.
         _access.Verify(x => x.GetEvidenceAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Mục đích: xuất bằng chứng khi grant còn hiệu lực và có quyền export.
     [TestMethod]
-    public async Task ExportEvidenceAccess_ActiveGrant_ReturnsOneZipWithAllAttachmentsAndManifest()
+    [TestCategory("UT231-01")]
+    public async Task UT231_01_ExportEvidenceAccessAsync_ActiveGrant_ReturnsZipWithManifest()
     {
+        // Arrange: chuẩn bị grant, bằng chứng, file và kho tải giả lập.
         var (request, admin) = Request();
         var grant = Grant(request, admin.StaffId, Now.AddMinutes(5));
         grant.Permissions = ["view", "export"];
@@ -219,8 +267,10 @@ public sealed class EvidenceAccessServiceTests
         _files.Setup(x => x.DownloadAsync(request.TargetUserId, storedFileName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new EvidenceFileContent([1, 2, 3, 4], "image/jpeg"));
 
+        // Act: xuất bằng chứng ra một tệp ZIP.
         var result = await Service().ExportEvidenceAccessAsync(admin.StaffId, grant.EvidenceAccessGrantId);
 
+        // Assert: ZIP chứa manifest, metadata và đúng nội dung file đính kèm.
         Assert.AreEqual("application/zip", result.ContentType);
         StringAssert.EndsWith(result.FileName, ".zip");
         using var stream = new MemoryStream(result.Bytes);
@@ -242,18 +292,58 @@ public sealed class EvidenceAccessServiceTests
         CollectionAssert.AreEqual(new byte[] { 1, 2, 3, 4 }, copy.ToArray());
     }
 
+    // Mục đích: từ chối xuất bằng chứng nếu grant chỉ cho xem.
     [TestMethod]
-    public async Task ExportEvidenceAccess_GrantWithoutExportPermission_IsForbidden()
+    [TestCategory("UT231-02")]
+    public async Task UT231_02_ExportEvidenceAccessAsync_MissingPermission_RejectsExport()
     {
+        // Arrange: chuẩn bị grant còn hiệu lực nhưng thiếu quyền export.
         var (request, admin) = Request();
         var grant = Grant(request, admin.StaffId, Now.AddMinutes(5));
         SetupAdministrator(admin);
         _access.Setup(x => x.GetGrantAsync(grant.EvidenceAccessGrantId, It.IsAny<CancellationToken>())).ReturnsAsync(grant);
 
+        // Act: yêu cầu xuất bằng chứng.
         await Assert.ThrowsExactlyAsync<ForbiddenException>(() =>
             Service().ExportEvidenceAccessAsync(admin.StaffId, grant.EvidenceAccessGrantId));
 
+        // Assert: báo cấm và không tải bằng chứng.
         _access.Verify(x => x.GetEvidenceAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    [TestCategory("UT233-01")]
+    public async Task UT233_01_RevokeEvidenceAccessReviewAsync_Owner_RevokesActiveGrant()
+    {
+        // Arrange: chủ bằng chứng đã cấp quyền còn hiệu lực cho quản trị viên.
+        var (request, admin) = Request();
+        var grant = Grant(request, admin.StaffId, Now.AddMinutes(5));
+        _access.Setup(x => x.GetGrantAsync(grant.EvidenceAccessGrantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(grant);
+
+        // Act: chủ sở hữu thu hồi quyền truy cập.
+        await Service().RevokeEvidenceAccessReviewAsync(request.TargetUserId, grant.EvidenceAccessGrantId);
+
+        // Assert: grant bị thu hồi và ghi thời điểm thu hồi.
+        Assert.AreEqual("revoked", grant.Status);
+        Assert.AreEqual(Now, grant.RevokedAt);
+    }
+
+    [TestMethod]
+    [TestCategory("UT233-02")]
+    public async Task UT233_02_RevokeEvidenceAccessReviewAsync_ForeignUser_RejectsWithoutMutation()
+    {
+        // Arrange: quyền truy cập thuộc người dùng khác.
+        var (request, admin) = Request();
+        var grant = Grant(request, admin.StaffId, Now.AddMinutes(5));
+        _access.Setup(x => x.GetGrantAsync(grant.EvidenceAccessGrantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(grant);
+
+        // Act/Assert: người lạ bị từ chối và grant vẫn còn hiệu lực.
+        await Assert.ThrowsExactlyAsync<ForbiddenException>(() => Service()
+            .RevokeEvidenceAccessReviewAsync(Guid.NewGuid(), grant.EvidenceAccessGrantId));
+        Assert.AreEqual("active", grant.Status);
+        Assert.IsNull(grant.RevokedAt);
     }
 
     private EvidenceAccessService Service() => new(_access.Object, _evidence.Object, _users.Object, _staff.Object,
