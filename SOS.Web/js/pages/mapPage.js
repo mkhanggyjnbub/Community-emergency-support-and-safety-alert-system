@@ -4,7 +4,7 @@ import { mapService } from "../services/mapService.js?v=20261111.3";
 import { createReportButton } from "../components/reportForm.js?v=20261119.2";
 import { sosService } from "../services/sosService.js";
 import { mountSafetyCircleMapOverlay } from "./safetyCircleMapOverlay.js?v=20261112.1";
-import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261112.3";
+import { mountDirectionsPlanner, resolveCurrentPosition } from "./directionsPlanner.js?v=20261208.1";
 import { createMapComments } from "../components/mapComments.js?v=20261127.3";
 import { mountMapDangerAlert } from "../components/mapDangerAlert.js?v=20261125.2";
 import { mountMapSafetyVerification } from "../components/mapSafetyVerification.js?v=20261125.5";
@@ -13,6 +13,7 @@ import { confirmAction, showNotice, showToast } from "../components/systemDialog
 import { credibilityAccessErrorMessage } from "../utils/credibilityAccessError.js";
 import { credibilityService } from "../services/credibilityService.js";
 import { avatarDataUrl } from "../utils/avatar.js";
+import { distanceMeters } from "../utils/geoDistance.js";
 
 const DEFAULT_CENTER = Object.freeze([109.8, 14.0]);
 const DEFAULT_ZOOM = 5;
@@ -1533,16 +1534,6 @@ function circleFromBoundary(boundary) {
     0,
   ) / points.length;
   return { center, radiusMeters: Math.min(10000, Math.max(100, radiusMeters)) };
-}
-
-function distanceMeters(first, second) {
-  const radians = (value) => value * Math.PI / 180;
-  const latitudeDelta = radians(second.latitude - first.latitude);
-  const longitudeDelta = radians(second.longitude - first.longitude);
-  const a = Math.sin(latitudeDelta / 2) ** 2
-    + Math.cos(radians(first.latitude)) * Math.cos(radians(second.latitude))
-    * Math.sin(longitudeDelta / 2) ** 2;
-  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function formatDistance(meters) {

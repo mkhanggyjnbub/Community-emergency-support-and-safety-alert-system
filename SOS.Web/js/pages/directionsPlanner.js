@@ -1,11 +1,14 @@
 import { mapService } from "../services/mapService.js";
+import { distanceMeters } from "../utils/geoDistance.js";
 
 const SOURCE_ID = "navigation-directions-source";
 const LAYER_ID = "navigation-directions-line";
 const ALTERNATIVE_LAYER_ID = "navigation-directions-alternatives";
 const MINIMUM_SEARCH_LENGTH = 2;
+const MINIMUM_ROUTE_DISTANCE_METERS = 10;
+const ROUTE_ACCURACY_TARGET_METERS = 30;
 
-export async function resolveCurrentPosition(geolocation) {
+export async function resolveCurrentPosition(geolocation, { forDirections = false } = {}) {
   if (!geolocation?.getCurrentPosition) {
     throw Object.assign(new Error("Location services are unavailable."), { code: 0 });
   }
@@ -13,22 +16,35 @@ export async function resolveCurrentPosition(geolocation) {
   const request = (options) => new Promise((resolve, reject) => {
     geolocation.getCurrentPosition(resolve, reject, options);
   });
+  const standardOptions = {
+    enableHighAccuracy: false,
+    timeout: forDirections ? 8_000 : 15_000,
+    maximumAge: forDirections ? 0 : 60_000,
+  };
+  const preciseOptions = {
+    enableHighAccuracy: true,
+    timeout: forDirections ? 12_000 : 20_000,
+    maximumAge: 0,
+  };
 
+  let position;
   try {
-    // Network/cached positioning is faster and more reliable on desktop devices without GPS.
-    return await request({
-      enableHighAccuracy: false,
-      timeout: 15_000,
-      maximumAge: 60_000,
-    });
+    position = await request(forDirections ? preciseOptions : standardOptions);
   } catch (error) {
     if (error?.code === 1) throw error;
-    return request({
-      enableHighAccuracy: true,
-      timeout: 20_000,
-      maximumAge: 0,
-    });
+    return request(forDirections ? standardOptions : preciseOptions);
   }
+
+  const accuracy = position.coords.accuracy;
+  if (!forDirections || !Number.isFinite(accuracy) || accuracy <= ROUTE_ACCURACY_TARGET_METERS) return position;
+  try {
+    const refined = await request({ ...preciseOptions, timeout: 5_000 });
+    if (refined.coords.accuracy < accuracy) return refined;
+  } catch (error) {
+    if (error?.code === 1) throw error;
+    // A refinement failure can still leave a usable first estimate.
+  }
+  return position;
 }
 
 export function mountDirectionsPlanner(root, map, options = {}) {
@@ -179,6 +195,14 @@ export function mountDirectionsPlanner(root, map, options = {}) {
     originResults.hidden = true;
   }
 
+  function cancelOriginLookup() {
+    originSearchRevision += 1;
+    if (searchTimer !== null) window.clearTimeout(searchTimer);
+    searchTimer = null;
+    originInput.removeAttribute("aria-busy");
+    currentLocationButton.disabled = false;
+  }
+
   function stopMapPicking(message = "") {
     pickingPoint = null;
     root.classList.remove("is-directions-picking");
@@ -195,9 +219,7 @@ export function mountDirectionsPlanner(root, map, options = {}) {
       return;
     }
 
-    originSearchRevision += 1;
-    if (searchTimer !== null) window.clearTimeout(searchTimer);
-    searchTimer = null;
+    cancelOriginLookup();
     clearOriginResults();
     pickingPoint = pointType;
     root.classList.add("is-directions-picking");
@@ -251,7 +273,11 @@ export function mountDirectionsPlanner(root, map, options = {}) {
 
   function setOrigin(point, label) {
     if (pickingPoint) stopMapPicking();
-    origin = { latitude: Number(point.latitude), longitude: Number(point.longitude) };
+    origin = {
+      latitude: Number(point.latitude),
+      longitude: Number(point.longitude),
+      accuracy: point.accuracy,
+    };
     originLabel = label || "Selected starting point";
     originInput.value = originLabel;
     swapButton.disabled = !destination;
@@ -307,17 +333,15 @@ export function mountDirectionsPlanner(root, map, options = {}) {
 
   async function searchOrigin() {
     if (pickingPoint) stopMapPicking();
-    if (searchTimer !== null) window.clearTimeout(searchTimer);
-    searchTimer = null;
+    cancelOriginLookup();
     const query = originInput.value.trim();
     if (query.length < MINIMUM_SEARCH_LENGTH) {
-      originSearchRevision += 1;
       clearOriginResults();
       status.textContent = "Enter at least 2 characters to search for a starting point.";
       return;
     }
 
-    const revision = ++originSearchRevision;
+    const revision = originSearchRevision;
     originInput.setAttribute("aria-busy", "true");
     status.textContent = "Searching for starting points...";
     try {
@@ -335,7 +359,8 @@ export function mountDirectionsPlanner(root, map, options = {}) {
   }
 
   async function selectOriginSuggestion(place) {
-    const revision = ++originSearchRevision;
+    cancelOriginLookup();
+    const revision = originSearchRevision;
     clearOriginResults();
     status.textContent = "Loading the starting point...";
     try {
@@ -541,6 +566,15 @@ export function mountDirectionsPlanner(root, map, options = {}) {
       status.textContent = "Choose a starting point and destination first.";
       return;
     }
+    if (distanceMeters(origin, destination) < MINIMUM_ROUTE_DISTANCE_METERS) {
+      invalidateRoute();
+      currentLocationButton.disabled = false;
+      const accuracy = origin.accuracy ?? destination.accuracy;
+      status.textContent = accuracy > MINIMUM_ROUTE_DISTANCE_METERS
+        ? "Your estimated location overlaps the destination. Try your current location again or pick a starting point on the map."
+        : "The starting point is less than 10 m from the destination. Pick a different starting point to get directions.";
+      return;
+    }
     const revision = ++routeRequestRevision;
     currentLocationButton.disabled = true;
     swapButton.disabled = true;
@@ -582,22 +616,20 @@ export function mountDirectionsPlanner(root, map, options = {}) {
       status.textContent = "This browser does not support location services.";
       return;
     }
-    const revision = ++originSearchRevision;
+    cancelOriginLookup();
+    const revision = originSearchRevision;
     clearOriginResults();
     currentLocationButton.disabled = true;
     status.textContent = "Finding your current location...";
     try {
-      const position = await resolveCurrentPosition(navigator.geolocation);
+      const { coords } = await resolveCurrentPosition(navigator.geolocation, { forDirections: true });
       if (!panel.classList.contains("is-open") || revision !== originSearchRevision) return;
-      setOrigin(
-        {
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        },
-        "My current location",
-      );
+      const label = Number.isFinite(coords.accuracy) && coords.accuracy > 0
+        ? `My current location (±${Math.ceil(coords.accuracy)} m)`
+        : "My current location";
+      setOrigin(coords, label);
       status.textContent = destination ? "Calculating route..." : "Current location selected.";
-      if (destination) void calculate();
+      if (destination) await calculate();
     } catch (error) {
       if (revision !== originSearchRevision) return;
       status.textContent = error?.code === 1
@@ -613,6 +645,7 @@ export function mountDirectionsPlanner(root, map, options = {}) {
   function swapRoutePoints() {
     if (!origin || !destination) return;
     if (pickingPoint) stopMapPicking();
+    cancelOriginLookup();
     const previousOrigin = origin;
     const previousOriginLabel = originLabel;
     origin = destination;
@@ -628,9 +661,7 @@ export function mountDirectionsPlanner(root, map, options = {}) {
 
   function close() {
     routeRequestRevision += 1;
-    originSearchRevision += 1;
-    if (searchTimer !== null) window.clearTimeout(searchTimer);
-    searchTimer = null;
+    cancelOriginLookup();
     stopMapPicking();
     clearRenderedRoute();
     clearOriginResults();
@@ -644,7 +675,6 @@ export function mountDirectionsPlanner(root, map, options = {}) {
     destinationMarker?.remove();
     originMarker = null;
     destinationMarker = null;
-    currentLocationButton.disabled = false;
     swapButton.disabled = true;
     status.textContent = "";
     panel.classList.remove("is-open");
@@ -659,15 +689,14 @@ export function mountDirectionsPlanner(root, map, options = {}) {
   });
   originInput.addEventListener("input", () => {
     if (pickingPoint) stopMapPicking();
+    cancelOriginLookup();
     origin = null;
     originLabel = "";
     refreshMarkers();
     swapButton.disabled = true;
     invalidateRoute();
-    if (searchTimer !== null) window.clearTimeout(searchTimer);
     const query = originInput.value.trim();
     if (query.length < MINIMUM_SEARCH_LENGTH) {
-      originSearchRevision += 1;
       clearOriginResults();
       status.textContent = query
         ? "Enter at least 2 characters to search."
