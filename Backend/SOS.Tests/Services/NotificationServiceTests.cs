@@ -379,6 +379,44 @@ public sealed class NotificationServiceTests
     }
 
     [TestMethod]
+    public async Task CreateManagedNotificationAsync_PushesNormalNoticeToUser()
+    {
+        var creatorId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var repository = new NotificationRepositoryStub
+        {
+            TargetAppUserIds = [userId],
+            PushTokens = ["user-token"]
+        };
+        var push = new Mock<INotificationPushSender>();
+        push.Setup(sender => sender.SendEmergencyAsync(
+                It.Is<IReadOnlyCollection<string>>(tokens => tokens.Contains("user-token")),
+                It.IsAny<Guid>(), "Notice", "Notice body", "Administrator", "Administrator",
+                It.IsAny<DateTime>(), NotificationConstants.NormalType,
+                It.IsAny<CancellationToken>(), null, null))
+            .Callback(() => Assert.IsTrue(repository.SaveCount > 0))
+            .ReturnsAsync(new PushSendResult(1, 0, null));
+        var service = new NotificationService(repository, new SafetyCircleRepositoryStub(),
+            new UserRepositoryStub(), new StaffRepositoryStub
+            {
+                Staff = [new Staff
+                {
+                    StaffId = creatorId, Position = "Administrator", Status = "active",
+                    FullName = "Administrator"
+                }]
+            }, new RealtimePublisherStub(), NullLogger<NotificationService>.Instance,
+            pushSender: push.Object);
+
+        await service.CreateManagedNotificationAsync(creatorId, new CreateNotificationRequest
+        {
+            Title = "Notice", Content = "Notice body",
+            TargetAudiences = ["customer"], RecipientScope = "all"
+        });
+
+        push.VerifyAll();
+    }
+
+    [TestMethod]
     [TestCategory("BR200-01")]
     [DataRow(-1, false)]
     [DataRow(0, false)]
