@@ -1109,6 +1109,7 @@ public partial class SosDbContext : DbContext
             entity.HasKey(e => e.NotificationId).HasName("notification_pkey");
 
             entity.ToTable("notification");
+            entity.Property<uint>("xmin").IsRowVersion();
 
             entity.HasIndex(e => e.ExpiresAt, "ix_notification_expiry");
             entity.HasIndex(e => new { e.LifecycleStatus, e.ScheduledAt }, "ix_notification_scheduled_due");

@@ -362,6 +362,7 @@ export function mountNotificationPage(root, loginUrl, session) {
       : "Normal notification · Staff, Customer and Supporter";
     compose.querySelector("[data-audience-staff]").hidden = session.role !== "Administrator";
     compose.querySelector("[data-compose-submit]").textContent = editingId ? "Save Schedule" : "Send Notification";
+    composeForm.querySelector('[name="delivery"][value="now"]').disabled = Boolean(editingId);
     try {
       await ensureAddressOptions();
       const provinceList = compose.querySelector("#notification-provinces");
@@ -405,7 +406,7 @@ export function mountNotificationPage(root, loginUrl, session) {
     const byLocation = composeForm.elements.recipientScope.value === "by_location";
     compose.querySelector("[data-location]").hidden = !byLocation;
     composeForm.elements.provinceSearch.required = byLocation;
-    const scheduled = composeForm.elements.delivery.value === "scheduled";
+    const scheduled = Boolean(editingId) || composeForm.elements.delivery.value === "scheduled";
     const scheduledLabel = compose.querySelector("[data-scheduled-at]");
     scheduledLabel.hidden = !scheduled;
     composeForm.elements.scheduledAt.required = scheduled;
@@ -444,7 +445,7 @@ export function mountNotificationPage(root, loginUrl, session) {
         return;
       }
     }
-    const scheduled = composeForm.elements.delivery.value === "scheduled";
+    const scheduled = Boolean(editingId) || composeForm.elements.delivery.value === "scheduled";
     const payload = {
       title: composeForm.elements.title.value.trim(),
       content: composeForm.elements.content.value.trim(),
@@ -467,11 +468,8 @@ export function mountNotificationPage(root, loginUrl, session) {
       await load();
     } catch (requestError) {
       if (requestError?.status === 409) {
-        compose.close();
-        currentView = "created";
-        viewState.created.page = 1;
-        syncFilterVisibility();
-        await load();
+        feedback.textContent = "This schedule changed or delivery has started. Refresh the list before editing again.";
+        feedback.hidden = false;
         return;
       }
       feedback.textContent = requestError.message || "Unable to save the notification.";
@@ -488,9 +486,12 @@ export function mountNotificationPage(root, loginUrl, session) {
         : "Delete this notification?",
       message: notification.title || "This notification will be removed from your list.",
       detail: currentView === "created"
-        ? "Recipients who already received this notification may still retain their copy."
+        ? notification.lifecycleStatus === "scheduled"
+          ? "The scheduled delivery will be cancelled."
+          : "Recipients who already received this notification may still retain their copy."
         : "This action removes the notification from your account and cannot be undone.",
-      confirmLabel: "Delete notification",
+      confirmLabel: currentView === "created" && notification.lifecycleStatus === "scheduled"
+        ? "Cancel schedule" : "Delete notification",
     })) return;
     const deletingView = currentView;
     trigger.disabled = true;
@@ -507,8 +508,10 @@ export function mountNotificationPage(root, loginUrl, session) {
         document.dispatchEvent(new Event("sos:notification-read"));
       }
       showToast({
-        title: "Notification deleted",
-        message: "The notification has been removed from your list.",
+        title: deletingView === "created" && notification.lifecycleStatus === "scheduled"
+          ? "Scheduled notification cancelled" : "Notification deleted",
+        message: deletingView === "created" && notification.lifecycleStatus === "scheduled"
+          ? "The scheduled delivery has been stopped." : "The notification has been removed from your list.",
       });
     } catch (requestError) {
       trigger.disabled = false;
