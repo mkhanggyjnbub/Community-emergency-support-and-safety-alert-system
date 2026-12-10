@@ -8,7 +8,8 @@ namespace SOS.Tests.Services;
 public sealed class ReportSubjectQueryTests
 {
     [TestMethod]
-    public void SubjectSummary_IsTranslatedAndSortedInPostgresWithoutLoadingAllReports()
+    [TestCategory("UT376-06")]
+    public void UT376_06_SubjectSummaryQuery_SubjectSummaryIsTranslatedAndSortedInPostgresWithoutLoadingAllReports_SubjectSummaryIsTranslatedAndSortedInPostgresWithoutLoadingAllReports()
     {
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
             .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);
@@ -23,7 +24,8 @@ public sealed class ReportSubjectQueryTests
         StringAssert.Contains(sql, "LIMIT"); StringAssert.Contains(sql, "OFFSET");
     }
     [TestMethod]
-    public void ApprovedSubjectsDoNotRequireTenReports()
+    [TestCategory("UT376-05")]
+    public void UT376_05_SubjectSummaryQuery_ApprovedSubjectsDoNotRequireTenReports_ApprovedSubjectsDoNotRequireTenReports()
     {
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()
             .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused", o => o.UseNetTopologySuite()).Options);
@@ -35,9 +37,9 @@ public sealed class ReportSubjectQueryTests
         Assert.IsFalse(sql.Contains(">= 10"));
     }
     [TestMethod]
-    [DataRow("user")]
-    [DataRow("staff")]
-    [DataRow("unassigned")]
+    [DataRow("user", DisplayName = "UT375_03_SubjectReportsQuery_SubjectDrilldownTranslatesToAServerFilteredQueryUser_SubjectDrilldownTranslatesToAServerFilteredQuery")]
+    [DataRow("staff", DisplayName = "UT375_01_SubjectReportsQuery_SubjectDrilldownTranslatesToAServerFilteredQueryStaff_SubjectDrilldownTranslatesToAServerFilteredQuery")]
+    [DataRow("unassigned", DisplayName = "UT375_02_SubjectReportsQuery_SubjectDrilldownTranslatesToAServerFilteredQueryUnassigned_SubjectDrilldownTranslatesToAServerFilteredQuery")]
     public void SubjectDrilldown_TranslatesToAServerFilteredQuery(string type)
     {
         using var db = new SosDbContext(new DbContextOptionsBuilder<SosDbContext>()

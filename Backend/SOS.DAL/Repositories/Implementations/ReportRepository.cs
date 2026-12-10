@@ -247,7 +247,6 @@ public sealed partial class ReportRepository : GenericRepository<Report>, IRepor
                 Metadata = JsonSerializer.Serialize(new { behaviorId, rescueRequestId })
             });
         await _dbContext.SaveChangesAsync(cancellationToken);
-        // All submissions require manual review until automated moderation is integrated.
         await transaction.CommitAsync(cancellationToken);
         return report;
     }

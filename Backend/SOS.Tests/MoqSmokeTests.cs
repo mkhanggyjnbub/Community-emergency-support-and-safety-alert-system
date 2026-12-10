@@ -13,7 +13,8 @@ public interface IUserLookup
 public class MoqSmokeTests
 {
     [TestMethod]
-    public void Moq_CanReturnConfiguredResult()
+    [TestCategory("UT386-01")]
+    public void UT386_01_MoqPackageContract_MoqCanReturnConfiguredResult_MoqCanReturnConfiguredResult()
     {
         // Arrange
         var mock = new Mock<IUserLookup>();

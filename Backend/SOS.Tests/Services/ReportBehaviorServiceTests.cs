@@ -23,7 +23,8 @@ public sealed class ReportBehaviorServiceTests
         return new(reports.Object, comments.Object, TimeProvider.System, users.Object, behaviors: behaviors.Object);
     }
     [TestMethod]
-    public async Task Create_UsesCanonicalBehaviorNameAndPersistsCombinedReason()
+    [TestCategory("UT292-53")]
+    public async Task UT292_53_CreateAsync_CreateUsesCanonicalBehaviorNameAndPersistsCombinedReason_CreateUsesCanonicalBehaviorNameAndPersistsCombinedReason()
     {
         behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "Thông tin sai lệch", IsActive = true });
@@ -33,7 +34,8 @@ public sealed class ReportBehaviorServiceTests
         reports.Verify(r => r.CreateWithBehaviorAsync(user, "checkpoint", target, "Thông tin sai lệch - Wrong location", It.IsAny<DateTime>(), behaviorId, null, It.IsAny<CancellationToken>()), Times.Once);
     }
     [TestMethod]
-    [DataRow(false)] [DataRow(true)]
+    [DataRow(false, DisplayName = "UT292_49_CreateAsync_CreateMissingOrInactiveBehaviorDoesNotPersistFalse_CreateMissingOrInactiveBehaviorDoesNotPersist")]
+    [DataRow(true, DisplayName = "UT292_50_CreateAsync_CreateMissingOrInactiveBehaviorDoesNotPersistTrue_CreateMissingOrInactiveBehaviorDoesNotPersist")]
     public async Task Create_MissingOrInactiveBehaviorDoesNotPersist(bool missing)
     {
         behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
@@ -42,7 +44,8 @@ public sealed class ReportBehaviorServiceTests
         reports.VerifyNoOtherCalls();
     }
     [TestMethod]
-    public async Task Create_RejectsCombinedReasonLongerThan1000WithoutTruncating()
+    [TestCategory("UT292-52")]
+    public async Task UT292_52_CreateAsync_CreateRejectsCombinedReasonLongerThan1000WithoutTruncating_CreateRejectsCombinedReasonLongerThan1000WithoutTruncating()
     {
         behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ViolationBehavior { BehaviorId = behaviorId, BehaviorName = "Behavior", IsActive = true });
@@ -51,7 +54,8 @@ public sealed class ReportBehaviorServiceTests
     }
 
     [TestMethod]
-    public async Task Create_PreviouslyAutomaticBehavior_CanBeReportedForManualReview()
+    [TestCategory("UT292-51")]
+    public async Task UT292_51_CreateAsync_PreviouslyAutomaticBehavior_CanBeReportedForManualReview()
     {
         behaviors.Setup(r => r.GetByIdAsync(behaviorId, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ViolationBehavior

@@ -31,6 +31,21 @@ function Assert-Rejected([scriptblock]$Action, [string]$Message) {
     throw "Expected rejection: $Message"
 }
 try {
+    $fallbackFlutter = Join-Path $fixture 'fallback/flutter.cmd'
+    $pinnedFlutter = Join-Path $fixture "flutter-sos-$($profile.flutterVersion)/bin/flutter.bat"
+    New-Item -ItemType Directory -Path (Split-Path $fallbackFlutter), (Split-Path $pinnedFlutter) -Force | Out-Null
+    Set-Content -LiteralPath $fallbackFlutter '@echo off' -Encoding ASCII
+    Set-Content -LiteralPath $pinnedFlutter '@echo off' -Encoding ASCII
+    if ((Resolve-WanFlutterPath -MobileRoot $fixture -FlutterPath $fallbackFlutter -SdkRoot $fixture) -ne $pinnedFlutter) {
+        throw 'A pinned SDK should take precedence over the default PATH SDK.'
+    }
+    if ((Resolve-WanFlutterPath -MobileRoot $fixture -FlutterPath $fallbackFlutter -SdkRoot $fixture -Explicit) -ne $fallbackFlutter) {
+        throw 'An explicit FlutterPath must not be replaced.'
+    }
+    if ((Resolve-WanFlutterPath -MobileRoot $fixture -FlutterPath $fallbackFlutter -SdkRoot (Join-Path $fixture 'no-sdk')) -ne $fallbackFlutter) {
+        throw 'SDK discovery should fall back to the supplied PATH command when no pinned directory exists.'
+    }
+    Assert-Rejected { Resolve-WanFlutterPath -MobileRoot $fixture -FlutterPath (Join-Path $fixture 'missing.cmd') -SdkRoot $fixture -Explicit } 'Flutter was not found'
     New-Item -ItemType Directory -Path (Join-Path $fixture 'jdk/bin') -Force | Out-Null
     @'
 @echo off
@@ -62,7 +77,7 @@ exit /b 0
     $script:fixturePubFailure = $false
     $script:fixturePubMutation = $true
     Assert-Rejected { Restore-WanBuildDependencies $fixture Invoke-FlutterFixture $result.LockSha256 } 'pubspec.lock changed'
-    Write-Output 'PASS: pinned SDK, revision, JDK 17/25 rejection, doctor warning, lockfile presence, locked restore, restore failure and lock mutation.'
+    Write-Output 'PASS: pinned SDK selection, explicit SDK preservation, PATH fallback, revision, JDK 17/25 rejection, doctor warning, lockfile presence, locked restore, restore failure and lock mutation.'
 } finally {
     $env:SOS_TEST_JAVA_MAJOR = $originalJavaMajor
     $resolved = [IO.Path]::GetFullPath($fixture)

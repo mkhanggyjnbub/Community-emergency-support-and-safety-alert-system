@@ -13,7 +13,8 @@ namespace SOS.Tests.ExternalServices;
 public sealed class SmtpEmailSenderTests
 {
     [TestMethod]
-    public async Task StalledSmtp_TimesOutWithoutWaitingForClientHttpTimeout()
+    [TestCategory("UT365-04")]
+    public async Task UT365_04_SendEmailAsync_StalledSmtpTimesOutWithoutWaitingForClientHttpTimeout_StalledSmtpTimesOutWithoutWaitingForClientHttpTimeout()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -30,7 +31,8 @@ public sealed class SmtpEmailSenderTests
     }
 
     [TestMethod]
-    public async Task CallerCancellation_RemainsCancellationRatherThanDeliveryFailure()
+    [TestCategory("UT365-01")]
+    public async Task UT365_01_SendEmailAsync_CallerCancellationRemainsCancellationRatherThanDeliveryFailure_CallerCancellationRemainsCancellationRatherThanDeliveryFailure()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -49,8 +51,8 @@ public sealed class SmtpEmailSenderTests
     }), NullLogger<SmtpEmailSender>.Instance);
 
     [TestMethod]
-    [DataRow("", "test-password")]
-    [DataRow("sender@example.test", "")]
+    [DataRow("", "test-password", DisplayName = "UT365_02_SendEmailAsync_MissingCredentialsFailsBeforeConnectingToSmtpTestPassword_MissingCredentialsFailsBeforeConnectingToSmtpTestPassword")]
+    [DataRow("sender@example.test", "", DisplayName = "UT365_03_SendEmailAsync_MissingCredentialsFailsBeforeConnectingToSmtpSenderExampleTest_MissingCredentialsFailsBeforeConnectingToSmtpSenderExampleTest")]
     public async Task MissingCredentials_FailsBeforeConnectingToSmtp(string username, string password)
     {
         var sender = new SmtpEmailSender(Options.Create(new SmtpOptions

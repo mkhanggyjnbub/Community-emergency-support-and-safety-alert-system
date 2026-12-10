@@ -1,3 +1,16 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  // Thiết kế nghiệm thu: UTD-15.07-02.
+  "[UT156-05] UpdateRescueModeStatus_ValidGps_TogglesAvailabilityAndLocation": "[UT580-04] EnableDisableInitialize_ValidGps_TogglesAvailabilityAndLocation",
+  // Thiết kế nghiệm thu: UTD-15.07-04.
+  "[UT156-03] UpdateRescueModeStatus_LocationUploadFails_RollsBackAvailability": "[UT580-02] EnableDisableInitialize_LocationUploadFails_RollsBackAvailability",
+  // Thiết kế nghiệm thu: UTD-15.07-03.
+  "[UT156-02] UpdateRescueModeStatus_GpsPermissionDenied_DoesNotEnable": "[UT580-01] EnableDisableInitialize_GpsPermissionDenied_DoesNotEnable",
+  "[UT156-06] UpdateRescueModeStatus_DisableFails_KeepsLocationRefresh": "[UT580-05] EnableDisableInitialize_DisableFails_KeepsLocationRefresh",
+  // Thiết kế nghiệm thu: UTD-15.07-05.
+  "[UT156-04] UpdateRescueModeStatus_StationaryHeartbeat_RenewsLocation": "[UT580-03] EnableDisableInitialize_StationaryHeartbeat_RenewsLocation"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 
@@ -7,8 +20,11 @@ function position(latitude = 10.7769, longitude = 106.7009, timestamp = 1_762_32
   return { coords: { latitude, longitude }, timestamp };
 }
 
-test("enabling Rescue Mode requires GPS, updates availability, and sends location", async () => {
+// Chức năng và mục đích: bật rồi tắt Rescue Mode cùng vị trí GPS.
+// Arrange: GPS và API hồ sơ giả lập. Act: bật rồi tắt. Assert: sẵn sàng, tọa độ và dừng theo dõi đúng thứ tự.
+test(reportCaseTitle("[UT156-05] UpdateRescueModeStatus_ValidGps_TogglesAvailabilityAndLocation", reportTitles), async () => {
   const calls = [];
+  let gpsReads = 0;
   const profiles = {
     updateSupportAvailability: async (value) => {
       calls.push(["availability", value]);
@@ -17,7 +33,10 @@ test("enabling Rescue Mode requires GPS, updates availability, and sends locatio
     updateSupportLocation: async (sample) => calls.push(["location", sample]),
   };
   const geolocation = {
-    getCurrentPosition: (success) => success(position()),
+    getCurrentPosition: (success) => {
+      gpsReads++;
+      success(position());
+    },
     watchPosition: () => 7,
     clearWatch: (id) => calls.push(["clear", id]),
   };
@@ -36,9 +55,12 @@ test("enabling Rescue Mode requires GPS, updates availability, and sends locatio
   const disabled = await service.disable();
   assert.equal(disabled.isAvailableForSupport, false);
   assert.deepEqual(calls.slice(-2), [["clear", 7], ["availability", false]]);
+  assert.equal(gpsReads, 1);
 });
 
-test("UT156-C03 a location upload failure rolls Rescue Mode back to off", async () => {
+// Chức năng và mục đích: lỗi tải vị trí không được để Rescue Mode bật sai.
+// Arrange: API vị trí lỗi. Act: bật. Assert: trả lỗi và hoàn trạng thái off.
+test(reportCaseTitle("[UT156-03] UpdateRescueModeStatus_LocationUploadFails_RollsBackAvailability", reportTitles), async () => {
   const availability = [];
   const profiles = {
     updateSupportAvailability: async (value) => {
@@ -58,7 +80,9 @@ test("UT156-C03 a location upload failure rolls Rescue Mode back to off", async 
   assert.deepEqual(availability, [true, false]);
 });
 
-test("UT156-C02 a denied location permission does not enable Rescue Mode", async () => {
+// Chức năng và mục đích: quyền GPS bị từ chối thì không bật Rescue Mode.
+// Arrange: GPS trả lỗi quyền. Act: bật. Assert: không gọi API thay đổi sẵn sàng.
+test(reportCaseTitle("[UT156-02] UpdateRescueModeStatus_GpsPermissionDenied_DoesNotEnable", reportTitles), async () => {
   let availabilityCalls = 0;
   const profiles = {
     updateSupportAvailability: async () => { availabilityCalls++; },
@@ -75,7 +99,9 @@ test("UT156-C02 a denied location permission does not enable Rescue Mode", async
   assert.equal(availabilityCalls, 0);
 });
 
-test("a failed disable keeps location refresh active for the server-side enabled mode", async () => {
+// Chức năng và mục đích: tắt thất bại vẫn duy trì làm mới vị trí cho chế độ đang bật trên server.
+// Arrange: server từ chối tắt. Act: tắt. Assert: theo dõi vị trí được khởi động lại.
+test(reportCaseTitle("[UT156-06] UpdateRescueModeStatus_DisableFails_KeepsLocationRefresh", reportTitles), async () => {
   const cleared = [];
   let watchCalls = 0;
   const profiles = {
@@ -100,7 +126,9 @@ test("a failed disable keeps location refresh active for the server-side enabled
   service.dispose();
 });
 
-test("UT156-C04 enabled Rescue Mode renews a stationary Supporter location on a heartbeat", async () => {
+// Chức năng và mục đích: Supporter đứng yên vẫn gửi heartbeat vị trí.
+// Arrange: Rescue Mode bật và tọa độ không đổi. Act: heartbeat. Assert: gửi hai mẫu và dọn interval khi dispose.
+test(reportCaseTitle("[UT156-04] UpdateRescueModeStatus_StationaryHeartbeat_RenewsLocation", reportTitles), async () => {
   const samples = [];
   const clearedIntervals = [];
   let heartbeat;

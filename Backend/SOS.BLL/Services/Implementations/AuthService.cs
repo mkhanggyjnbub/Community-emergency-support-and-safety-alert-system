@@ -15,7 +15,7 @@ using SOS.Shared.Constants;
 
 namespace SOS.BLL.Services.Implementations;
 
-public sealed class AuthService(
+public sealed partial class AuthService(
     IUserRepository users, IStaffRepository staffs, IAuthTokenRepository tokens,
     IPasswordHasher passwords, IAccessTokenProvider accessTokens, TimeProvider time,
     IMemoryCache cache, IEmailSender emails,
@@ -26,7 +26,8 @@ public sealed class AuthService(
     IRequestValidator<ResetPasswordRequest> resetValidator,
     ILoginDeviceRepository devices, IAuthUnitOfWork unitOfWork, IVerificationTokenHasher hashes,
     ILogger<AuthService>? logger = null, IGoogleIdentityVerifier? googleIdentity = null,
-    INotificationRepository? notifications = null, INotificationRealtimePublisher? notificationRealtime = null) : IAuthService
+    INotificationRepository? notifications = null, INotificationRealtimePublisher? notificationRealtime = null,
+    IDeviceLoginChallengeStore? deviceChallenges = null, INotificationPushSender? devicePush = null) : IAuthService
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private static string OwnerKey(Guid id) => $"auth:owner:{id:N}";
@@ -51,7 +52,7 @@ public sealed class AuthService(
         var discovered = await users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Subject, cancellationToken)
             ?? await users.FirstOrDefaultAsync(u => u.Email.ToLower() == email, cancellationToken);
         var lockKey = discovered is null ? RegistrationKey(email) : OwnerKey(discovered.AppUserId);
-        return await unitOfWork.ExecuteAsync($"auth:email-write|{lockKey}", async ct =>
+        var signIn = await unitOfWork.ExecuteAsync($"auth:email-write|{lockKey}", async ct =>
         {
             if (await staffs.ExistsAsync(s => s.GoogleSub == identity.Subject || s.Email.ToLower() == email, ct))
                 throw new LoginAccessDeniedException();
@@ -64,9 +65,9 @@ public sealed class AuthService(
                     EnsureEnabled(user);
                     if (!string.IsNullOrEmpty(user.GoogleSub))
                         throw new ConflictException("This account is already linked to another Google identity.");
-                    // Google cannot guarantee current ownership of third-party email addresses.
-                    if (!identity.AuthoritativeEmail && (string.IsNullOrEmpty(request.ExistingPassword)
-                        || string.IsNullOrEmpty(user.PasswordHash) || !passwords.Verify(request.ExistingPassword, user.PasswordHash)))
+                    // Xác nhận quyền sở hữu tài khoản hiện có trước khi liên kết Google, kể cả khi email đã xác minh.
+                    if (string.IsNullOrEmpty(request.ExistingPassword)
+                        || string.IsNullOrEmpty(user.PasswordHash) || !passwords.Verify(request.ExistingPassword, user.PasswordHash))
                         throw new ConflictException("Enter your existing app password in the password field, then select Google again to link this email securely.");
                     user.GoogleSub = identity.Subject;
                     user.EmailVerifiedAt ??= Now;
@@ -74,25 +75,14 @@ public sealed class AuthService(
                 }
                 else
                 {
-                    if (await staffs.ExistsAsync(s => s.Email.ToLower() == email, ct))
-                        throw new LoginAccessDeniedException();
-                    var name = string.IsNullOrWhiteSpace(identity.Name) ? email : identity.Name.Trim();
-                    user = AuthMappings.ToNewCustomer(name[..Math.Min(name.Length, RegisterRequestValidator.FullNameMaxLength)], email, null, null, Now);
-                    user.GoogleSub = identity.Subject;
-                    await users.AddAsync(user, ct);
+                    // Google login chỉ dành cho tài khoản đã đăng ký; không tự tạo Customer mới.
+                    throw new AuthenticationFailedException();
                 }
             }
             EnsureEnabled(user);
-            var device = new LoginDevice
-            {
-                LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId,
-                DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier) ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
-                DeviceName = request.DeviceName?.Trim(), Platform = request.Platform,
-                CreatedAt = Now, LastSeenAt = Now, ExpiresAt = Now.AddDays(90)
-            };
-            await devices.AddAsync(device, ct);
-            return IssueToken(FromUser(user), AuthConstants.UserLoginType, device);
+            return await BeginLoginAsync(FromUser(user), type, request.Platform, request.DeviceIdentifier, request.DeviceName, ct);
         }, cancellationToken);
+        return await DeliverLoginAsync(signIn, cancellationToken);
     }
 
     private async Task<LoginResponse> GoogleStaffLoginAsync(GoogleLoginRequest request, GoogleIdentity identity, string email, CancellationToken cancellationToken)
@@ -113,8 +103,8 @@ public sealed class AuthService(
             EnsureEnabled(staff.Status);
             if (string.IsNullOrEmpty(staff.GoogleSub))
             {
-                if (!identity.AuthoritativeEmail && (string.IsNullOrEmpty(request.ExistingPassword)
-                    || string.IsNullOrEmpty(staff.PasswordHash) || !passwords.Verify(request.ExistingPassword, staff.PasswordHash)))
+                if (string.IsNullOrEmpty(request.ExistingPassword)
+                    || string.IsNullOrEmpty(staff.PasswordHash) || !passwords.Verify(request.ExistingPassword, staff.PasswordHash))
                     throw new ConflictException("Enter your existing app password in the password field, then select Google again to link this email securely.");
                 staff.GoogleSub = identity.Subject;
                 staff.EmailVerifiedAt ??= Now;
@@ -141,23 +131,14 @@ public sealed class AuthService(
         var email = NormalizeEmail(request.Username);
         LimitAttempts($"LOGIN_{type}_{email}", 10, TimeSpan.FromMinutes(1));
         var owner = await FindOwnerAsync(email, type, cancellationToken) ?? throw new AuthenticationFailedException();
-        return await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
+        var signIn = await unitOfWork.ExecuteAsync(OwnerKey(owner.Id), async ct =>
         {
             var current = await FindOwnerAsync(email, type, ct) ?? throw new AuthenticationFailedException();
             if (!passwords.Verify(request.Password, current.PasswordHash)) throw new AuthenticationFailedException();
             EnsureEnabled(current);
-            var now = Now;
-            var device = new LoginDevice
-            {
-                LoginDeviceId = Guid.NewGuid(), AppUserId = type == AuthConstants.UserLoginType ? current.Id : null,
-                StaffId = type == AuthConstants.StaffLoginType ? current.Id : null,
-                DeviceIdentifier = string.IsNullOrWhiteSpace(request.DeviceIdentifier) ? Guid.NewGuid().ToString("N") : request.DeviceIdentifier.Trim(),
-                DeviceName = request.DeviceName?.Trim(), Platform = request.Platform.Trim().ToLowerInvariant(),
-                CreatedAt = now, LastSeenAt = now, ExpiresAt = now.AddDays(90)
-            };
-            await devices.AddAsync(device, ct);
-            return IssueToken(current, type, device);
+            return await BeginLoginAsync(current, type, request.Platform, request.DeviceIdentifier, request.DeviceName, ct);
         }, cancellationToken);
+        return await DeliverLoginAsync(signIn, cancellationToken);
     }
 
     public async Task ChangePasswordAsync(Guid userId, string loginType, ChangePasswordRequest request,

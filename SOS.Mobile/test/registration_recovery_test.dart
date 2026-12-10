@@ -16,6 +16,15 @@ import 'package:community_emergency_sos/models/app_failure.dart';
 import 'package:community_emergency_sos/providers/auth_provider.dart';
 import 'package:community_emergency_sos/providers/session_provider.dart';
 import 'package:community_emergency_sos/presentation/screens/auth/pending_registration_card.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "registration survives a new repository and stores only recovery metadata": "[UT407-02] RegistrationChallengeRecovery_RegistrationSurvivesANewRepositoryAndStoresOnlyRecoveryMetadata_RegistrationSurvivesANewRepositoryAndStoresOnlyRecoveryMetadata",
+  "resend after restart renews expiry and failed OTP keeps recovery data": "[UT407-03] RegistrationChallengeRecovery_RecoveryData_KeepsRecoveryData",
+  "wrong email cannot use another challenge and cancel clears it": "[UT407-04] RegistrationChallengeRecovery_WrongEmailCannotUseAnotherChallengeAndCancelClearsIt_WrongEmailCannotUseAnotherChallengeAndCancelClearsIt",
+  "invalid or old metadata is removed without granting a session": "[UT407-01] RegistrationChallengeRecovery_InvalidOrOldMetadataIsRemovedWithoutGrantingASession_InvalidOrOldMetadataIsRemovedWithoutGrantingASession"
+};
+
 
 class _Sessions extends Mock implements SessionRepository {}
 
@@ -54,7 +63,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   test(
-    'registration survives a new repository and stores only recovery metadata',
+    reportCaseTitle('registration survives a new repository and stores only recovery metadata', reportTitles),
     () async {
       final requests = <Map<String, dynamic>>[];
       final first = repository(requests);
@@ -81,7 +90,7 @@ void main() {
     },
   );
   test(
-    'resend after restart renews expiry and failed OTP keeps recovery data',
+    reportCaseTitle('resend after restart renews expiry and failed OTP keeps recovery data', reportTitles),
     () async {
       final requests = <Map<String, dynamic>>[];
       final expired = PendingRegistration(
@@ -107,7 +116,7 @@ void main() {
     },
   );
   test(
-    'wrong email cannot use another challenge and cancel clears it',
+    reportCaseTitle('wrong email cannot use another challenge and cancel clears it', reportTitles),
     () async {
       final requests = <Map<String, dynamic>>[];
       final repo = repository(requests);
@@ -138,7 +147,7 @@ void main() {
     },
   );
   test(
-    'invalid or old metadata is removed without granting a session',
+    reportCaseTitle('invalid or old metadata is removed without granting a session', reportTitles),
     () async {
       await const FlutterSecureStorage().write(
         key: SecurePendingRegistrationStore.key,
@@ -157,7 +166,7 @@ void main() {
     },
   );
   testWidgets(
-    'Login recovery opens expired OTP with resend and supports cancellation',
+    reportCaseTitle('Login recovery opens expired OTP with resend and supports cancellation', reportTitles),
     (tester) async {
       await const SecurePendingRegistrationStore().write(
         PendingRegistration(

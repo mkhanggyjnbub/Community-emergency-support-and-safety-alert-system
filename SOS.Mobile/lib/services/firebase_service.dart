@@ -30,6 +30,7 @@ class FirebaseService {
   final Set<String> _handledTapIds = {};
   final Set<String> _shownNotificationIds = {};
   bool _localInitialized = false;
+  bool _notificationsAuthorized = false;
   bool _localLaunchConsumed = false;
   int _generation = 0;
 
@@ -43,22 +44,27 @@ class FirebaseService {
     final generation = ++_generation;
     try {
       if (Firebase.apps.isEmpty) await initialize();
-      final permission = await messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-      if (permission.authorizationStatus == AuthorizationStatus.denied) {
-        return false;
-      }
       await messaging.setForegroundNotificationPresentationOptions(
-        alert: false,
+        // Android uses the local high-priority channel below. On iOS there is
+        // no local foreground presentation, so APNs must show the banner.
+        alert: !kIsWeb && Platform.isIOS,
         badge: true,
-        sound: false,
+        sound: !kIsWeb && Platform.isIOS,
       );
       if (!kIsWeb && Platform.isAndroid) {
         await _initializeLocalNotifications(onTap);
       }
+      var permission = await messaging.getNotificationSettings();
+      if (permission.authorizationStatus == AuthorizationStatus.notDetermined) {
+        permission = await messaging.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
+      _notificationsAuthorized =
+          permission.authorizationStatus == AuthorizationStatus.authorized ||
+          permission.authorizationStatus == AuthorizationStatus.provisional;
       if (generation != _generation) return false;
 
       await _messageSubscription?.cancel();
@@ -69,7 +75,9 @@ class FirebaseService {
         final notification = _toNotification(message);
         if (notification == null) return;
         onNotification(notification);
-        showForegroundNotification(notification);
+        if (notification.type != 'device_login_approval') {
+          showForegroundNotification(notification);
+        }
       });
       _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen((
         message,
@@ -112,7 +120,7 @@ class FirebaseService {
           if (notification != null) _handleTap(notification, onTap);
         }
       }
-      return tokenRegistered;
+      return tokenRegistered && _notificationsAuthorized;
     } catch (error) {
       debugPrint('Firebase messaging is unavailable: $error');
       return false;
@@ -175,7 +183,12 @@ class FirebaseService {
 
   /// SignalR and FCM can report the same saved notification in either order.
   bool showForegroundNotification(NotificationModel notification) {
-    if (kIsWeb || !Platform.isAndroid || !_localInitialized) return false;
+    if (kIsWeb ||
+        !Platform.isAndroid ||
+        !_localInitialized ||
+        !_notificationsAuthorized) {
+      return false;
+    }
     if (_shownNotificationIds.add(notification.id)) {
       unawaited(_showAndroidNotification(notification));
     }
@@ -238,6 +251,10 @@ class FirebaseService {
     if (_messaging == null || _messageSubscription == null) return;
     final generation = _generation;
     try {
+      final permission = await messaging.getNotificationSettings();
+      _notificationsAuthorized =
+          permission.authorizationStatus == AuthorizationStatus.authorized ||
+          permission.authorizationStatus == AuthorizationStatus.provisional;
       final token = await messaging.getToken();
       if (generation == _generation && token != null && token.isNotEmpty) {
         await registerToken(token);
@@ -257,6 +274,7 @@ class FirebaseService {
     _tokenSubscription = null;
     _handledTapIds.clear();
     _shownNotificationIds.clear();
+    _notificationsAuthorized = false;
     if (deleteToken && _messaging != null) {
       try {
         await _messaging!.deleteToken();

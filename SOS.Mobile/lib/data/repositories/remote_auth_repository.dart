@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../../models/app_failure.dart';
+import '../../models/device_login_verification.dart';
 import '../../models/login_result.dart';
 import '../../models/password_status.dart';
 import '../../services/google_sign_in_service.dart';
@@ -18,6 +19,7 @@ import 'auth_repository.dart';
 class RemoteAuthRepository
     implements
         AuthRepository,
+        DeviceLoginRepository,
         AuthSessionValidator,
         RegistrationRecoveryRepository {
   RemoteAuthRepository(
@@ -177,6 +179,77 @@ class RemoteAuthRepository
   @override
   Future<LoginResult> refreshToken(String refreshToken) =>
       _authenticate(() => _api.refreshToken({'refreshToken': refreshToken}));
+
+  @override
+  Future<void> sendDeviceLoginOtp(DeviceLoginVerification verification) =>
+      _deviceLoginRequest(() async {
+        await _api.sendDeviceLoginOtp(verification.proof());
+      });
+
+  @override
+  Future<LoginResult?> completeDeviceLogin(
+    DeviceLoginVerification verification, [
+    String? otp,
+  ]) => _deviceLoginRequest(() async {
+    final response = await _api.completeDeviceLogin(verification.proof(otp));
+    final data = _requireData(response, 'Could not verify sign-in.');
+    return data['waiting'] == true ? null : _parseLogin(response, '');
+  });
+
+  @override
+  Future<PendingDeviceLogin?> pendingDeviceLogin() =>
+      _deviceLoginRequest(() async {
+        final response = await _api.pendingDeviceLogin();
+        if (response is Map &&
+            response['success'] == true &&
+            response['data'] == null) {
+          return null;
+        }
+        final data = _requireData(
+          response,
+          'Could not load the sign-in request.',
+        );
+        return PendingDeviceLogin(
+          data['id'] as String,
+          data['deviceName'] as String,
+        );
+      });
+
+  @override
+  Future<void> decideDeviceLogin(String id, bool approved) =>
+      _deviceLoginRequest(() async {
+        await _api.decideDeviceLogin(id, approved);
+      });
+
+  Future<T> _deviceLoginRequest<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on ApiException catch (error) {
+      throw AppFailure(
+        error.statusCode == 401
+            ? FailureKind.unauthorized
+            : FailureKind.validation,
+        _errorMessage(error.message),
+        statusCode: error.statusCode,
+        retryAfterSeconds: error.retryAfterSeconds,
+      );
+    } on TimeoutException {
+      throw const AppFailure(
+        FailureKind.network,
+        'The sign-in request timed out. Please try again.',
+      );
+    } on IOException {
+      throw const AppFailure(
+        FailureKind.network,
+        'Unable to connect to the server. Please try again.',
+      );
+    } on http.ClientException {
+      throw const AppFailure(
+        FailureKind.network,
+        'Unable to connect to the server. Please try again.',
+      );
+    }
+  }
 
   Future<LoginResult> _authenticate(
     Future<Object?> Function() request, {
@@ -412,6 +485,12 @@ class RemoteAuthRepository
 
   LoginResult _parseLogin(Object? response, String fallbackEmail) {
     final data = _requireData(response, 'Login failed');
+    if (data['verificationToken'] case final String verificationToken) {
+      throw DeviceLoginVerification(
+        data['accountId'] as String,
+        verificationToken,
+      );
+    }
     final loginType = _string(data['loginType']);
     final role = _string(data['role']);
     if ((loginType != null && loginType != 'USER') ||

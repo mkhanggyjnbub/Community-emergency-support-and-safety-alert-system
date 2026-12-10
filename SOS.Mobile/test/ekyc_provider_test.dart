@@ -10,6 +10,13 @@ import 'package:community_emergency_sos/data/repositories/ekyc_repository.dart';
 import 'package:community_emergency_sos/data/repositories/session_repository.dart';
 import 'package:community_emergency_sos/models/ekyc_model.dart';
 import 'package:community_emergency_sos/presentation/screens/ekyc/ekyc_screen.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "submission is consent-gated, duplicate taps do not send twice and demo remains unverified": "[UT441-02] EkycProvider_SubmissionIsConsentGatedDuplicateTapsDoNotSendTwiceAndDemoRemainsUnverified_SubmissionIsConsentGatedDuplicateTapsDoNotSendTwiceAndDemoRemainsUnverified",
+  "late response after account change cannot populate the next account": "[UT441-01] EkycProvider_LateResponseAfterAccountChangeCannotPopulateTheNextAccount_LateResponseAfterAccountChangeCannotPopulateTheNextAccount"
+};
+
 
 class _SessionRepo extends Mock implements SessionRepository {}
 
@@ -85,7 +92,7 @@ class _Repository implements EkycRepository {
 
 void main() {
   test(
-    'submission is consent-gated, duplicate taps do not send twice and demo remains unverified',
+    reportCaseTitle('submission is consent-gated, duplicate taps do not send twice and demo remains unverified', reportTitles),
     () async {
       final session = _Session(), repo = _Repository();
       final p = EkycProvider(repo, session);
@@ -111,7 +118,7 @@ void main() {
     },
   );
   test(
-    'late response after account change cannot populate the next account',
+    reportCaseTitle('late response after account change cannot populate the next account', reportTitles),
     () async {
       final session = _Session(), repo = _Repository();
       final p = EkycProvider(repo, session);
@@ -133,7 +140,7 @@ void main() {
       session.dispose();
     },
   );
-  testWidgets('result distinguishes demo and unknown from successful checks', (
+  testWidgets(reportCaseTitle('result distinguishes demo and unknown from successful checks', reportTitles), (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -146,7 +153,7 @@ void main() {
     expect(find.text('Passed'), findsNothing);
   });
   testWidgets(
-    'VNPT capture is available on the existing schema without staff review',
+    reportCaseTitle('VNPT capture is available on the existing schema without staff review', reportTitles),
     (tester) async {
       final session = _Session();
       final p = EkycProvider(_Repository(real: true), session);

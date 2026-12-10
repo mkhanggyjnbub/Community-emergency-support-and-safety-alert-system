@@ -11,7 +11,8 @@ public sealed class SupporterPresenceServiceTests
     private static readonly DateTimeOffset Now = new(2026, 11, 23, 8, 0, 0, TimeSpan.Zero);
 
     [TestMethod]
-    public async Task ConnectedAndHeartbeat_UseServerTimeAndConnectionIdentity()
+    [TestCategory("UT340-01")]
+    public async Task UT340_01_SupporterPresenceService_ConnectedAndHeartbeatUseServerTimeAndConnectionIdentity_ConnectedAndHeartbeatUseServerTimeAndConnectionIdentity()
     {
         var supporterId = Guid.CreateVersion7();
         var repository = new Mock<ISupporterPresenceRepository>();
@@ -27,7 +28,8 @@ public sealed class SupporterPresenceServiceTests
     }
 
     [TestMethod]
-    public async Task GetStatuses_UsesNinetySecondLeaseAndKeepsOfflineUsersVisible()
+    [TestCategory("UT340-02")]
+    public async Task UT340_02_SupporterPresenceService_GetStatusesUsesNinetySecondLeaseAndKeepsOfflineUsersVisible_GetStatusesUsesNinetySecondLeaseAndKeepsOfflineUsersVisible()
     {
         var onlineId = Guid.CreateVersion7();
         var offlineId = Guid.CreateVersion7();

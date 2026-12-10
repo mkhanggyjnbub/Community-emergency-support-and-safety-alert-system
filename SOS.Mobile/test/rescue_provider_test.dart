@@ -5,9 +5,22 @@ import 'package:community_emergency_sos/models/rescue_model.dart';
 import 'package:community_emergency_sos/providers/rescue_provider.dart';
 import 'package:community_emergency_sos/services/signalr_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "loads requests and records an accepted rescue": "[UT479-03] Load_LoadsRequestsAndRecordsAnAcceptedRescue_LoadsRequestsAndRecordsAnAcceptedRescue",
+  "keeps pending Dispatcher assignments out of the general rescue list": "[UT479-02] Load_PendingDispatcherAssignmentsOutOfTheGeneralRescueList_KeepsPendingDispatcherAssignmentsOutOfTheGeneralRescueList",
+  "loads paginated rescue history without duplicate rows": "[UT481-01] LoadHistory_LoadsPaginatedRescueHistoryWithoutDuplicateRows_LoadsPaginatedRescueHistoryWithoutDuplicateRows",
+  "parses the rescue history API contract": "[UT477-01] RescueHistoryResponseContract_ParsesTheRescueHistoryAPIContract_ParsesTheRescueHistoryAPIContract",
+  "reloads active requests when SOS realtime status changes": "[UT480-01] Load_ReloadsActiveRequestsWhenSOSRealtimeStatusChanges_ReloadsActiveRequestsWhenSOSRealtimeStatusChanges",
+  "creates a reinforcement request with reason and requested count": "[UT478-01] CreateAdditionalRequest_AReinforcementRequestWithReasonAndRequestedCount_CreatesAReinforcementRequestWithReasonAndRequestedCount",
+  "submit completion forwards the image and clears busy state": "[UT482-01] SubmitCompletion_SubmitCompletionForwardsTheImageAndClearsBusyState_SubmitCompletionForwardsTheImageAndClearsBusyState",
+  "cancels an accepted rescue with a required reason": "[UT479-01] Load_CancelsAnAcceptedRescueWithARequiredReason_CancelsAnAcceptedRescueWithARequiredReason"
+};
+
 
 void main() {
-  test('loads requests and records an accepted rescue', () async {
+  test(reportCaseTitle('loads requests and records an accepted rescue', reportTitles), () async {
     final repository = _FakeRescueRepository();
     final provider = RescueProvider(repository);
 
@@ -25,7 +38,7 @@ void main() {
   });
 
   test(
-    'keeps pending Dispatcher assignments out of the general rescue list',
+    reportCaseTitle('keeps pending Dispatcher assignments out of the general rescue list', reportTitles),
     () async {
       final repository = _FakeRescueRepository()
         ..activeRequests = [
@@ -59,7 +72,7 @@ void main() {
     },
   );
 
-  test('loads paginated rescue history without duplicate rows', () async {
+  test(reportCaseTitle('loads paginated rescue history without duplicate rows', reportTitles), () async {
     final repository = _FakeRescueRepository();
     final provider = RescueProvider(repository);
 
@@ -83,7 +96,7 @@ void main() {
     provider.dispose();
   });
 
-  test('parses the rescue history API contract', () {
+  test(reportCaseTitle('parses the rescue history API contract', reportTitles), () {
     final result = RescueHistoryPage.fromJson({
       'items': [
         {
@@ -121,7 +134,7 @@ void main() {
     expect(result.items.single.completedAt, DateTime.utc(2026, 11, 4, 9));
   });
 
-  test('reloads active requests when SOS realtime status changes', () async {
+  test(reportCaseTitle('reloads active requests when SOS realtime status changes', reportTitles), () async {
     final repository = _FakeRescueRepository();
     final realtime = _FakeSignalRService();
     final provider = RescueProvider(repository, realtime: realtime);
@@ -151,7 +164,7 @@ void main() {
   });
 
   test(
-    'creates a reinforcement request with reason and requested count',
+    reportCaseTitle('creates a reinforcement request with reason and requested count', reportTitles),
     () async {
       final repository = _FakeRescueRepository();
       final provider = RescueProvider(repository);
@@ -175,7 +188,7 @@ void main() {
     },
   );
 
-  test('submit completion forwards the image and clears busy state', () async {
+  test(reportCaseTitle('submit completion forwards the image and clears busy state', reportTitles), () async {
     final historyGate = Completer<void>();
     final repository = _FakeRescueRepository()..historyGate = historyGate;
     final provider = RescueProvider(repository);
@@ -195,7 +208,7 @@ void main() {
     provider.dispose();
   });
 
-  test('cancels an accepted rescue with a required reason', () async {
+  test(reportCaseTitle('cancels an accepted rescue with a required reason', reportTitles), () async {
     final repository = _FakeRescueRepository();
     final provider = RescueProvider(repository);
     await provider.load();

@@ -4,6 +4,13 @@ import 'package:community_emergency_sos/models/sos_model.dart';
 import 'package:community_emergency_sos/presentation/components/sos_completion_confirmation_popup.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "supports the SOS requester flow for Customer and Supporter": "[UT423-02] RequesterConfirmationAndContinuationDialog_SupportsTheSOSRequesterFlowForCustomerAndSupporter_SupportsTheSOSRequesterFlowForCustomerAndSupporter",
+  "normalizes role text and rejects non-user roles": "[UT423-01] RequesterConfirmationAndContinuationDialog_NonUserRoles_RejectsNonUserRoles"
+};
+
 
 Future<BuildContext> mountHost(WidgetTester tester) async {
   late BuildContext context;
@@ -36,18 +43,18 @@ SosCompletionConfirmation confirmation({
 }
 
 void main() {
-  test('supports the SOS requester flow for Customer and Supporter', () {
+  test(reportCaseTitle('supports the SOS requester flow for Customer and Supporter', reportTitles), () {
     expect(isSupportedSosRequesterRole('Customer'), isTrue);
     expect(isSupportedSosRequesterRole('Supporter'), isTrue);
   });
 
-  test('normalizes role text and rejects non-user roles', () {
+  test(reportCaseTitle('normalizes role text and rejects non-user roles', reportTitles), () {
     expect(isSupportedSosRequesterRole(' supporter '), isTrue);
     expect(isSupportedSosRequesterRole('Dispatcher'), isFalse);
     expect(isSupportedSosRequesterRole(null), isFalse);
   });
 
-  testWidgets('expired or answered confirmations do not open a dialog', (
+  testWidgets(reportCaseTitle('expired or answered confirmations do not open a dialog', reportTitles), (
     tester,
   ) async {
     final context = await mountHost(tester);
@@ -67,7 +74,7 @@ void main() {
   });
 
   for (final continueForm in [false, true]) {
-    testWidgets('expiry closes the dialog with continue form $continueForm', (
+    testWidgets(reportCaseTitle('expiry closes the dialog with continue form $continueForm', reportTitles), (
       tester,
     ) async {
       final context = await mountHost(tester);
@@ -93,7 +100,7 @@ void main() {
     });
   }
 
-  testWidgets('fractional seconds stay visible until the deadline', (
+  testWidgets(reportCaseTitle('fractional seconds stay visible until the deadline', reportTitles), (
     tester,
   ) async {
     final context = await mountHost(tester);
@@ -115,7 +122,7 @@ void main() {
 
   for (final fails in [false, true]) {
     testWidgets(
-      'late request result after expiry is harmless: failure $fails',
+      reportCaseTitle('late request result after expiry is harmless: failure $fails', reportTitles),
       (tester) async {
         final context = await mountHost(tester);
         final response = Completer<void>();
@@ -156,7 +163,7 @@ void main() {
     );
   }
 
-  testWidgets('expiry leaves another dialog above the confirmation open', (
+  testWidgets(reportCaseTitle('expiry leaves another dialog above the confirmation open', reportTitles), (
     tester,
   ) async {
     final context = await mountHost(tester);

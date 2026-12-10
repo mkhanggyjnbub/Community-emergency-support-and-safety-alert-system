@@ -13,6 +13,12 @@ import 'package:community_emergency_sos/services/signalr_service.dart';
 import 'package:community_emergency_sos/data/repositories/credibility_repository.dart';
 import 'package:community_emergency_sos/models/credibility_model.dart';
 import 'package:community_emergency_sos/providers/credibility_provider.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "duplicate submission is blocked and account changes discard old results": "[UT424-01] SupporterRegistrationEligibilityAndSubmission_DuplicateSubmissionIsBlockedAndAccountChangesDiscardOldResults_DuplicateSubmissionIsBlockedAndAccountChangesDiscardOldResults"
+};
+
 
 class _Realtime extends SignalRService {
   RealtimeHandler? changed;
@@ -147,7 +153,7 @@ class _BlockedReinstatementRepo extends _Repo {
 
 void main() {
   testWidgets(
-    'registration changes and reconnect refresh state and dispose removes subscriptions',
+    reportCaseTitle('registration changes and reconnect refresh state and dispose removes subscriptions', reportTitles),
     (tester) async {
       final session = _Session(), repo = _Repo(), realtime = _Realtime();
       final provider = SupporterRegistrationProvider(
@@ -168,7 +174,7 @@ void main() {
       expect(realtime.reconnected, isNull);
     },
   );
-  testWidgets('unverified account sees eKYC action and no submit button', (
+  testWidgets(reportCaseTitle('unverified account sees eKYC action and no submit button', reportTitles), (
     tester,
   ) async {
     final session = _Session(), repo = _Repo();
@@ -194,7 +200,7 @@ void main() {
     session.dispose();
   });
   testWidgets(
-    'restricted account cannot open eKYC from Supporter registration',
+    reportCaseTitle('restricted account cannot open eKYC from Supporter registration', reportTitles),
     (tester) async {
       final session = _Session(), repo = _Repo();
       final registration = SupporterRegistrationProvider(repo, session);
@@ -226,7 +232,7 @@ void main() {
     },
   );
   testWidgets(
-    'demoted account in cooldown is blocked before identity verification',
+    reportCaseTitle('demoted account in cooldown is blocked before identity verification', reportTitles),
     (tester) async {
       final session = _Session(), repo = _BlockedReinstatementRepo();
       final registration = SupporterRegistrationProvider(repo, session);
@@ -256,7 +262,7 @@ void main() {
     },
   );
   test(
-    'duplicate submission is blocked and account changes discard old results',
+    reportCaseTitle('duplicate submission is blocked and account changes discard old results', reportTitles),
     () async {
       final session = _Session(), repo = _Repo()..verified = true;
       final p = SupporterRegistrationProvider(repo, session);

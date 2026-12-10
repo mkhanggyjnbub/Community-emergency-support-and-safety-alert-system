@@ -8,7 +8,8 @@ namespace SOS.Tests.Services;
 public sealed class AvatarOwnershipTests
 {
     [TestMethod]
-    public void OnlyExactOwnedCloudinaryImagesCanBeDeleted()
+    [TestCategory("UT359-01")]
+    public void UT359_01_CloudinaryAvatarStorage_OnlyExactOwnedCloudinaryImagesCanBeDeleted_OnlyExactOwnedCloudinaryImagesCanBeDeleted()
     {
         var storage = new CloudinaryAvatarStorage(Options.Create(new CloudinaryOptions
         { CloudName = "test-cloud", ApiKey = "test", ApiSecret = "test" }));

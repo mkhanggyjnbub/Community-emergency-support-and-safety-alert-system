@@ -16,7 +16,8 @@ namespace SOS.Tests.Services;
 public sealed class PushTokenLifecycleTests
 {
     [TestMethod]
-    public async Task FirebaseSender_WithoutProjectConfiguration_ReturnsFailureWithoutSending()
+    [TestCategory("UT361-01")]
+    public async Task UT361_01_FirebaseAdminNotificationPushSender_WithoutProjectConfiguration_ReturnsFailureWithoutSending()
     {
         var devices = new Mock<ILoginDeviceRepository>();
         var sender = new FirebaseAdminNotificationPushSender(
@@ -34,16 +35,18 @@ public sealed class PushTokenLifecycleTests
     }
 
     [TestMethod]
-    public async Task RegisterAndUnregister_AreBoundToAuthenticatedSessionAndOwner()
+    [DataRow(AuthConstants.UserLoginType, false, DisplayName = "UT282_02_RegisterPushTokenAsync_RegisterAndUnregisterAreBoundToAuthenticatedSessionAndOwnerUSERFalse_RegisterAndUnregisterAreBoundToAuthenticatedSessionAndOwnerUSERFalse")]
+    [DataRow(AuthConstants.StaffLoginType, true, DisplayName = "UT282_01_RegisterPushTokenAsync_RegisterAndUnregisterAreBoundToAuthenticatedSessionAndOwnerSTAFFTrue_RegisterAndUnregisterAreBoundToAuthenticatedSessionAndOwnerSTAFFTrue")]
+    public async Task RegisterAndUnregister_AreBoundToAuthenticatedSessionAndOwner(string loginType, bool isStaff)
     {
         var ownerId = Guid.CreateVersion7();
         var sessionId = Guid.CreateVersion7();
         var token = new string('T', 32);
         var devices = new Mock<ILoginDeviceRepository>();
-        devices.Setup(item => item.SetPushTokenAsync(sessionId, ownerId, false, token,
+        devices.Setup(item => item.SetPushTokenAsync(sessionId, ownerId, isStaff, token,
                 It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        devices.Setup(item => item.ClearPushTokenAsync(sessionId, ownerId,
+        devices.Setup(item => item.ClearPushTokenAsync(sessionId, ownerId, isStaff,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         var service = new NotificationService(
@@ -53,13 +56,13 @@ public sealed class PushTokenLifecycleTests
             NullLogger<NotificationService>.Instance,
             loginDevices: devices.Object);
 
-        await service.RegisterPushTokenAsync(ownerId, AuthConstants.UserLoginType,
+        await service.RegisterPushTokenAsync(ownerId, loginType,
             sessionId, new RegisterPushTokenRequest { Token = token });
-        await service.UnregisterPushTokenAsync(ownerId, AuthConstants.UserLoginType, sessionId);
+        await service.UnregisterPushTokenAsync(ownerId, loginType, sessionId);
 
-        devices.Verify(item => item.SetPushTokenAsync(sessionId, ownerId, false, token,
+        devices.Verify(item => item.SetPushTokenAsync(sessionId, ownerId, isStaff, token,
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
-        devices.Verify(item => item.ClearPushTokenAsync(sessionId, ownerId,
+        devices.Verify(item => item.ClearPushTokenAsync(sessionId, ownerId, isStaff,
             It.IsAny<CancellationToken>()), Times.Once);
     }
 }

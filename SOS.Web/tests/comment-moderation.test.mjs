@@ -18,7 +18,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-test("hidden submission shows moderation notice without rendering the comment", async () => {
+// Chức năng: tạo bình luận bị ẩn. Arrange: dịch vụ trả status hidden.
+// Act: gửi nội dung. Assert: thông báo kiểm duyệt xuất hiện và bình luận không được render công khai.
+test("[UT107-23] CreateComment_HiddenSubmission_ShowsNoticeWithoutRendering", async () => {
   commentService.create.mockResolvedValue({ status: "hidden", cooldownSeconds: 10 });
   section = createMapComments("checkpoint", "target", { role: "Customer", loginType: "USER" });
   document.body.append(section);
@@ -35,7 +37,9 @@ test("hidden submission shows moderation notice without rendering the comment", 
   expect(section.querySelector(".map-comment")).toBeNull();
 });
 
-test("moderation error preserves draft for retry", async () => {
+// Chức năng: tạo bình luận khi kiểm duyệt lỗi. Arrange: dịch vụ trả 503.
+// Act: gửi nội dung. Assert: giữ bản nháp và không render bình luận chưa được lưu.
+test("[UT107-24] CreateComment_ModerationError_PreservesDraftForRetry", async () => {
   commentService.create.mockRejectedValue(Object.assign(new Error("Comment moderation is temporarily unavailable. Please try again."), {
     status: 503, code: "COMMENT_MODERATION_UNAVAILABLE",
   }));

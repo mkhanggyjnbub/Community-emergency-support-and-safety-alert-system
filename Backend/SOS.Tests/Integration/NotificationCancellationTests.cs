@@ -20,9 +20,14 @@ namespace SOS.Tests.Integration;
 [TestClass]
 public sealed class NotificationCancellationTests
 {
+    // Chức năng: ẩn thông báo đã tạo. Arrange: thông báo đã lên lịch, thông báo ẩn sẵn và lượt gửi lại đến hạn.
+    // Act: người tạo ẩn thông báo rồi worker nhận hàng đợi. Assert: danh sách người tạo không còn mục ẩn, nhưng worker vẫn nhận đủ các mục đến hạn.
     [TestMethod]
-    public async Task DeleteScheduledNotification_HidesItAndPreventsWorkerFromClaimingIt()
+    [TestCategory("UT112-06")]
+    [TestCategory("BR204-01")]
+    public async Task UT112_06_DeleteScheduledNotification_HidesCreatorListing_PreservesWorkerDelivery()
     {
+        IntegrationTestEnvironment.EnsurePostgres();
         var connectionString = Environment.GetEnvironmentVariable("SOS_NOTIFICATION_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(connectionString))
             Assert.Inconclusive("Set SOS_NOTIFICATION_TEST_DATABASE to the isolated localhost database sos_notification_test.");
@@ -51,17 +56,13 @@ public sealed class NotificationCancellationTests
             var tables = string.Join('\n', new[] { "staff", "notification", "notification_recipient" }
                 .Select(name => Regex.Match(baseSchema, $@"CREATE TABLE {name} \(.*?\n\);", RegexOptions.Singleline).Value))
                 .Replace("uuidv7()", "gen_random_uuid()", StringComparison.Ordinal);
-            // The managed notifications migration also indexes these tables. The cancellation path never reads them.
+            // Sơ đồ production đã chứa đầy đủ cột của thông báo quản lý; ca này chỉ cần ba bảng liên quan.
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TABLE app_user (app_user_id uuid PRIMARY KEY, user_type varchar(30), status varchar(30));
                 CREATE TABLE login_device (app_user_id uuid, revoked_at timestamptz);
                 """);
-            await db.Database.ExecuteSqlRawAsync(tables);
-            var migrationsPath = Path.Combine(databasePath, "migrations");
-            await using (var managedMigration = new NpgsqlCommand(await File.ReadAllTextAsync(
-                Path.Combine(migrationsPath, "20261102_create_managed_notifications.sql")), connection))
-                await managedMigration.ExecuteNonQueryAsync();
-
+            await using (var createTables = new NpgsqlCommand(tables, connection))
+                await createTables.ExecuteNonQueryAsync();
             var ownerId = Guid.NewGuid();
             var scheduledId = Guid.NewGuid();
             var legacyHiddenId = Guid.NewGuid();
@@ -125,7 +126,10 @@ public sealed class NotificationCancellationTests
             }
 
             var claimed = await repository.ClaimDueScheduledAsync(now, 20);
-            Assert.AreEqual(unaffectedId, claimed.Single().NotificationId);
+            CollectionAssert.AreEquivalent(
+                new[] { scheduledId, legacyHiddenId, legacyProcessingId, unaffectedId },
+                claimed.Select(notification => notification.NotificationId).ToArray());
+            Assert.IsTrue(claimed.All(notification => notification.LifecycleStatus == "processing"));
             Assert.AreEqual(0, await repository.DeleteCreatedNotificationAsync(unaffectedId, ownerId));
         }
         finally

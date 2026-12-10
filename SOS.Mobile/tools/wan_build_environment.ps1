@@ -1,3 +1,21 @@
+function Resolve-WanFlutterPath {
+    param(
+        [string]$MobileRoot,
+        [string]$FlutterPath = 'flutter',
+        [switch]$Explicit,
+        [string]$SdkRoot = [IO.Path]::GetPathRoot($MobileRoot)
+    )
+
+    if (!$Explicit) {
+        $profile = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'wan_build_profile.json') -Raw | ConvertFrom-Json
+        $pinnedFlutter = Join-Path $SdkRoot "flutter-sos-$($profile.flutterVersion)/bin/flutter.bat"
+        if (Test-Path -LiteralPath $pinnedFlutter -PathType Leaf) { return $pinnedFlutter }
+    }
+    $command = Get-Command $FlutterPath -ErrorAction SilentlyContinue
+    if (!$command) { throw 'Flutter was not found. Install the pinned SDK or pass -FlutterPath.' }
+    return $command.Source
+}
+
 function Get-WanBuildEnvironment {
     param([string]$MobileRoot, [string]$FlutterPath)
 

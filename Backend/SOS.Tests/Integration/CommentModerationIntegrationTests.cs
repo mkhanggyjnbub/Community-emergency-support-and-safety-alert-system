@@ -40,6 +40,7 @@ public sealed class CommentModerationIntegrationTests
     [TestInitialize]
     public async Task Initialize()
     {
+        IntegrationTestEnvironment.EnsurePostgres();
         var connection = Environment.GetEnvironmentVariable("SOS_COMMENT_TEST_DATABASE")
             ?? Environment.GetEnvironmentVariable("SOS_AUTH_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(connection))
@@ -64,7 +65,6 @@ public sealed class CommentModerationIntegrationTests
         await using var db = new NpgsqlConnection(_connection);
         await db.OpenAsync();
         await using var setup = new NpgsqlCommand(tables + """
-            ALTER TABLE app_user ADD COLUMN province_code varchar(2), ADD COLUMN commune_code varchar(5);
             ALTER TABLE comment ADD FOREIGN KEY (author_user_id) REFERENCES app_user(app_user_id);
             ALTER TABLE ai_analysis_result ADD FOREIGN KEY (comment_id) REFERENCES comment(comment_id);
             """, db);
@@ -95,14 +95,49 @@ public sealed class CommentModerationIntegrationTests
         await drop.ExecuteNonQueryAsync();
     }
 
+    // Chức năng: tạo và xem bình luận checkpoint. Arrange: Gemini trả ALLOW.
+    // Act: gọi API tạo rồi liệt kê. Assert: lưu audit và hiển thị bình luận được duyệt.
     [TestMethod]
-    [DataRow("checkpoint", "ALLOW")]
-    [DataRow("checkpoint", "HIDE")]
-    [DataRow("dangerous_route", "ALLOW")]
-    [DataRow("dangerous_route", "HIDE")]
-    [DataRow("danger_zone", "ALLOW")]
-    [DataRow("danger_zone", "HIDE")]
-    public async Task CreateAndList_PersistAuditAndOnlyPublishAllowedComments(string targetType, string action)
+    [TestCategory("UT107-52")]
+    public Task UT107_52_CreateComment_CheckpointAllowed_PersistsAuditAndPublishes() =>
+        AssertCreateAndListAsync("checkpoint", "ALLOW");
+
+    // Chức năng: tạo và xem bình luận checkpoint. Arrange: Gemini trả HIDE.
+    // Act: gọi API tạo rồi liệt kê. Assert: lưu audit nhưng không công khai bình luận.
+    [TestMethod]
+    [TestCategory("UT107-53")]
+    public Task UT107_53_CreateComment_CheckpointHidden_PersistsAuditWithoutPublishing() =>
+        AssertCreateAndListAsync("checkpoint", "HIDE");
+
+    // Chức năng: tạo và xem bình luận tuyến nguy hiểm. Arrange: Gemini trả ALLOW.
+    // Act: gọi API tạo rồi liệt kê. Assert: lưu audit và hiển thị bình luận được duyệt.
+    [TestMethod]
+    [TestCategory("UT107-54")]
+    public Task UT107_54_CreateComment_RouteAllowed_PersistsAuditAndPublishes() =>
+        AssertCreateAndListAsync("dangerous_route", "ALLOW");
+
+    // Chức năng: tạo và xem bình luận tuyến nguy hiểm. Arrange: Gemini trả HIDE.
+    // Act: gọi API tạo rồi liệt kê. Assert: lưu audit nhưng không công khai bình luận.
+    [TestMethod]
+    [TestCategory("UT107-55")]
+    public Task UT107_55_CreateComment_RouteHidden_PersistsAuditWithoutPublishing() =>
+        AssertCreateAndListAsync("dangerous_route", "HIDE");
+
+    // Chức năng: tạo và xem bình luận vùng nguy hiểm. Arrange: Gemini trả ALLOW.
+    // Act: gọi API tạo rồi liệt kê. Assert: lưu audit và hiển thị bình luận được duyệt.
+    [TestMethod]
+    [TestCategory("UT107-56")]
+    public Task UT107_56_CreateComment_ZoneAllowed_PersistsAuditAndPublishes() =>
+        AssertCreateAndListAsync("danger_zone", "ALLOW");
+
+    // Chức năng: tạo và xem bình luận vùng nguy hiểm. Arrange: Gemini trả HIDE.
+    // Act: gọi API tạo rồi liệt kê. Assert: lưu audit nhưng không công khai bình luận.
+    [TestMethod]
+    [TestCategory("UT107-57")]
+    public Task UT107_57_CreateComment_ZoneHidden_PersistsAuditWithoutPublishing() =>
+        AssertCreateAndListAsync("danger_zone", "HIDE");
+
+    private async Task AssertCreateAndListAsync(string targetType, string action)
     {
         var handler = new GeminiHandler(action);
         await using var app = Host(handler);
@@ -137,8 +172,11 @@ public sealed class CommentModerationIntegrationTests
         await app.StopAsync();
     }
 
+    // Chức năng: kiểm duyệt bình luận sau lỗi Gemini. Arrange: Gemini trả dữ liệu không hợp lệ.
+    // Act: tạo bình luận rồi chạy kiểm duyệt chờ. Assert: bình luận chuyển hidden và bản gửi lặp bị từ chối.
     [TestMethod]
-    public async Task InvalidGeminiOutput_PublishesPendingComment_ThenModeratesIt()
+    [TestCategory("UT107-58")]
+    public async Task UT107_58_CreateComment_InvalidModerationOutput_PersistsThenHidesAfterReview()
     {
         var handler = new GeminiHandler("INVALID");
         await using var app = Host(handler);
@@ -167,8 +205,11 @@ public sealed class CommentModerationIntegrationTests
         await app.StopAsync();
     }
 
+    // Chức năng: ghi audit kiểm duyệt cùng bình luận. Arrange: dữ liệu audit vượt giới hạn cột.
+    // Act: lưu bình luận. Assert: transaction rollback cả bình luận và audit.
     [TestMethod]
-    public async Task AuditInsertFailure_RollsBackComment()
+    [TestCategory("UT107-59")]
+    public async Task UT107_59_CreateComment_AuditInsertFails_RollsBackCommentAndAudit()
     {
         await using (var db = Context())
         {

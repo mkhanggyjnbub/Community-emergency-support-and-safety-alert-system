@@ -1,9 +1,14 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "scheduled notification can be edited only before its due time": "[UT594-01] CanEditScheduledNotification_ScheduledNotificationCanBeEditedOnlyBeforeItsDueTime_ScheduledNotificationCanBeEditedOnlyBeforeItsDueTime"
+};
+
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { canEditScheduledNotification } from '../js/utils/notificationSchedule.js';
 
-test('scheduled notification can be edited only before its due time', () => {
+test(reportCaseTitle('scheduled notification can be edited only before its due time', reportTitles), () => {
   const notification = {
     canEdit: true,
     scheduledAt: '2026-11-03T06:00:00Z',
@@ -23,7 +28,7 @@ test('scheduled notification can be edited only before its due time', () => {
   );
 });
 
-test('created notification view refreshes scheduled statuses in the background', async () => {
+test(reportCaseTitle('created notification view refreshes scheduled statuses in the background', reportTitles), async () => {
   const source = await readFile(new URL('../js/pages/notificationPage.js', import.meta.url), 'utf8');
   assert.match(source, /createdNotificationRefreshTimer/);
   assert.match(source, /currentView === "created"/);

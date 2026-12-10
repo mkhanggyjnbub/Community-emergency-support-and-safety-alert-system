@@ -11,7 +11,8 @@ namespace SOS.Tests.Services;
 public sealed class CredibilityLevelChangeServiceTests
 {
     [TestMethod]
-    public async Task NotifyIfLevelChangedAsync_SameLevel_DoesNotNotify()
+    [TestCategory("UT221-03")]
+    public async Task UT221_03_NotifyIfLevelChangedAsync_SameLevel_DoesNotNotify()
     {
         var notifier = new Mock<ICredibilitySupportNotifier>();
         var service = CreateService(notifier.Object);
@@ -26,7 +27,8 @@ public sealed class CredibilityLevelChangeServiceTests
     }
 
     [TestMethod]
-    public async Task NotifyIfLevelChangedAsync_CrossesIntoRestricted_NotifiesOnce()
+    [TestCategory("UT221-02")]
+    public async Task UT221_02_NotifyIfLevelChangedAsync_CrossesIntoRestricted_NotifiesOnce()
     {
         var userId = Guid.NewGuid();
         var notifier = new Mock<ICredibilitySupportNotifier>();
@@ -43,7 +45,8 @@ public sealed class CredibilityLevelChangeServiceTests
     }
 
     [TestMethod]
-    public async Task NotifyIfLevelChangedAsync_CrossesBackToWarning_NotifiesOnce()
+    [TestCategory("UT221-01")]
+    public async Task UT221_01_NotifyIfLevelChangedAsync_CrossesBackToWarning_NotifiesOnce()
     {
         var userId = Guid.NewGuid();
         var notifier = new Mock<ICredibilitySupportNotifier>();

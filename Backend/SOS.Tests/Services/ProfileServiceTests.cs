@@ -63,10 +63,14 @@ public sealed class ProfileServiceTests
             return Task.CompletedTask;
         }
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện cờ xóa trường bắt buộc.
     [TestMethod]
     [TestCategory("UT047-01")]
-    public async Task ExplicitClearFlags_CannotEraseRequiredProfileFields()
+    public async Task UT047_01_UpdateProfileAsync_ClearRequiredFields_RejectsRequest()
     {
+        // Arrange: cờ xóa trường bắt buộc.
+        // Act: cập nhật hồ sơ.
+        // Assert: không cho xóa dữ liệu bắt buộc.
         _user.PasswordHash = "private-hash"; _user.Status = "active";
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true }));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearAddress = true }));
@@ -75,8 +79,12 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("private-hash", _user.PasswordHash); Assert.AreEqual("active", _user.Status);
     }
     [TestMethod]
-    public async Task ActiveSupporterCanChangeSupportAvailability()
+    [TestCategory("UT290-01")]
+    public async Task UT290_01_UpdateSupportAvailabilityAsync_ActiveSupporter_PersistsAvailability()
     {
+        // Arrange: Chuẩn bị người hỗ trợ đang hoạt động.
+        // Act: Gọi UpdateSupportAvailabilityAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu trạng thái sẵn sàng và ghi một lần.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "active";
@@ -90,8 +98,12 @@ public sealed class ProfileServiceTests
     }
 
     [TestMethod]
-    public async Task InactiveSupporterCannotEnableSupportAvailability()
+    [TestCategory("UT290-02")]
+    public async Task UT290_02_UpdateSupportAvailabilityAsync_InactiveSupporter_DeniesEnable()
     {
+        // Arrange: Chuẩn bị người hỗ trợ không hoạt động.
+        // Act: Gọi UpdateSupportAvailabilityAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối bật và không ghi.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "suspended";
@@ -103,8 +115,12 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(0, _lastUserRepository!.Saves);
     }
     [TestMethod]
-    public async Task SupporterBelowFiftyCannotEnableButCanDisableAvailability()
+    [TestCategory("UT290-03")]
+    public async Task UT290_03_UpdateSupportAvailabilityAsync_LowCredibility_OnlyAllowsDisable()
     {
+        // Arrange: Chuẩn bị người hỗ trợ có điểm dưới ngưỡng.
+        // Act: Gọi UpdateSupportAvailabilityAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh khóa bật nhưng vẫn cho phép tắt.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "active";
@@ -119,8 +135,12 @@ public sealed class ProfileServiceTests
         Assert.IsFalse(disabled.IsAvailableForSupport);
     }
     [TestMethod]
-    public async Task DisablingSupportAvailabilityClearsRoutingLocation()
+    [TestCategory("UT290-04")]
+    public async Task UT290_04_UpdateSupportAvailabilityAsync_Disable_ClearsRoutingLocation()
     {
+        // Arrange: Chuẩn bị chế độ cứu hộ đang bật và có tọa độ.
+        // Act: Gọi UpdateSupportAvailabilityAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh xóa tọa độ và thời điểm khi tắt.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "active";
@@ -137,8 +157,12 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(1, _lastUserRepository!.Saves);
     }
     [TestMethod]
-    public async Task AvailableSupporterCanRefreshRoutingLocation()
+    [TestCategory("UT291-01")]
+    public async Task UT291_01_UpdateSupportLocationAsync_AvailableSupporter_SavesSample()
     {
+        // Arrange: Chuẩn bị người hỗ trợ đang sẵn sàng với mẫu vị trí mới.
+        // Act: Gọi UpdateSupportLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu đúng tọa độ và thời điểm.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "active";
@@ -156,8 +180,12 @@ public sealed class ProfileServiceTests
     }
 
     [TestMethod]
-    public async Task FreshSupportLocationEvaluatesAutomaticArrival()
+    [TestCategory("UT291-02")]
+    public async Task UT291_02_UpdateSupportLocationAsync_FreshSample_EvaluatesArrival()
     {
+        // Arrange: Chuẩn bị mẫu vị trí còn mới.
+        // Act: Gọi UpdateSupportLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chuyển đúng vị trí sang bộ đánh giá đã đến.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "active";
@@ -175,8 +203,12 @@ public sealed class ProfileServiceTests
     }
 
     [TestMethod]
-    public async Task UnavailableSupporterCannotRefreshRoutingLocation()
+    [TestCategory("UT291-03")]
+    public async Task UT291_03_UpdateSupportLocationAsync_UnavailableSupporter_RejectsSample()
     {
+        // Arrange: Chuẩn bị người hỗ trợ chưa bật sẵn sàng.
+        // Act: Gọi UpdateSupportLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không lưu tọa độ mới.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "active";
@@ -191,8 +223,12 @@ public sealed class ProfileServiceTests
     }
 
     [TestMethod]
-    public async Task StaleSupportLocationIsRejectedBeforeLookup()
+    [TestCategory("UT291-04")]
+    public async Task UT291_04_UpdateSupportLocationAsync_StaleSample_RejectsBeforeSave()
     {
+        // Arrange: Chuẩn bị mẫu vị trí đã quá hạn.
+        // Act: Gọi UpdateSupportLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối và không ghi dữ liệu.
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
             Service().UpdateSupportLocationAsync(_user.AppUserId, "USER",
                 new UpdateSupportLocationRequest(10.776, 106.7, DateTimeOffset.UtcNow.AddMinutes(-11))));
@@ -200,8 +236,12 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(0, _lastUserRepository!.Saves);
     }
     [TestMethod]
-    public async Task OlderSupportLocationDoesNotOverwriteLatestSample()
+    [TestCategory("UT291-05")]
+    public async Task UT291_05_UpdateSupportLocationAsync_OutOfOrderSample_PreservesNewest()
     {
+        // Arrange: Chuẩn bị mẫu gửi đến cũ hơn mẫu đã lưu.
+        // Act: Gọi UpdateSupportLocationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh giữ tọa độ mới nhất.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "active";
@@ -217,10 +257,14 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(10.8, _user.SupportLocation.Y, 0.000001);
         Assert.AreEqual(0, _lastUserRepository!.Saves);
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện cùng yêu cầu vừa xóa vừa thay trường.
     [TestMethod]
     [TestCategory("UT047-02")]
-    public async Task ConflictingClearAndReplacement_IsRejected()
+    public async Task UT047_02_UpdateProfileAsync_ClearAndReplaceConflict_RejectsRequest()
     {
+        // Arrange: cùng yêu cầu vừa xóa vừa thay trường.
+        // Act: cập nhật hồ sơ.
+        // Assert: báo xung đột đầu vào.
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearPhoneNumber = true, PhoneNumber = "0912345678" }));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearAddress = true, Address = "Address" }));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { ClearDateOfBirth = true, DateOfBirth = new DateOnly(2000,1,1) }));
@@ -229,12 +273,15 @@ public sealed class ProfileServiceTests
     private static UpdateProfileRequest Photo(byte[]? content = null, string name = "photo.png", long? declared = null) => new()
     { Avatar = new MemoryStream(content ?? Png), AvatarFileName = name, AvatarSizeBytes = declared ?? (content ?? Png).Length, AvatarContentType = "application/octet-stream" };
     [TestMethod]
-    [DataRow("phone")]
-    [DataRow("address")]
-    [DataRow("gender")]
-    [DataRow("dob")]
+    [DataRow("phone", DisplayName = "UT047_13_UpdateProfileAsync_MissingRequiredField_SkipsAvatarUpload")]
+    [DataRow("address", DisplayName = "UT047_14_UpdateProfileAsync_MissingRequiredField_SkipsAvatarUpload")]
+    [DataRow("gender", DisplayName = "UT047_15_UpdateProfileAsync_MissingRequiredField_SkipsAvatarUpload")]
+    [DataRow("dob", DisplayName = "UT047_16_UpdateProfileAsync_MissingRequiredField_SkipsAvatarUpload")]
     public async Task UpdateRequiresCompleteProfileBeforeUploadingAvatar(string missing)
     {
+        // Arrange: Chuẩn bị hồ sơ thiếu trường bắt buộc.
+        // Act: Gọi UpdateProfileAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không tải ảnh và giữ ảnh cũ.
         if (missing == "phone") _user.PhoneNumber = null;
         if (missing == "address") _user.Address = "Legacy address";
         if (missing == "gender") _user.Gender = null;
@@ -244,26 +291,58 @@ public sealed class ProfileServiceTests
         Assert.HasCount(0, _storage.Uploaded);
         Assert.AreEqual("https://example.test/old.png", _user.AvatarUrl);
     }
+    /// <summary>
+    /// UT046-01 - Xem hồ sơ: tài khoản có mật khẩu và liên kết Google.
+    /// Kỳ vọng: hai cờ đúng và JSON không lộ hash/GoogleSub; loại Normal;
+    /// BR: chưa đối chiếu.
+    /// </summary>
     [TestMethod]
-    [DataRow(false, true)]
-    [DataRow(true, true)]
-    [DataRow(true, false)]
     [TestCategory("UT046-01")]
-    public async Task OwnProfileIncludesPasswordAndGoogleFlagsWithoutCredentials(bool hasPassword, bool googleLinked)
+    public async Task UT046_01_GetProfileAsync_PasswordAndGoogleLinked_ExposesFlagsWithoutCredentials()
+        => await AssertOwnProfileCredentialFlagsAsync(true, true);
+
+    /// <summary>
+    /// UT046-06 - Xem hồ sơ: chỉ liên kết Google, không có mật khẩu.
+    /// Kỳ vọng: cờ đúng và JSON không lộ thông tin xác thực; loại Normal;
+    /// BR: chưa đối chiếu.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("UT046-06")]
+    public async Task UT046_06_GetProfileAsync_GoogleLinkedOnly_ExposesFlagsWithoutCredentials()
+        => await AssertOwnProfileCredentialFlagsAsync(false, true);
+
+    /// <summary>
+    /// UT046-07 - Xem hồ sơ: chỉ có mật khẩu, không liên kết Google.
+    /// Kỳ vọng: cờ đúng và JSON không lộ thông tin xác thực; loại Normal;
+    /// BR: chưa đối chiếu.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("UT046-07")]
+    public async Task UT046_07_GetProfileAsync_PasswordOnly_ExposesFlagsWithoutCredentials()
+        => await AssertOwnProfileCredentialFlagsAsync(true, false);
+
+    private async Task AssertOwnProfileCredentialFlagsAsync(bool hasPassword, bool googleLinked)
     {
+        // Arrange: Chỉ đặt dữ liệu xác thực tương ứng với tổ hợp đang kiểm thử.
         _user.PasswordHash = hasPassword ? "private-password-hash" : null;
         _user.GoogleSub = googleLinked ? "private-google-subject" : null;
+        // Act: Đọc hồ sơ của chính người dùng.
         var response = await Service().GetProfileAsync(_user.AppUserId, "USER");
+        // Assert: Cờ kết nối đúng nhưng giá trị bí mật không có trong JSON trả về.
         Assert.AreEqual(hasPassword, response.HasPassword);
         Assert.AreEqual(googleLinked, response.IsGoogleLinked);
         var json = System.Text.Json.JsonSerializer.Serialize(response);
         Assert.IsFalse(json.Contains("private-password-hash"));
         Assert.IsFalse(json.Contains("private-google-subject"));
     }
+    // Mục đích: kiểm tra ViewProfile với điều kiện staff Dispatcher đã tồn tại.
     [TestMethod]
     [TestCategory("UT046-02")]
-    public async Task GetProfileAsync_ForStaff_ReturnsStaffProfile()
+    public async Task UT046_02_GetProfileAsync_StaffAccount_ReturnsStaffFields()
     {
+        // Arrange: staff Dispatcher đã tồn tại.
+        // Act: đọc hồ sơ Staff.
+        // Assert: ID và tên trả về đúng.
         var employee = new Staff
         {
             StaffId = Guid.NewGuid(), FullName = "Dispatcher", Email = "staff@example.test",
@@ -275,28 +354,40 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(employee.StaffId, result.Id);
         Assert.AreEqual("Dispatcher", result.FullName);
     }
+    // Mục đích: kiểm tra ViewProfile với điều kiện login type UNKNOWN.
     [TestMethod]
     [TestCategory("UT046-03")]
-    public async Task GetProfileAsync_WithUnsupportedLoginType_ThrowsValidationException()
+    public async Task UT046_03_GetProfileAsync_UnsupportedLoginType_RejectsRequest()
     {
+        // Arrange: login type UNKNOWN.
+        // Act: đọc hồ sơ.
+        // Assert: báo kiểu đăng nhập không hỗ trợ.
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
             Service().GetProfileAsync(_user.AppUserId, "UNKNOWN"));
 
         Assert.AreEqual("Unsupported login type.", exception.Message);
     }
+    // Mục đích: kiểm tra ViewProfile với điều kiện ID tài khoản không tồn tại.
     [TestMethod]
     [TestCategory("UT046-04")]
-    public async Task GetProfileAsync_WhenProfileDoesNotExist_ThrowsKeyNotFound()
+    public async Task UT046_04_GetProfileAsync_MissingAccount_RejectsLookup()
     {
+        // Arrange: ID tài khoản không tồn tại.
+        // Act: đọc hồ sơ.
+        // Assert: báo không tìm thấy hồ sơ.
         var exception = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
             Service(exists: false).GetProfileAsync(_user.AppUserId, "USER"));
 
         Assert.AreEqual("Profile not found.", exception.Message);
     }
+    // Mục đích: kiểm tra ViewProfile với điều kiện truy vấn trang rỗng nhưng tài khoản vẫn tồn tại.
     [TestMethod]
     [TestCategory("UT046-05")]
-    public async Task GetProfileAsync_WhenPagedLookupIsEmpty_UsesFallbackLookup()
+    public async Task UT046_05_GetProfileAsync_EmptyPage_UsesFallbackLookup()
     {
+        // Arrange: truy vấn trang rỗng nhưng tài khoản vẫn tồn tại.
+        // Act: đọc hồ sơ.
+        // Assert: fallback trả đúng ID và cờ xác thực.
         _user.PasswordHash = "password-hash";
         _user.GoogleSub = "google-subject";
 
@@ -307,37 +398,54 @@ public sealed class ProfileServiceTests
         Assert.IsTrue(result.HasPassword);
         Assert.IsTrue(result.IsGoogleLinked);
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện số điện thoại, ngày sinh, tên hoặc giới tính sai.
     [TestMethod]
     [TestCategory("UT047-03")]
-    public async Task InvalidProfile_IsRejectedBeforeUpload()
+    public async Task UT047_03_UpdateProfileAsync_InvalidFields_RejectsBeforeUpload()
     {
+        // Arrange: số điện thoại, ngày sinh, tên hoặc giới tính sai.
+        // Act: cập nhật hồ sơ.
+        // Assert: từ chối trước khi upload ảnh.
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { PhoneNumber = "invalid" }));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { DateOfBirth = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)) }));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = new string('x', 151) }));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { Gender = "invalid" }));
         Assert.AreEqual(0, _storage.Uploaded.Count);
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện số điện thoại đã có người dùng khác.
     [TestMethod]
     [TestCategory("UT047-04")]
-    public async Task DuplicatePhone_IsConflictBeforeUpload()
+    public async Task UT047_04_UpdateProfileAsync_DuplicatePhone_RejectsBeforeUpload()
     {
+        // Arrange: số điện thoại đã có người dùng khác.
+        // Act: cập nhật hồ sơ.
+        // Assert: báo xung đột và giữ dữ liệu cũ.
         await Assert.ThrowsExactlyAsync<ConflictException>(() => Service(duplicatePhone: true).UpdateProfileAsync(_user.AppUserId, "USER", new() { PhoneNumber = "098 765 4321" }));
         Assert.AreEqual(0, _storage.Uploaded.Count);
         Assert.AreEqual("0912345678", _user.PhoneNumber);
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện các trường văn bản rỗng.
     [TestMethod]
     [TestCategory("UT047-05")]
-    public async Task EmptyFields_DoNotEraseExistingValues()
+    public async Task UT047_05_UpdateProfileAsync_BlankFields_PreservesExistingValues()
     {
+        // Arrange: các trường văn bản rỗng.
+        // Act: cập nhật hồ sơ.
+        // Assert: giữ giá trị cũ và chuẩn hóa cập nhật hợp lệ.
         await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = " ", PhoneNumber = "", Address = "", Gender = "" });
         Assert.AreEqual("Old", _user.FullName); Assert.AreEqual("Vĩnh Long - Trà Ôn", _user.Address);
         Assert.AreEqual("0912345678", _user.PhoneNumber); Assert.AreEqual(new DateOnly(2000,1,1), _user.DateOfBirth);
         await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = " New ", Address = " vĩnh long - trà ôn " });
         Assert.AreEqual("New", _user.FullName); Assert.AreEqual("Vĩnh Long - Trà Ôn", _user.Address);
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện ảnh sai đuôi, chữ ký hoặc vượt dung lượng.
     [TestMethod]
-    public async Task Images_RejectWrongExtensionsSignaturesAndSize()
+    [TestCategory("UT047-12")]
+    public async Task UT047_12_UpdateProfileAsync_InvalidAvatarFormatOrSize_RejectsUpload()
     {
+        // Arrange: ảnh sai đuôi, chữ ký hoặc vượt dung lượng.
+        // Act: cập nhật avatar.
+        // Assert: từ chối trước upload; ảnh hợp lệ ở giới hạn được chấp nhận.
         var service = Service();
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.UpdateProfileAsync(_user.AppUserId, "USER", Photo(name: "photo.gif")));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.UpdateProfileAsync(_user.AppUserId, "USER", Photo(name: "photo.jpg")));
@@ -349,10 +457,14 @@ public sealed class ProfileServiceTests
             .ValidateAndThrow(Photo(declared: 5 * 1024 * 1024));
         Assert.AreEqual("image/jpeg", UpdateProfileRequestValidator.ValidateImage(new byte[] {255,216,255,217}, "PHOTO.JPEG", "image/jpeg"));
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện ảnh hợp lệ và kho lưu trữ giả lập.
     [TestMethod]
     [TestCategory("UT047-07")]
-    public async Task SuccessfulAvatar_UsesNewPublicIdAndVerifiedMime()
+    public async Task UT047_07_UpdateProfileAsync_ValidAvatar_UsesOwnedPublicIdAndMime()
     {
+        // Arrange: ảnh hợp lệ và kho lưu trữ giả lập.
+        // Act: cập nhật avatar.
+        // Assert: public ID thuộc người dùng và MIME đã xác minh.
         await Service().UpdateProfileAsync(_user.AppUserId, "USER", Photo());
         Assert.AreEqual(1, _storage.Uploaded.Count); Assert.AreEqual(0, _storage.Deleted.Count);
         Assert.AreEqual("image/png", _storage.Mime);
@@ -361,10 +473,14 @@ public sealed class ProfileServiceTests
     }
 
     // UT047-06: the exact avatar size limit is accepted by the service upload path.
+    // Mục đích: kiểm tra UpdateProfile với điều kiện ảnh PNG đúng giới hạn 5 MB.
     [TestMethod]
     [TestCategory("UT047-06")]
-    public async Task AvatarAtFiveMegabyteLimit_IsAcceptedAndUploadedAsPng()
+    public async Task UT047_06_UpdateProfileAsync_AvatarAtFiveMegabytes_AcceptsUpload()
     {
+        // Arrange: ảnh PNG đúng giới hạn 5 MB.
+        // Act: cập nhật avatar.
+        // Assert: upload và lưu URL mới thành công.
         var content = new byte[UpdateProfileRequestValidator.MaxAvatarBytes];
         Png.CopyTo(content, 0);
 
@@ -375,17 +491,25 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("https://example.test/new.png", _user.AvatarUrl);
         Assert.AreEqual(1, _lastUserRepository!.Saves);
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện lưu database thất bại sau upload.
     [TestMethod]
     [TestCategory("UT047-08")]
-    public async Task FailedDatabaseSave_CleansNewUpload()
+    public async Task UT047_08_UpdateProfileAsync_SaveFailure_CleansNewUpload()
     {
+        // Arrange: lưu database thất bại sau upload.
+        // Act: cập nhật avatar.
+        // Assert: ảnh vừa upload được dọn dẹp.
         await Assert.ThrowsExactlyAsync<ConflictException>(() => Service(new PersistenceConflictException(new Exception())).UpdateProfileAsync(_user.AppUserId, "USER", Photo()));
         CollectionAssert.AreEqual(_storage.Uploaded, _storage.Deleted);
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện hồ sơ thiếu hoặc storage thất bại.
     [TestMethod]
     [TestCategory("UT047-09")]
-    public async Task MissingProfile_DoesNotUpload_AndStorageFailureHasSafeMessage()
+    public async Task UT047_09_UpdateProfileAsync_MissingAccountOrStorageFailure_PreservesAvatar()
     {
+        // Arrange: hồ sơ thiếu hoặc storage thất bại.
+        // Act: cập nhật avatar.
+        // Assert: không thay avatar cũ và báo lỗi an toàn.
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => Service(exists: false).UpdateProfileAsync(_user.AppUserId, "USER", Photo()));
         Assert.AreEqual(0, _storage.Uploaded.Count);
         _storage.Fail = true;
@@ -393,10 +517,14 @@ public sealed class ProfileServiceTests
         Assert.AreEqual("https://example.test/old.png", _user.AvatarUrl);
         CollectionAssert.AreEqual(_storage.Uploaded, _storage.Deleted);
     }
+    // Mục đích: kiểm tra UpdateProfile với điều kiện hồ sơ Staff và tên/số điện thoại có khoảng trắng.
     [TestMethod]
     [TestCategory("UT047-10")]
-    public async Task UpdateProfileAsync_ForStaff_UpdatesFieldsAndSavesStaffRepository()
+    public async Task UT047_10_UpdateProfileAsync_StaffFields_NormalizesAndSaves()
     {
+        // Arrange: hồ sơ Staff và tên/số điện thoại có khoảng trắng.
+        // Act: cập nhật hồ sơ.
+        // Assert: trường được chuẩn hóa và lưu vào Staff repository.
         var employee = new Staff
         {
             StaffId = Guid.NewGuid(),
@@ -421,10 +549,14 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(1, _lastStaffRepository!.Saves);
     }
 
+    // Mục đích: kiểm tra UpdateProfile với điều kiện lưu và dọn ảnh đều thất bại.
     [TestMethod]
     [TestCategory("UT047-11")]
-    public async Task UpdateProfileAsync_WhenSaveAndCleanupFail_PropagatesSaveFailureAndLogsCleanupWarning()
+    public async Task UT047_11_UpdateProfileAsync_SaveAndCleanupFail_PropagatesOriginalError()
     {
+        // Arrange: lưu và dọn ảnh đều thất bại.
+        // Act: cập nhật avatar.
+        // Assert: giữ lỗi lưu gốc và ghi cảnh báo dọn dẹp.
         var saveFailure = new InvalidOperationException("Database save failed.");
         var logger = new LoggerStub<ProfileService>();
         _storage.DeleteFail = true;
@@ -440,23 +572,29 @@ public sealed class ProfileServiceTests
             message.Contains("Could not clean up", StringComparison.Ordinal)));
     }
     [TestMethod]
-    [DataRow("approved", true)]
-    [DataRow("pending", false)]
-    [DataRow("rejected", false)]
+    [DataRow("approved", true, DisplayName = "UT046_08_GetProfileAsync_IdentityRecord_ReturnsExpectedVerificationFlag")]
+    [DataRow("pending", false, DisplayName = "UT046_09_GetProfileAsync_IdentityRecord_ReturnsExpectedVerificationFlag")]
+    [DataRow("rejected", false, DisplayName = "UT046_10_GetProfileAsync_IdentityRecord_ReturnsExpectedVerificationFlag")]
     public async Task ProfileEkycFlagUsesApprovedIdentityRecord(string status, bool expected)
     {
+        // Arrange: Chuẩn bị hồ sơ có trạng thái eKYC theo từng bộ dữ liệu.
+        // Act: Gọi GetProfileAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả cờ xác minh chính xác.
         _user.EmailVerifiedAt = DateTime.UtcNow;
         _user.EkycVerifications.Add(new EkycVerification { AppUserId = _user.AppUserId, Status = status });
         var result = await Service().GetProfileAsync(_user.AppUserId, "USER");
         Assert.AreEqual(expected, result.IsEkycVerified);
     }
     [TestMethod]
-    [DataRow(true, "approved", true)]
-    [DataRow(false, "approved", true)]
-    [DataRow(true, "pending", false)]
-    [DataRow(false, "rejected", false)]
+    [DataRow(true, "approved", true, DisplayName = "UT290_05_UpdateSupportAvailabilityAsync_UpdateAvailability_PreservesIdentityStatus")]
+    [DataRow(false, "approved", true, DisplayName = "UT290_06_UpdateSupportAvailabilityAsync_UpdateAvailability_PreservesIdentityStatus")]
+    [DataRow(true, "pending", false, DisplayName = "UT290_07_UpdateSupportAvailabilityAsync_UpdateAvailability_PreservesIdentityStatus")]
+    [DataRow(false, "rejected", false, DisplayName = "UT290_08_UpdateSupportAvailabilityAsync_UpdateAvailability_PreservesIdentityStatus")]
     public async Task AvailabilityResponseKeepsPersistedEkycStatus(bool available, string status, bool expected)
     {
+        // Arrange: Chuẩn bị cập nhật sẵn sàng khi đã có bản ghi eKYC.
+        // Act: Gọi UpdateSupportAvailabilityAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả trạng thái mới nhưng giữ kết quả eKYC.
         _user.UserType = "Supporter";
         _user.Status = "active";
         _user.SupporterStatus = "active";
@@ -467,8 +605,12 @@ public sealed class ProfileServiceTests
         Assert.AreEqual(status, _user.EkycVerifications.Single().Status);
     }
     [TestMethod]
-    public async Task ReplacedAvatarIsDeletedOnlyAfterTransactionCommits()
+    [TestCategory("UT047-17")]
+    public async Task UT047_17_UpdateProfileAsync_ReplacedAvatar_DeletesOldAfterCommit()
     {
+        // Arrange: Chuẩn bị thay ảnh đại diện cũ bằng ảnh mới.
+        // Act: Gọi UpdateProfileAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ xóa ảnh cũ sau khi giao dịch xác nhận.
         _user.AvatarUrl = "https://example.test/owned.png";
         var work = new CommitWork(() => Assert.HasCount(0, _storage.Deleted));
         await Service(work: work).UpdateProfileAsync(_user.AppUserId, "USER", Photo());
@@ -477,8 +619,12 @@ public sealed class ProfileServiceTests
     }
 
     [TestMethod]
-    public async Task CommitFailureDoesNotDeletePreviousAvatar()
+    [TestCategory("UT047-18")]
+    public async Task UT047_18_UpdateProfileAsync_CommitFailure_PreservesOldAvatar()
     {
+        // Arrange: Chuẩn bị giao dịch cập nhật ảnh thất bại.
+        // Act: Gọi UpdateProfileAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không xóa ảnh đại diện trước đó.
         _user.AvatarUrl = "https://example.test/owned.png";
         var work = new CommitWork(() => throw new InvalidOperationException("Commit failed."));
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
@@ -487,8 +633,12 @@ public sealed class ProfileServiceTests
     }
 
     [TestMethod]
-    public async Task OldAvatarCleanupFailureDoesNotFailCommittedProfileUpdate()
+    [TestCategory("UT047-19")]
+    public async Task UT047_19_UpdateProfileAsync_CleanupFailure_ReturnsCommittedAvatar()
     {
+        // Arrange: Chuẩn bị giao dịch thành công nhưng xóa ảnh cũ lỗi.
+        // Act: Gọi UpdateProfileAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả ảnh mới và ghi cảnh báo.
         _user.AvatarUrl = "https://example.test/owned.png";
         _storage.DeleteFail = true;
         var logger = new LoggerStub<ProfileService>();
@@ -498,8 +648,12 @@ public sealed class ProfileServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateWithoutNewImageKeepsPreviousAvatar()
+    [TestCategory("UT047-20")]
+    public async Task UT047_20_UpdateProfileAsync_WithoutImage_PreservesOldAvatar()
     {
+        // Arrange: Chuẩn bị cập nhật tên và không gửi ảnh mới.
+        // Act: Gọi UpdateProfileAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh giữ ảnh đại diện hiện tại.
         _user.AvatarUrl = "https://example.test/owned.png";
         await Service().UpdateProfileAsync(_user.AppUserId, "USER", new() { FullName = "Updated" });
         Assert.HasCount(0, _storage.Deleted);

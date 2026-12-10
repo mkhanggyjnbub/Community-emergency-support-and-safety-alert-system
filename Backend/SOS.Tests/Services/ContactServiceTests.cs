@@ -11,9 +11,12 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class ContactServiceTests
 {
+    // Chức năng UC-4.1 View Contacts. Mục đích: kiểm tra chủ sở hữu có một liên hệ đầy đủ trường; kết quả mong đợi: chỉ truy vấn đúng chủ sở hữu và trả các trường liên hệ đã chuẩn hóa.
+    // Arrange: chuẩn bị chủ sở hữu có một liên hệ đầy đủ trường; Act: gọi GetContactsAsync của ContactService; Assert: chỉ truy vấn đúng chủ sở hữu và trả các trường liên hệ đã chuẩn hóa.
     [TestCategory("UT017-01")]
     [TestMethod]
-    public async Task GetContactsAsync_PassesOwnerAndMapsContactFields()
+    [TestCategory("UT017-01")]
+    public async Task UT017_01_GetContactsAsync_OwnerWithOneContact_ReturnsMappedFields()
     {
         var ownerId = Guid.NewGuid();
         var otherOwnerId = Guid.NewGuid();
@@ -47,9 +50,12 @@ public sealed class ContactServiceTests
         Assert.AreNotEqual(otherOwnerId, repository.RequestedOwnerId);
     }
 
+    // Chức năng UC-4.1 View Contacts. Mục đích: kiểm tra chủ sở hữu không có liên hệ; kết quả mong đợi: trả danh sách rỗng.
+    // Arrange: chuẩn bị chủ sở hữu không có liên hệ; Act: gọi GetContactsAsync của ContactService; Assert: trả danh sách rỗng.
     [TestCategory("UT017-02")]
     [TestMethod]
-    public async Task GetContactsAsync_WhenOwnerHasNoContacts_ReturnsEmptyList()
+    [TestCategory("UT017-02")]
+    public async Task UT017_02_GetContactsAsync_OwnerWithoutContacts_ReturnsEmptyList()
     {
         var service = new ContactService(new ContactRepositoryStub([]));
 
@@ -58,9 +64,12 @@ public sealed class ContactServiceTests
         Assert.HasCount(0, result);
     }
 
+    // Chức năng UC-4.1 View Contacts. Mục đích: kiểm tra kho dữ liệu phát sinh lỗi; kết quả mong đợi: chuyển tiếp lỗi để tầng gọi xử lý.
+    // Arrange: chuẩn bị kho dữ liệu phát sinh lỗi; Act: gọi GetContactsAsync của ContactService; Assert: chuyển tiếp lỗi để tầng gọi xử lý.
     [TestCategory("UT017-04")]
     [TestMethod]
-    public async Task GetContactsAsync_WhenRepositoryFails_PropagatesFailure()
+    [TestCategory("UT017-04")]
+    public async Task UT017_04_GetContactsAsync_RepositoryFailure_PropagatesException()
     {
         var service = new ContactService(new ContactRepositoryStub([], new InvalidOperationException("database unavailable")));
 
@@ -68,9 +77,12 @@ public sealed class ContactServiceTests
             () => service.GetContactsAsync(Guid.NewGuid()));
     }
 
+    // Chức năng UC-4.1 View Contacts. Mục đích: kiểm tra mã chủ sở hữu rỗng; kết quả mong đợi: báo lỗi đối số trước khi truy vấn kho dữ liệu.
+    // Arrange: chuẩn bị mã chủ sở hữu rỗng; Act: gọi GetContactsAsync của ContactService; Assert: báo lỗi đối số trước khi truy vấn kho dữ liệu.
     [TestCategory("UT017-03")]
     [TestMethod]
-    public async Task GetContactsAsync_WithEmptyUserId_RejectsBeforeRepositoryLookup()
+    [TestCategory("UT017-03")]
+    public async Task UT017_03_GetContactsAsync_EmptyOwnerId_RejectsBeforeLookup()
     {
         var repository = new ContactRepositoryStub([]);
         var service = new ContactService(repository);
@@ -82,9 +94,12 @@ public sealed class ContactServiceTests
         Assert.IsNull(repository.RequestedOwnerId);
     }
 
+    // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra tên và số điện thoại hợp lệ, tên có khoảng trắng; kết quả mong đợi: chuẩn hóa tên, đặt tùy chọn mặc định và lưu liên hệ.
+    // Arrange: chuẩn bị tên và số điện thoại hợp lệ, tên có khoảng trắng; Act: gọi CreateContactAsync của ContactService; Assert: chuẩn hóa tên, đặt tùy chọn mặc định và lưu liên hệ.
     [TestCategory("UT018-01")]
     [TestMethod]
-    public async Task CreateContactAsync_WithValidContact_AppendsAndReturnsCreatedContact()
+    [TestCategory("UT018-01")]
+    public async Task UT018_01_CreateContactAsync_ValidNameAndPhone_TrimsAndPersists()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -106,9 +121,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SavedContacts![0].PriorityOrder);
     }
 
+    // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra chủ sở hữu không tồn tại; kết quả mong đợi: báo không tìm thấy người dùng và không lưu.
+    // Arrange: chuẩn bị chủ sở hữu không tồn tại; Act: gọi CreateContactAsync của ContactService; Assert: báo không tìm thấy người dùng và không lưu.
     [TestCategory("UT018-02")]
     [TestMethod]
-    public async Task CreateContactAsync_WhenUserDoesNotExist_ThrowsWithoutSaving()
+    [TestCategory("UT018-02")]
+    public async Task UT018_02_CreateContactAsync_UnknownOwner_RejectsWithoutSaving()
     {
         var repository = new ContactRepositoryStub([]);
         var service = new ContactService(repository);
@@ -124,9 +142,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra tên dài đúng 150 ký tự; kết quả mong đợi: cho phép lưu ở ranh giới tối đa.
+    // Arrange: chuẩn bị tên dài đúng 150 ký tự; Act: gọi CreateContactAsync của ContactService; Assert: cho phép lưu ở ranh giới tối đa.
     [TestCategory("UT018-03")]
     [TestMethod]
-    public async Task CreateContactAsync_WithContactNameAtMaximumLength_SavesSuccessfully()
+    [TestCategory("UT018-03")]
+    public async Task UT018_03_CreateContactAsync_NameAtMaximumLength_Persists()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -142,9 +163,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra số điện thoại đã có trong danh bạ; kết quả mong đợi: từ chối trùng số và không lưu.
+    // Arrange: chuẩn bị số điện thoại đã có trong danh bạ; Act: gọi CreateContactAsync của ContactService; Assert: từ chối trùng số và không lưu.
     [TestCategory("UT018-04")]
     [TestMethod]
-    public async Task CreateContactAsync_WithDuplicatePhoneNumber_RejectsBeforeSaving()
+    [TestCategory("UT018-04")]
+    public async Task UT018_04_CreateContactAsync_DuplicatePhone_RejectsWithoutSaving()
     {
         var ownerId = Guid.NewGuid();
         var existing = CreateContact(ownerId);
@@ -163,9 +187,12 @@ public sealed class ContactServiceTests
         Assert.HasCount(1, repository.SettingsContacts);
     }
 
+    // Chức năng UC-4.4 Add Contact. Mục đích: kiểm tra số điện thoại sai định dạng di động Việt Nam; kết quả mong đợi: từ chối dữ liệu và không lưu.
+    // Arrange: chuẩn bị số điện thoại sai định dạng di động Việt Nam; Act: gọi CreateContactAsync của ContactService; Assert: từ chối dữ liệu và không lưu.
     [TestCategory("UT018-05")]
     [TestMethod]
-    public async Task CreateContactAsync_WithInvalidPhoneNumber_RejectsBeforeSaving()
+    [TestCategory("UT018-05")]
+    public async Task UT018_05_CreateContactAsync_InvalidPhone_RejectsWithoutSaving()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -182,9 +209,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.5 Update Contact. Mục đích: kiểm tra liên hệ hiện có với tùy chọn SMS, gọi và chia sẻ vị trí; kết quả mong đợi: đổi tên, số điện thoại nhưng giữ các tùy chọn gửi tin.
+    // Arrange: chuẩn bị liên hệ hiện có với tùy chọn SMS, gọi và chia sẻ vị trí; Act: gọi UpdateContactAsync của ContactService; Assert: đổi tên, số điện thoại nhưng giữ các tùy chọn gửi tin.
     [TestCategory("UT019-01")]
     [TestMethod]
-    public async Task UpdateContactAsync_WithValidContact_PreservesDeliverySettings()
+    [TestCategory("UT019-01")]
+    public async Task UT019_01_UpdateContactAsync_ValidEdit_PreservesDeliveryOptions()
     {
         var ownerId = Guid.NewGuid();
         var contact = CreateContact(ownerId, callEnabled: true, priority: 1);
@@ -206,9 +236,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.5 Update Contact. Mục đích: kiểm tra mã liên hệ không có trong danh bạ; kết quả mong đợi: báo không tìm thấy liên hệ và không lưu.
+    // Arrange: chuẩn bị mã liên hệ không có trong danh bạ; Act: gọi UpdateContactAsync của ContactService; Assert: báo không tìm thấy liên hệ và không lưu.
     [TestCategory("UT019-02")]
     [TestMethod]
-    public async Task UpdateContactAsync_WhenContactDoesNotExist_ThrowsWithoutSaving()
+    [TestCategory("UT019-02")]
+    public async Task UT019_02_UpdateContactAsync_UnknownContact_RejectsWithoutSaving()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -222,9 +255,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.5 Update Contact. Mục đích: kiểm tra tên mới dài 151 ký tự; kết quả mong đợi: từ chối dữ liệu vượt giới hạn và không lưu.
+    // Arrange: chuẩn bị tên mới dài 151 ký tự; Act: gọi UpdateContactAsync của ContactService; Assert: từ chối dữ liệu vượt giới hạn và không lưu.
     [TestCategory("UT019-03")]
     [TestMethod]
-    public async Task UpdateContactAsync_WithContactNameAboveMaximumLength_RejectsWithoutSaving()
+    [TestCategory("UT019-03")]
+    public async Task UT019_03_UpdateContactAsync_NameAboveMaximum_RejectsWithoutSaving()
     {
         var ownerId = Guid.NewGuid();
         var contact = CreateContact(ownerId);
@@ -238,9 +274,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.5 Update Contact. Mục đích: kiểm tra mã liên hệ thuộc người khác; kết quả mong đợi: không sửa liên hệ của chủ khác và không lưu.
+    // Arrange: chuẩn bị mã liên hệ thuộc người khác; Act: gọi UpdateContactAsync của ContactService; Assert: không sửa liên hệ của chủ khác và không lưu.
     [TestCategory("UT019-04")]
     [TestMethod]
-    public async Task UpdateContactAsync_WithForeignContactId_ThrowsWithoutSaving()
+    [TestCategory("UT019-04")]
+    public async Task UT019_04_UpdateContactAsync_ForeignContact_RejectsWithoutSaving()
     {
         var actorId = Guid.NewGuid();
         var foreignOwnerId = Guid.NewGuid();
@@ -257,9 +296,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(foreignOwnerId, foreignContact.OwnerUserId);
     }
 
+    // Chức năng UC-4.6 Delete Contact. Mục đích: kiểm tra danh bạ có hai liên hệ; kết quả mong đợi: chỉ xóa mục được chỉ định và đánh lại thứ tự mục còn lại.
+    // Arrange: chuẩn bị danh bạ có hai liên hệ; Act: gọi DeleteContactAsync của ContactService; Assert: chỉ xóa mục được chỉ định và đánh lại thứ tự mục còn lại.
     [TestCategory("UT020-01")]
     [TestMethod]
-    public async Task DeleteContactAsync_WithExistingContact_RemovesOnlyTargetAndReordersRemainingContacts()
+    [TestCategory("UT020-01")]
+    public async Task UT020_01_DeleteContactAsync_ExistingTarget_ReordersRemainingContacts()
     {
         var ownerId = Guid.NewGuid();
         var target = CreateContact(ownerId);
@@ -274,9 +316,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SavedContacts[0].PriorityOrder);
     }
 
+    // Chức năng UC-4.6 Delete Contact. Mục đích: kiểm tra mã liên hệ cần xóa không tồn tại; kết quả mong đợi: báo không tìm thấy và không lưu.
+    // Arrange: chuẩn bị mã liên hệ cần xóa không tồn tại; Act: gọi DeleteContactAsync của ContactService; Assert: báo không tìm thấy và không lưu.
     [TestCategory("UT020-02")]
     [TestMethod]
-    public async Task DeleteContactAsync_WhenContactDoesNotExist_ThrowsWithoutSaving()
+    [TestCategory("UT020-02")]
+    public async Task UT020_02_DeleteContactAsync_UnknownTarget_RejectsWithoutSaving()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -289,9 +334,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.6 Delete Contact. Mục đích: kiểm tra danh bạ chỉ có một liên hệ; kết quả mong đợi: lưu danh sách rỗng sau khi xóa.
+    // Arrange: chuẩn bị danh bạ chỉ có một liên hệ; Act: gọi DeleteContactAsync của ContactService; Assert: lưu danh sách rỗng sau khi xóa.
     [TestCategory("UT020-03")]
     [TestMethod]
-    public async Task DeleteContactAsync_WhenDeletingOnlyContact_SavesEmptySettings()
+    [TestCategory("UT020-03")]
+    public async Task UT020_03_DeleteContactAsync_OnlyContact_PersistsEmptyList()
     {
         var ownerId = Guid.NewGuid();
         var target = CreateContact(ownerId);
@@ -305,9 +353,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.6 Delete Contact. Mục đích: kiểm tra chủ sở hữu không tồn tại; kết quả mong đợi: báo không tìm thấy người dùng và không lưu.
+    // Arrange: chuẩn bị chủ sở hữu không tồn tại; Act: gọi DeleteContactAsync của ContactService; Assert: báo không tìm thấy người dùng và không lưu.
     [TestCategory("UT020-04")]
     [TestMethod]
-    public async Task DeleteContactAsync_WhenUserDoesNotExist_ThrowsWithoutSaving()
+    [TestCategory("UT020-04")]
+    public async Task UT020_04_DeleteContactAsync_UnknownOwner_RejectsWithoutSaving()
     {
         var repository = new ContactRepositoryStub([]);
         var service = new ContactService(repository);
@@ -319,9 +370,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra chủ sở hữu có thiết lập SMS, phiên bản và liên hệ; kết quả mong đợi: trả đúng nội dung, phiên bản và danh sách.
+    // Arrange: chuẩn bị chủ sở hữu có thiết lập SMS, phiên bản và liên hệ; Act: gọi GetSettingsAsync của ContactService; Assert: trả đúng nội dung, phiên bản và danh sách.
     [TestCategory("UT021-01")]
     [TestMethod]
-    public async Task GetSettingsAsync_WithExistingUser_MapsSettingsAndContacts()
+    [TestCategory("UT021-01")]
+    public async Task UT021_01_GetSettingsAsync_ExistingOwner_ReturnsSettingsAndContacts()
     {
         var ownerId = Guid.NewGuid();
         var revision = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -335,9 +389,12 @@ public sealed class ContactServiceTests
         Assert.HasCount(1, result.Contacts);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra chủ sở hữu không tồn tại; kết quả mong đợi: báo không tìm thấy người dùng.
+    // Arrange: chuẩn bị chủ sở hữu không tồn tại; Act: gọi GetSettingsAsync của ContactService; Assert: báo không tìm thấy người dùng.
     [TestCategory("UT021-02")]
     [TestMethod]
-    public async Task GetSettingsAsync_WhenUserDoesNotExist_ThrowsKeyNotFound()
+    [TestCategory("UT021-02")]
+    public async Task UT021_02_GetSettingsAsync_UnknownOwner_RejectsLookup()
     {
         var repository = new ContactRepositoryStub([]);
         var service = new ContactService(repository);
@@ -348,9 +405,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual("User not found.", exception.Message);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra chủ sở hữu có thiết lập nhưng chưa có liên hệ; kết quả mong đợi: trả danh sách rỗng và số mục SMS, gọi bằng không.
+    // Arrange: chuẩn bị chủ sở hữu có thiết lập nhưng chưa có liên hệ; Act: gọi GetSettingsAsync của ContactService; Assert: trả danh sách rỗng và số mục SMS, gọi bằng không.
     [TestCategory("UT021-03")]
     [TestMethod]
-    public async Task GetSettingsAsync_WithNoContacts_ReturnsEmptyCollection()
+    [TestCategory("UT021-03")]
+    public async Task UT021_03_GetSettingsAsync_NoContacts_ReturnsZeroSelections()
     {
         var ownerId = Guid.NewGuid();
         var service = new ContactService(ContactRepositoryStub.WithSettings(ownerId, []));
@@ -362,9 +422,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, result.CallSelectedCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra kho thiết lập phát sinh lỗi; kết quả mong đợi: chuyển tiếp lỗi và không gọi lưu.
+    // Arrange: chuẩn bị kho thiết lập phát sinh lỗi; Act: gọi GetSettingsAsync của ContactService; Assert: chuyển tiếp lỗi và không gọi lưu.
     [TestCategory("UT021-04")]
     [TestMethod]
-    public async Task GetSettingsAsync_WhenRepositoryFails_PropagatesFailure()
+    [TestCategory("UT021-04")]
+    public async Task UT021_04_GetSettingsAsync_RepositoryFailure_PropagatesException()
     {
         var repository = new ContactRepositoryStub([])
         {
@@ -379,9 +442,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra nội dung SMS và tên liên hệ hợp lệ có khoảng trắng; kết quả mong đợi: chuẩn hóa và lưu các giá trị.
+    // Arrange: chuẩn bị nội dung SMS và tên liên hệ hợp lệ có khoảng trắng; Act: gọi SaveSettingsAsync của ContactService; Assert: chuẩn hóa và lưu các giá trị.
     [TestCategory("UT022-01")]
     [TestMethod]
-    public async Task SaveSettingsAsync_WithValidSettings_NormalizesAndPersistsValues()
+    [TestCategory("UT022-01")]
+    public async Task UT022_01_SaveSettingsAsync_ValidChanges_NormalizesAndPersists()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -395,9 +461,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual("Message", result.SmsContent);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra hai liên hệ dùng cùng số điện thoại; kết quả mong đợi: báo trùng số trước khi lưu.
+    // Arrange: chuẩn bị hai liên hệ dùng cùng số điện thoại; Act: gọi SaveSettingsAsync của ContactService; Assert: báo trùng số trước khi lưu.
     [TestCategory("UT022-02")]
     [TestMethod]
-    public async Task SaveSettingsAsync_WithDuplicatePhoneNumbers_RejectsBeforeRepositorySave()
+    [TestCategory("UT022-02")]
+    public async Task UT022_02_SaveSettingsAsync_DuplicatePhones_RejectsBeforeSaving()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -415,9 +484,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra nội dung SMS dài đúng 2000 ký tự; kết quả mong đợi: cho phép lưu ở ranh giới tối đa.
+    // Arrange: chuẩn bị nội dung SMS dài đúng 2000 ký tự; Act: gọi SaveSettingsAsync của ContactService; Assert: cho phép lưu ở ranh giới tối đa.
     [TestCategory("UT022-03")]
     [TestMethod]
-    public async Task SaveSettingsAsync_WithSmsContentAtMaximumLength_SavesSuccessfully()
+    [TestCategory("UT022-03")]
+    public async Task UT022_03_SaveSettingsAsync_SmsAtMaximumLength_Persists()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -438,9 +510,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra phiên bản thiết lập đã cũ; kết quả mong đợi: chuyển tiếp lỗi xung đột đồng thời.
+    // Arrange: chuẩn bị phiên bản thiết lập đã cũ; Act: gọi SaveSettingsAsync của ContactService; Assert: chuyển tiếp lỗi xung đột đồng thời.
     [TestCategory("UT022-04")]
     [TestMethod]
-    public async Task SaveSettingsAsync_WhenRevisionIsStale_PropagatesConcurrencyFailure()
+    [TestCategory("UT022-04")]
+    public async Task UT022_04_SaveSettingsAsync_StaleRevision_PropagatesConcurrencyFailure()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -454,9 +529,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(1, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra nội dung SMS dài 2001 ký tự; kết quả mong đợi: báo vượt giới hạn và không lưu.
+    // Arrange: chuẩn bị nội dung SMS dài 2001 ký tự; Act: gọi SaveSettingsAsync của ContactService; Assert: báo vượt giới hạn và không lưu.
     [TestCategory("UT022-05")]
     [TestMethod]
-    public async Task SaveSettingsAsync_WithSmsContentAboveMaximum_RejectsBeforeSaving()
+    [TestCategory("UT022-05")]
+    public async Task UT022_05_SaveSettingsAsync_SmsAboveMaximum_RejectsBeforeSaving()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -478,9 +556,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra thứ tự gọi là 1 và 3; kết quả mong đợi: báo thứ tự không liên tiếp và không lưu.
+    // Arrange: chuẩn bị thứ tự gọi là 1 và 3; Act: gọi SaveSettingsAsync của ContactService; Assert: báo thứ tự không liên tiếp và không lưu.
     [TestCategory("UT022-06")]
     [TestMethod]
-    public async Task SaveSettingsAsync_WithNonConsecutiveCallPriorities_RejectsBeforeSaving()
+    [TestCategory("UT022-06")]
+    public async Task UT022_06_SaveSettingsAsync_NonConsecutivePriorities_RejectsBeforeSaving()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -511,9 +592,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra không cung cấp phiên bản thiết lập; kết quả mong đợi: báo thiếu phiên bản và không lưu.
+    // Arrange: chuẩn bị không cung cấp phiên bản thiết lập; Act: gọi SaveSettingsAsync của ContactService; Assert: báo thiếu phiên bản và không lưu.
     [TestCategory("UT022-07")]
     [TestMethod]
-    public async Task SaveSettingsAsync_WithDefaultRevision_RejectsBeforeSaving()
+    [TestCategory("UT022-07")]
+    public async Task UT022_07_SaveSettingsAsync_MissingRevision_RejectsBeforeSaving()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);
@@ -535,9 +619,12 @@ public sealed class ContactServiceTests
         Assert.AreEqual(0, repository.SaveCallCount);
     }
 
+    // Chức năng UC-4.2 Setting Contact. Mục đích: kiểm tra mã liên hệ rỗng; kết quả mong đợi: báo mã không hợp lệ và không lưu.
+    // Arrange: chuẩn bị mã liên hệ rỗng; Act: gọi SaveSettingsAsync của ContactService; Assert: báo mã không hợp lệ và không lưu.
     [TestCategory("UT022-08")]
     [TestMethod]
-    public async Task SaveSettingsAsync_WithEmptyContactId_RejectsBeforeSaving()
+    [TestCategory("UT022-08")]
+    public async Task UT022_08_SaveSettingsAsync_EmptyContactId_RejectsBeforeSaving()
     {
         var ownerId = Guid.NewGuid();
         var repository = ContactRepositoryStub.WithSettings(ownerId, []);

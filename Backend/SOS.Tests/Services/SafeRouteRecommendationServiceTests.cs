@@ -9,7 +9,8 @@ namespace SOS.Tests.Services;
 public sealed class SafeRouteRecommendationServiceTests
 {
     [TestMethod]
-    public async Task RecommendAsync_SaferReasonableAlternative_IsRecommended()
+    [TestCategory("UT311-05")]
+    public async Task UT311_05_RecommendAsync_SaferReasonableAlternative_IsRecommended()
     {
         var analysis = new RiskAnalysisStub(60, 20);
         var service = new SafeRouteRecommendationService(analysis);
@@ -28,7 +29,8 @@ public sealed class SafeRouteRecommendationServiceTests
     }
 
     [TestMethod]
-    public async Task RecommendAsync_ExcessiveDetour_KeepsFastestRoute()
+    [TestCategory("UT311-01")]
+    public async Task UT311_01_RecommendAsync_ExcessiveDetour_KeepsFastestRoute()
     {
         var analysis = new RiskAnalysisStub(60, 0);
         var service = new SafeRouteRecommendationService(analysis);
@@ -43,7 +45,8 @@ public sealed class SafeRouteRecommendationServiceTests
     }
 
     [TestMethod]
-    public async Task RecommendAsync_InsignificantRiskReduction_KeepsFastestRoute()
+    [TestCategory("UT311-02")]
+    public async Task UT311_02_RecommendAsync_InsignificantRiskReduction_KeepsFastestRoute()
     {
         var analysis = new RiskAnalysisStub(30, 27);
         var service = new SafeRouteRecommendationService(analysis);
@@ -57,7 +60,8 @@ public sealed class SafeRouteRecommendationServiceTests
     }
 
     [TestMethod]
-    public async Task RecommendAsync_OneRoute_ExplainsAlternativeIsUnavailable()
+    [TestCategory("UT311-04")]
+    public async Task UT311_04_RecommendAsync_OneRoute_ExplainsAlternativeIsUnavailable()
     {
         var service = new SafeRouteRecommendationService(new RiskAnalysisStub(15));
 
@@ -68,7 +72,8 @@ public sealed class SafeRouteRecommendationServiceTests
     }
 
     [TestMethod]
-    public async Task RecommendAsync_ShortestRouteHasNoHazards_ReturnsOnlyShortestRoute()
+    [TestCategory("UT311-07")]
+    public async Task UT311_07_RecommendAsync_ShortestRouteHasNoHazards_ReturnsOnlyShortestRoute()
     {
         var service = new SafeRouteRecommendationService(new RiskAnalysisStub(0, 0, 20));
 
@@ -85,7 +90,8 @@ public sealed class SafeRouteRecommendationServiceTests
     }
 
     [TestMethod]
-    public async Task RecommendAsync_ShortestRouteHasHazards_ReturnsOnlyMeaningfullySaferAlternatives()
+    [TestCategory("UT311-06")]
+    public async Task UT311_06_RecommendAsync_ShortestRouteHasHazards_ReturnsOnlyMeaningfullySaferAlternatives()
     {
         var service = new SafeRouteRecommendationService(new RiskAnalysisStub(40, 38, 10));
 
@@ -103,7 +109,8 @@ public sealed class SafeRouteRecommendationServiceTests
     }
 
     [TestMethod]
-    public async Task RecommendAsync_NoHazardAlternative_IsShownEvenForSmallScoreReduction()
+    [TestCategory("UT311-03")]
+    public async Task UT311_03_RecommendAsync_NoHazardAlternative_IsShownEvenForSmallScoreReduction()
     {
         var service = new SafeRouteRecommendationService(new RiskAnalysisStub(4, 0));
 

@@ -39,12 +39,11 @@ export async function mountNavbar(element, session = null) {
   }
   const menuToggle = element.querySelector("[data-navigation-toggle]");
   const shell = element.closest(".app-shell");
-  if (isStaff && shell?.dataset.layout === "staff") {
+  const staffSidebar = isStaff && shell?.dataset.layout === "staff";
+  if (staffSidebar) {
     element.querySelector("[data-primary-navigation]").remove();
     menuToggle.setAttribute("aria-controls", "app-navigation");
     element.querySelector(".navbar__brand").href = new URL("pages/dashboard/dashboard.html", webRoot).href;
-  } else if (shell?.dataset.layout === "profile") {
-    menuToggle.setAttribute("aria-controls", "primary-navigation app-navigation");
   }
   const controller = new AbortController();
   const { signal } = controller;
@@ -65,9 +64,7 @@ export async function mountNavbar(element, session = null) {
     } finally { openingQr = false; }
   }, { signal });
   signal.addEventListener('abort', () => qrDialog?.close(), { once: true });
-  document.addEventListener('sos:logout', () => qrDialog?.close(), { signal });
-  const staffSidebar = isStaff && shell?.dataset.layout === "staff";
-  const compactNavigation = window.matchMedia?.("(max-width: 48rem)") ?? null;
+  const compactNavigation = window.matchMedia?.(staffSidebar ? "(max-width: 48rem)" : "(max-width: 75rem)");
   const sidebarPreferenceKey = "sos:staff-sidebar-collapsed";
 
   function isCompactNavigation() {
@@ -86,14 +83,13 @@ export async function mountNavbar(element, session = null) {
       menuToggle.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
       return;
     }
-    const open = shell?.hasAttribute("data-navigation-open") ?? false;
+    const open = element.hasAttribute("data-navigation-open");
     menuToggle.setAttribute("aria-expanded", String(open));
     menuToggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
     menuToggle.title = open ? "Close navigation" : "Open navigation";
   }
 
   function closeNavigation() {
-    menuToggle.setAttribute("aria-expanded", "false");
     element.removeAttribute("data-navigation-open");
     shell?.removeAttribute("data-navigation-open");
     updateNavigationToggle();
@@ -122,16 +118,16 @@ export async function mountNavbar(element, session = null) {
       updateNavigationToggle();
       return;
     }
-    const open = menuToggle.getAttribute("aria-expanded") !== "true";
+    const open = !element.hasAttribute("data-navigation-open");
     element.toggleAttribute("data-navigation-open", open);
-    shell?.toggleAttribute("data-navigation-open", open);
+    if (staffSidebar) shell.toggleAttribute("data-navigation-open", open);
     updateNavigationToggle();
   }, { signal });
   element.addEventListener("click", (event) => {
     if (event.target.closest("nav a")) closeNavigation();
   }, { signal });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && shell?.hasAttribute("data-navigation-open")) {
+    if (event.key === "Escape" && element.hasAttribute("data-navigation-open")) {
       closeNavigation();
       menuToggle.focus();
     }

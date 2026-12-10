@@ -27,6 +27,10 @@ class LiveLocationSharingService extends ChangeNotifier {
   String? error;
   LiveLocationStatus status = const LiveLocationStatus(active: false);
 
+  Future<void> ensureSharingPermission() => _location.ensureSharingPermission();
+
+  Future<bool> openLocationPermissionSettings() => _location.openAppSettings();
+
   Future<void> restore(String userId) async {
     if (_userId == userId) return;
     await clearLocal();

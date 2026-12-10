@@ -1,4 +1,7 @@
 import { mapService } from "../services/mapService.js?v=20261104.2";
+import { distanceMeters } from "../utils/geoDistance.js";
+
+export { distanceMeters };
 
 const VERIFICATION_RADIUS_METERS = 10;
 const VERIFICATION_REEVALUATE_INTERVAL_MS = 5_000;
@@ -237,21 +240,6 @@ function remainingLabel(value) {
   if (!Number.isFinite(milliseconds) || milliseconds <= 0) return "Expiring soon";
   const minutes = Math.max(1, Math.floor(milliseconds / 60_000));
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h remaining` : `${minutes}m remaining`;
-}
-
-export function distanceMeters(first, second) {
-  const latitude1 = Number(first.latitude);
-  const longitude1 = Number(first.longitude);
-  const latitude2 = Number(second.latitude);
-  const longitude2 = Number(second.longitude);
-  if (![latitude1, longitude1, latitude2, longitude2].every(Number.isFinite)) return Infinity;
-  const radians = (value) => value * Math.PI / 180;
-  const latitudeDelta = radians(latitude2 - latitude1);
-  const longitudeDelta = radians(longitude2 - longitude1);
-  const a = Math.sin(latitudeDelta / 2) ** 2
-    + Math.cos(radians(latitude1)) * Math.cos(radians(latitude2))
-    * Math.sin(longitudeDelta / 2) ** 2;
-  return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export function distanceToRouteMeters(location, route) {

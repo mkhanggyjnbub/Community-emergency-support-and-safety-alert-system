@@ -13,7 +13,8 @@ namespace SOS.Tests.Services;
 public sealed class MapAiAnalysisServiceTests
 {
     [TestMethod]
-    public async Task GetOrAnalyzeAsync_AnalyzesPendingCheckpointAndStoresStructuredResult()
+    [TestCategory("UT241-01")]
+    public async Task UT241_01_GetOrAnalyzeAsync_GetOrAnalyzeAsyncAnalyzesPendingCheckpointAndStoresStructuredResult_GetOrAnalyzeAsyncAnalyzesPendingCheckpointAndStoresStructuredResult()
     {
         var targetId = Guid.NewGuid();
         var analysisId = Guid.NewGuid();
@@ -94,7 +95,8 @@ public sealed class MapAiAnalysisServiceTests
     }
 
     [TestMethod]
-    public async Task GetOrAnalyzeAsync_WhenProviderDisabled_ReturnsManualReviewFallback()
+    [TestCategory("UT241-03")]
+    public async Task UT241_03_GetOrAnalyzeAsync_WhenProviderDisabled_ReturnsManualReviewFallback()
     {
         var targetId = Guid.NewGuid();
         var aiClient = new Mock<IMapHazardAiClient>();
@@ -119,7 +121,8 @@ public sealed class MapAiAnalysisServiceTests
     }
 
     [TestMethod]
-    public async Task GetOrAnalyzeAsync_WhenCheckpointWasCreatedByStaff_DoesNotCallAi()
+    [TestCategory("UT241-02")]
+    public async Task UT241_02_GetOrAnalyzeAsync_WhenCheckpointWasCreatedByStaff_DoesNotCallAi()
     {
         var targetId = Guid.NewGuid();
         var aiClient = new Mock<IMapHazardAiClient>();
@@ -141,7 +144,8 @@ public sealed class MapAiAnalysisServiceTests
     }
 
     [TestMethod]
-    public async Task GetOrAnalyzeAsync_WhenTargetIsDangerZone_RejectsTarget()
+    [TestCategory("UT241-04")]
+    public async Task UT241_04_GetOrAnalyzeAsync_WhenTargetIsDangerZone_RejectsTarget()
     {
         var service = CreateService(
             new Mock<IMapHazardAiClient>(),

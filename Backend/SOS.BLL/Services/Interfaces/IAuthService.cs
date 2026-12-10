@@ -13,6 +13,11 @@ public interface IAuthService
         RefreshTokenRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<PendingDeviceLogin?> GetPendingDeviceLoginAsync(Guid accountId, Guid sessionId, CancellationToken cancellationToken);
+    Task DecideDeviceLoginAsync(Guid accountId, Guid sessionId, DeviceLoginDecision decision, CancellationToken cancellationToken);
+    Task SendDeviceLoginOtpAsync(DeviceLoginProof proof, CancellationToken cancellationToken);
+    Task<LoginResponse?> CompleteDeviceLoginAsync(DeviceLoginProof proof, CancellationToken cancellationToken);
+
     Task ChangePasswordAsync(
         Guid userId,
         string loginType,

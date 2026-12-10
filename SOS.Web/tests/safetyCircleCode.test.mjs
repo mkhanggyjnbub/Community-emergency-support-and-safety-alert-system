@@ -1,3 +1,9 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "code preview and add use the same Profile connection identity": "[UT574-01] PreviewAndAddByCode_CodePreviewAndAddUseTheSameProfileConnectionIdentity_CodePreviewAndAddUseTheSameProfileConnectionIdentity",
+  "Profile updates send multipart data through the shared API client": "[UT561-01] UpdateProfile_SendMultipartDataThroughTheSharedAPIClient_UpdatesSendMultipartDataThroughTheSharedAPIClient"
+};
+
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
@@ -15,7 +21,7 @@ globalThis.window = {
 const { safetyCircleService } = await import("../js/services/safetyCircleService.js");
 const { profileService } = await import("../js/services/profileService.js");
 
-test("code preview and add use the same Profile connection identity", async () => {
+test(reportCaseTitle("code preview and add use the same Profile connection identity", reportTitles), async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -35,7 +41,7 @@ test("code preview and add use the same Profile connection identity", async () =
   assert.equal(added.status, "accepted");
 });
 
-test("add and join code entry open from Safety Circle popups", async () => {
+test(reportCaseTitle("add and join code entry open from Safety Circle popups", reportTitles), async () => {
   const [html, pageSource, appSource] = await Promise.all([
     readFile(new URL("../pages/safety-circle/safety-circle.html", import.meta.url), "utf8"),
     readFile(new URL("../js/pages/safetyCirclePage.js", import.meta.url), "utf8"),
@@ -54,7 +60,7 @@ test("add and join code entry open from Safety Circle popups", async () => {
   await assert.rejects(access(new URL("../js/pages/safetyCircleJoinPage.js", import.meta.url)));
 });
 
-test("Profile updates send multipart data through the shared API client", async () => {
+test(reportCaseTitle("Profile updates send multipart data through the shared API client", reportTitles), async () => {
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };

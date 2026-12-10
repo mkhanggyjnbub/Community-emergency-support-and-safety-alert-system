@@ -10,10 +10,14 @@ namespace SOS.Tests.Services;
 [TestClass]
 public sealed class ViolationBehaviorServiceTests
 {
+    // Mục đích: kiểm tra CreateViolationBehavior theo kịch bản mã, tên, mô tả và severity có khoảng trắng/chữ hoa.
     [TestMethod]
     [TestCategory("UT050-01")]
-    public async Task CreateAsync_NormalizesAndPersistsDefinition()
+    public async Task UT050_01_CreateAsync_NormalizedFields_PersistsDefinition()
     {
+        // Arrange: mã, tên, mô tả và severity có khoảng trắng/chữ hoa.
+        // Act: tạo định nghĩa vi phạm.
+        // Assert: các trường được chuẩn hóa và lưu một lần.
         var repository = new RepositoryStub();
         var service = new ViolationBehaviorService(repository);
 
@@ -33,10 +37,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.IsNotNull(repository.Added);
     }
 
+    // Mục đích: kiểm tra CreateViolationBehavior theo kịch bản repository báo mã đã tồn tại.
     [TestMethod]
     [TestCategory("UT050-02")]
-    public async Task CreateAsync_WhenCodeExists_ReturnsConflict()
+    public async Task UT050_02_CreateAsync_DuplicateCode_RejectsConflict()
     {
+        // Arrange: repository báo mã đã tồn tại.
+        // Act: tạo định nghĩa trùng mã.
+        // Assert: dịch vụ báo xung đột.
         var repository = new RepositoryStub { CodeExists = true };
         var service = new ViolationBehaviorService(repository);
 
@@ -49,10 +57,14 @@ public sealed class ViolationBehaviorServiceTests
                 TargetActorType: "CUSTOMER")));
     }
 
+    // Mục đích: kiểm tra CreateViolationBehavior theo kịch bản severity cực trị không được hỗ trợ.
     [TestMethod]
     [TestCategory("UT050-03")]
-    public async Task CreateAsync_WhenSeverityIsInvalid_ReturnsValidationFailure()
+    public async Task UT050_03_CreateAsync_InvalidSeverity_RejectsValidation()
     {
+        // Arrange: severity cực trị không được hỗ trợ.
+        // Act: tạo định nghĩa vi phạm.
+        // Assert: dịch vụ từ chối dữ liệu.
         var service = new ViolationBehaviorService(new RepositoryStub());
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
@@ -64,10 +76,14 @@ public sealed class ViolationBehaviorServiceTests
                 TargetActorType: "CUSTOMER")));
     }
 
+    // Mục đích: kiểm tra CreateViolationBehavior theo kịch bản mã, tên và mô tả ở độ dài tối thiểu.
     [TestMethod]
     [TestCategory("UT050-04")]
-    public async Task CreateAsync_WithMinimumFieldLengths_PersistsDefinition()
+    public async Task UT050_04_CreateAsync_MinimumFieldLengths_PersistsDefinition()
     {
+        // Arrange: mã, tên và mô tả ở độ dài tối thiểu.
+        // Act: tạo định nghĩa vi phạm.
+        // Assert: giá trị biên hợp lệ được lưu.
         var repository = new RepositoryStub();
 
         var result = await new ViolationBehaviorService(repository).CreateAsync(
@@ -79,10 +95,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra CreateViolationBehavior theo kịch bản mã, tên và mô tả ở độ dài tối đa.
     [TestMethod]
     [TestCategory("UT050-05")]
-    public async Task CreateAsync_WithMaximumFieldLengths_PersistsDefinition()
+    public async Task UT050_05_CreateAsync_MaximumFieldLengths_PersistsDefinition()
     {
+        // Arrange: mã, tên và mô tả ở độ dài tối đa.
+        // Act: tạo định nghĩa vi phạm.
+        // Assert: giá trị biên hợp lệ được lưu nguyên vẹn.
         var repository = new RepositoryStub();
         var code = "GENERAL_" + new string('B', 92);
         var name = new string('N', 150);
@@ -97,10 +117,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra ViewViolationBehaviors theo kịch bản trang số 0, page size 500 và bộ lọc có khoảng trắng.
     [TestMethod]
     [TestCategory("UT048-01")]
-    public async Task GetAsync_NormalizesPagingAndMapsItems()
+    public async Task UT048_01_GetAsync_OversizedPage_NormalizesFiltersAndItems()
     {
+        // Arrange: trang số 0, page size 500 và bộ lọc có khoảng trắng.
+        // Act: lấy danh sách định nghĩa.
+        // Assert: trang chuẩn hóa thành 1, size 100 và dữ liệu được ánh xạ.
         var behavior = Behavior();
         var repository = new RepositoryStub { Current = behavior, TotalCount = 1 };
         var service = new ViolationBehaviorService(repository);
@@ -124,10 +148,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, result.TotalPages);
     }
 
+    // Mục đích: kiểm tra ViewViolationBehaviors theo kịch bản khách hàng hoặc supporter yêu cầu cả bản ghi inactive.
     [TestMethod]
     [TestCategory("UT048-02")]
-    public async Task GetAsync_ForCustomerOrSupporter_ForcesActiveFilter()
+    public async Task UT048_02_GetAsync_PublicActor_ForcesActiveOnly()
     {
+        // Arrange: khách hàng hoặc supporter yêu cầu cả bản ghi inactive.
+        // Act: lấy danh sách định nghĩa.
+        // Assert: repository chỉ nhận bộ lọc active.
         var repository = new RepositoryStub();
         var service = new ViolationBehaviorService(repository);
 
@@ -138,10 +166,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(true, repository.RequestedIsActive);
     }
 
+    // Mục đích: kiểm tra ViewViolationBehaviors theo kịch bản audience GENERAL có khoảng trắng.
     [TestMethod]
     [TestCategory("UT048-05")]
-    public async Task GetAsync_WithGeneralAudience_NormalizesAndForwardsAudience()
+    public async Task UT048_05_GetAsync_GeneralAudience_NormalizesFilter()
     {
+        // Arrange: audience GENERAL có khoảng trắng.
+        // Act: lấy danh sách định nghĩa.
+        // Assert: audience thành general và chỉ thấy active.
         var repository = new RepositoryStub();
 
         await new ViolationBehaviorService(repository).GetAsync(
@@ -152,10 +184,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(true, repository.RequestedIsActive);
     }
 
+    // Mục đích: kiểm tra ViewViolationBehaviors theo kịch bản severity không nằm trong danh mục.
     [TestMethod]
     [TestCategory("UT048-03")]
-    public async Task GetAsync_WithInvalidSeverity_RejectsBeforeRepositoryQuery()
+    public async Task UT048_03_GetAsync_InvalidSeverity_RejectsBeforeQuery()
     {
+        // Arrange: severity không nằm trong danh mục.
+        // Act: lấy danh sách định nghĩa.
+        // Assert: báo lỗi trước khi truy vấn repository.
         var repository = new RepositoryStub();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
@@ -165,10 +201,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(0, repository.GetPagedCallCount);
     }
 
+    // Mục đích: kiểm tra ViewViolationBehaviors theo kịch bản page size tối thiểu và không có bản ghi.
     [TestMethod]
     [TestCategory("UT048-04")]
-    public async Task GetAsync_WithMinimumPageSizeAndNoMatches_ReturnsEmptyFirstPage()
+    public async Task UT048_04_GetAsync_MinimumPageSize_ReturnsEmptyFirstPage()
     {
+        // Arrange: page size tối thiểu và không có bản ghi.
+        // Act: lấy danh sách định nghĩa.
+        // Assert: trang đầu rỗng, tổng số trang bằng không.
         var repository = new RepositoryStub();
 
         var result = await new ViolationBehaviorService(repository).GetAsync(
@@ -182,10 +222,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.HasCount(0, result.Items);
     }
 
+    // Mục đích: kiểm tra ViewViolationBehavior theo kịch bản bản ghi inactive và actor không có quyền quản lý.
     [TestMethod]
     [TestCategory("UT049-02")]
-    public async Task GetByIdAsync_ForCustomerOrSupporter_HidesInactiveDefinition()
+    public async Task UT049_02_GetByIdAsync_InactiveForPublicActor_RejectsAccess()
     {
+        // Arrange: bản ghi inactive và actor không có quyền quản lý.
+        // Act: xem chi tiết định nghĩa.
+        // Assert: báo không tìm thấy.
         var behavior = Behavior();
         behavior.IsActive = false;
         var service = new ViolationBehaviorService(
@@ -195,10 +239,14 @@ public sealed class ViolationBehaviorServiceTests
             service.GetByIdAsync(behavior.BehaviorId, includeInactive: false));
     }
 
+    // Mục đích: kiểm tra ViewViolationBehavior theo kịch bản bản ghi active đã tồn tại.
     [TestMethod]
     [TestCategory("UT049-01")]
-    public async Task GetByIdAsync_WithActiveDefinition_ReturnsMappedDefinition()
+    public async Task UT049_01_GetByIdAsync_ActiveDefinition_ReturnsMappedDetails()
     {
+        // Arrange: bản ghi active đã tồn tại.
+        // Act: xem chi tiết định nghĩa.
+        // Assert: ID và mã trả về khớp repository.
         var behavior = Behavior();
 
         var result = await new ViolationBehaviorService(new RepositoryStub { Current = behavior })
@@ -208,10 +256,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(behavior.BehaviorCode, result.BehaviorCode);
     }
 
+    // Mục đích: kiểm tra ViewViolationBehavior theo kịch bản ID rỗng.
     [TestMethod]
     [TestCategory("UT049-03")]
-    public async Task GetByIdAsync_WithEmptyId_RejectsBeforeRepositoryLookup()
+    public async Task UT049_03_GetByIdAsync_EmptyId_RejectsBeforeLookup()
     {
+        // Arrange: ID rỗng.
+        // Act: xem chi tiết định nghĩa.
+        // Assert: báo lỗi trước khi truy vấn.
         var repository = new RepositoryStub();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
@@ -220,10 +272,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(0, repository.GetByIdCallCount);
     }
 
+    // Mục đích: kiểm tra ViewViolationBehavior theo kịch bản bản ghi inactive và quyền quản lý.
     [TestMethod]
     [TestCategory("UT049-04")]
-    public async Task GetByIdAsync_WithInactiveDefinitionAndManagementAccess_ReturnsDefinition()
+    public async Task UT049_04_GetByIdAsync_InactiveForManager_ReturnsDefinition()
     {
+        // Arrange: bản ghi inactive và quyền quản lý.
+        // Act: xem chi tiết định nghĩa.
+        // Assert: trả bản ghi inactive.
         var behavior = Behavior();
         behavior.IsActive = false;
 
@@ -235,10 +291,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.IsFalse(result.IsActive);
     }
 
+    // Mục đích: kiểm tra UpdateViolationBehavior theo kịch bản bản ghi tồn tại và dữ liệu cập nhật hợp lệ.
     [TestMethod]
     [TestCategory("UT051-01")]
-    public async Task UpdateAsync_UpdatesTrackedDefinition()
+    public async Task UT051_01_UpdateAsync_ValidFields_PersistsTrackedDefinition()
     {
+        // Arrange: bản ghi tồn tại và dữ liệu cập nhật hợp lệ.
+        // Act: cập nhật định nghĩa.
+        // Assert: mã, severity và active thay đổi, lưu một lần.
         var behavior = Behavior();
         var repository = new RepositoryStub { Current = behavior };
         var service = new ViolationBehaviorService(repository);
@@ -259,10 +319,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra UpdateViolationBehavior theo kịch bản ID định nghĩa không tồn tại.
     [TestMethod]
     [TestCategory("UT051-02")]
-    public async Task UpdateAsync_WhenBehaviorDoesNotExist_ThrowsWithoutSaving()
+    public async Task UT051_02_UpdateAsync_MissingDefinition_RejectsWithoutSave()
     {
+        // Arrange: ID định nghĩa không tồn tại.
+        // Act: cập nhật định nghĩa.
+        // Assert: báo không tìm thấy và không lưu.
         var repository = new RepositoryStub();
         var id = Guid.NewGuid();
 
@@ -273,10 +337,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(0, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra UpdateViolationBehavior theo kịch bản tên dài đúng 150 ký tự.
     [TestMethod]
     [TestCategory("UT051-03")]
-    public async Task UpdateAsync_WithNameAtMaximumLength_SavesSuccessfully()
+    public async Task UT051_03_UpdateAsync_MaximumNameLength_PersistsDefinition()
     {
+        // Arrange: tên dài đúng 150 ký tự.
+        // Act: cập nhật định nghĩa.
+        // Assert: tên được giữ nguyên và lưu một lần.
         var behavior = Behavior();
         var repository = new RepositoryStub { Current = behavior };
         var name = new string('N', 150);
@@ -289,10 +357,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra UpdateViolationBehavior theo kịch bản mã thuộc bản ghi khác.
     [TestMethod]
     [TestCategory("UT051-04")]
-    public async Task UpdateAsync_WhenAnotherBehaviorOwnsCode_RejectsWithoutMutationOrSave()
+    public async Task UT051_04_UpdateAsync_DuplicateCode_RejectsWithoutMutation()
     {
+        // Arrange: mã thuộc bản ghi khác.
+        // Act: cập nhật định nghĩa.
+        // Assert: báo xung đột, không đổi bản ghi và không lưu.
         var behavior = Behavior();
         var originalCode = behavior.BehaviorCode;
         var originalName = behavior.BehaviorName;
@@ -311,10 +383,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(0, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra CreateViolationBehavior theo kịch bản mã chỉ có hậu tố và actor là CUSTOMER.
     [TestMethod]
     [TestCategory("UT050-06")]
-    public async Task CreateAsync_WithSuffixOnly_AddsTargetActorPrefix()
+    public async Task UT050_06_CreateAsync_SuffixOnly_AddsActorPrefix()
     {
+        // Arrange: mã chỉ có hậu tố và actor là CUSTOMER.
+        // Act: tạo định nghĩa vi phạm.
+        // Assert: mã được thêm tiền tố CUSTOMER.
         var repository = new RepositoryStub();
 
         var result = await new ViolationBehaviorService(repository).CreateAsync(
@@ -329,10 +405,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual("CUSTOMER", result.TargetActorType);
     }
 
+    // Mục đích: kiểm tra CreateViolationBehavior theo kịch bản mã tiền tố SUPPORTER nhưng actor là CUSTOMER.
     [TestMethod]
     [TestCategory("UT050-07")]
-    public async Task CreateAsync_WhenPrefixDoesNotMatchTargetActor_RejectsBeforeSaving()
+    public async Task UT050_07_CreateAsync_MismatchedActorPrefix_RejectsWithoutSave()
     {
+        // Arrange: mã tiền tố SUPPORTER nhưng actor là CUSTOMER.
+        // Act: tạo định nghĩa vi phạm.
+        // Assert: báo lỗi và không lưu.
         var repository = new RepositoryStub();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
@@ -348,10 +428,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(0, repository.SaveCount);
     }
 
+    // Mục đích: kiểm tra DeleteViolationBehavior theo kịch bản định nghĩa có dữ liệu phụ thuộc.
     [TestMethod]
     [TestCategory("UT052-02")]
-    public async Task DeleteAsync_WhenBehaviorHasDependencies_DeactivatesDefinition()
+    public async Task UT052_02_DeleteAsync_ReferencedDefinition_DeactivatesInstead()
     {
+        // Arrange: định nghĩa có dữ liệu phụ thuộc.
+        // Act: xóa định nghĩa.
+        // Assert: dịch vụ chuyển inactive thay vì xóa vật lý.
         var behavior = Behavior();
         var repository = new RepositoryStub
         {
@@ -367,10 +451,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, repository.DeleteOrDeactivateCallCount);
     }
 
+    // Mục đích: kiểm tra DeleteViolationBehavior theo kịch bản định nghĩa không có dữ liệu phụ thuộc.
     [TestMethod]
     [TestCategory("UT052-01")]
-    public async Task DeleteAsync_WhenBehaviorIsEligible_DeletesDefinition()
+    public async Task UT052_01_DeleteAsync_EligibleDefinition_DeletesRecord()
     {
+        // Arrange: định nghĩa không có dữ liệu phụ thuộc.
+        // Act: xóa định nghĩa.
+        // Assert: repository xóa bản ghi và trả deleted.
         var behavior = Behavior();
         var repository = new RepositoryStub { Current = behavior };
         var service = new ViolationBehaviorService(repository);
@@ -382,10 +470,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, repository.DeleteOrDeactivateCallCount);
     }
 
+    // Mục đích: kiểm tra DeleteViolationBehavior theo kịch bản ID định nghĩa không tồn tại.
     [TestMethod]
     [TestCategory("UT052-03")]
-    public async Task DeleteAsync_WhenBehaviorDoesNotExist_ThrowsWithoutSaving()
+    public async Task UT052_03_DeleteAsync_MissingDefinition_RejectsWithoutDelete()
     {
+        // Arrange: ID định nghĩa không tồn tại.
+        // Act: xóa định nghĩa.
+        // Assert: báo không tìm thấy và không xóa.
         var repository = new RepositoryStub();
 
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
@@ -395,10 +487,14 @@ public sealed class ViolationBehaviorServiceTests
         Assert.AreEqual(1, repository.DeleteOrDeactivateCallCount);
     }
 
+    // Mục đích: kiểm tra DeleteViolationBehavior theo kịch bản ID rỗng.
     [TestMethod]
     [TestCategory("UT052-04")]
-    public async Task DeleteAsync_WithEmptyId_RejectsBeforeRepositoryAccess()
+    public async Task UT052_04_DeleteAsync_EmptyId_RejectsBeforeRepository()
     {
+        // Arrange: ID rỗng.
+        // Act: xóa định nghĩa.
+        // Assert: báo lỗi trước khi gọi repository.
         var repository = new RepositoryStub();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>

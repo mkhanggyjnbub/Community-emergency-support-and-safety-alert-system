@@ -2,6 +2,12 @@ import 'package:community_emergency_sos/models/province_address_option.dart';
 import 'package:community_emergency_sos/presentation/components/profile_address_fields.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "search matching handles Vietnamese accents without arbitrary ambiguous matches": "[UT422-01] ProfileAddressFields_SearchMatchingHandlesVietnameseAccentsWithoutArbitraryAmbiguousMatches_SearchMatchingHandlesVietnameseAccentsWithoutArbitraryAmbiguousMatches"
+};
+
 
 const options = [
   ProvinceAddressOption('Vĩnh Long', ['Trà Ôn', 'Long Hồ']),
@@ -44,7 +50,7 @@ void main() {
   }
 
   testWidgets(
-    'province first, exact typed match serializes without selecting a suggestion',
+    reportCaseTitle('province first, exact typed match serializes without selecting a suggestion', reportTitles),
     (tester) async {
       final form = GlobalKey<FormState>();
       String? result;
@@ -64,7 +70,7 @@ void main() {
     },
   );
 
-  testWidgets('changing province clears ward and blocks cross-province text', (
+  testWidgets(reportCaseTitle('changing province clears ward and blocks cross-province text', reportTitles), (
     tester,
   ) async {
     final form = GlobalKey<FormState>();
@@ -77,7 +83,7 @@ void main() {
     expect(form.currentState!.validate(), isFalse);
   });
 
-  testWidgets('legacy address and failed load do not emit an implicit clear', (
+  testWidgets(reportCaseTitle('legacy address and failed load do not emit an implicit clear', reportTitles), (
     tester,
   ) async {
     final form = GlobalKey<FormState>();
@@ -94,7 +100,7 @@ void main() {
     expect(find.text('Retry address options'), findsOneWidget);
   });
 
-  testWidgets('address is required and no clear address button is shown', (
+  testWidgets(reportCaseTitle('address is required and no clear address button is shown', reportTitles), (
     tester,
   ) async {
     final form = GlobalKey<FormState>();
@@ -114,7 +120,7 @@ void main() {
   });
 
   test(
-    'search matching handles Vietnamese accents without arbitrary ambiguous matches',
+    reportCaseTitle('search matching handles Vietnamese accents without arbitrary ambiguous matches', reportTitles),
     () {
       expect(matchAddressOption(['Trà Ôn'], 'tra on'), 'Trà Ôn');
       expect(matchAddressOption(['Hòa', 'Hóa'], 'hoa'), isNull);

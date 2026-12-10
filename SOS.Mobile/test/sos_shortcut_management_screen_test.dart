@@ -19,22 +19,29 @@ const _family = SosShortcutItem(
 );
 
 void main() {
-  testWidgets('UT149-C01 displays occupied and empty shortcut slots', (
-    tester,
-  ) async {
-    final storage = _ShortcutStorage();
-    await _open(tester, storage, const [_medical, null, _family]);
-
-    expect(find.text('2/4 slots in use'), findsOneWidget);
-    expect(find.text(_medical.name), findsOneWidget);
-    expect(find.text(_family.name), findsOneWidget);
-    expect(find.byKey(const ValueKey('add-shortcut-slot-1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('add-shortcut-slot-3')), findsOneWidget);
-    expect(storage.saved, isEmpty);
-  });
-
+  // Chức năng UC-6.2; cấp độ Widget. Mục đích: kiểm tra màn hình có hai slot dùng và hai slot trống; kết quả mong đợi: hiển thị đúng 2/4, tên slot và nút thêm; chưa lưu.
+  // Arrange: chuẩn bị màn hình có hai slot dùng và hai slot trống; Act: gọi SosShortcutManagementScreen.build; Assert: hiển thị đúng 2/4, tên slot và nút thêm; chưa lưu.
   testWidgets(
-    'UT149-C02 validates and creates a shortcut in the selected slot',
+    // Thiết kế nghiệm thu: UTD-06.02-01 (tác động thấp).
+    '[UT149-01] ViewSOSShortcuts_OccupiedAndEmptySlots_RendersFourSlots',
+    (tester) async {
+      final storage = _ShortcutStorage();
+      await _open(tester, storage, const [_medical, null, _family]);
+
+      expect(find.text('2/4 slots in use'), findsOneWidget);
+      expect(find.text(_medical.name), findsOneWidget);
+      expect(find.text(_family.name), findsOneWidget);
+      expect(find.byKey(const ValueKey('add-shortcut-slot-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('add-shortcut-slot-3')), findsOneWidget);
+      expect(storage.saved, isEmpty);
+    },
+  );
+
+  // Chức năng UC-6.1; cấp độ Widget. Mục đích: kiểm tra slot thứ hai trống, tên rỗng rồi tên hợp lệ và loại fire; kết quả mong đợi: chặn tên rỗng và chỉ lưu slot hợp lệ vào đúng vị trí.
+  // Arrange: chuẩn bị slot thứ hai trống, tên rỗng rồi tên hợp lệ và loại fire; Act: gọi SosShortcutManagementScreen._saveShortcut; _finish; Assert: chặn tên rỗng và chỉ lưu slot hợp lệ vào đúng vị trí.
+  testWidgets(
+    // Thiết kế nghiệm thu: UTD-06.01-01.
+    '[UT149-02] CreateSOSShortcut_InvalidThenValidName_SavesSelectedSlot',
     (tester) async {
       final storage = _ShortcutStorage();
       await _open(tester, storage, const [_medical]);
@@ -61,26 +68,38 @@ void main() {
     },
   );
 
-  testWidgets('UT149-C03 edits an existing slot and preserves its settings', (
+  // Chức năng UC-6.4; cấp độ Widget. Mục đích: kiểm tra slot y tế có cấu hình và slot gia đình khác; kết quả mong đợi: đổi tên slot y tế nhưng giữ loại, tùy chọn và slot khác.
+  // Arrange: chuẩn bị slot y tế có cấu hình và slot gia đình khác; Act: gọi SosShortcutManagementScreen._saveShortcut; _finish; Assert: đổi tên slot y tế nhưng giữ loại, tùy chọn và slot khác.
+  testWidgets(
+    // Thiết kế nghiệm thu: UTD-06.04-01.
+    '[UT149-03] UpdateSOSShortcut_ExistingSlot_PreservesTypeAndOptions',
+    (tester) async {
+      final storage = _ShortcutStorage();
+      await _open(tester, storage, const [_medical, null, _family]);
+      await _tap(tester, find.byKey(const ValueKey('replace-shortcut-0')));
+
+      final name = find.byKey(const ValueKey('shortcut-name-field'));
+      expect(
+        tester.widget<TextFormField>(name).controller?.text,
+        _medical.name,
+      );
+      await tester.enterText(name, 'Medical assistance');
+      await _tap(tester, find.widgetWithText(FilledButton, 'Save changes'));
+      await _saveSlots(tester);
+
+      expect(storage.saved[0]?.name, 'Medical assistance');
+      expect(storage.saved[0]?.type, SosShortcutType.medical);
+      expect(storage.saved[0]?.useContactSettings, _medical.useContactSettings);
+      expect(storage.saved[2], same(_family));
+    },
+  );
+
+  // Chức năng UC-6.3; cấp độ Widget. Mục đích: kiểm tra hai slot có dữ liệu; kết quả mong đợi: sau xóa và lưu chỉ slot được chọn rỗng.
+  // Arrange: chuẩn bị hai slot có dữ liệu; Act: gọi SosShortcutManagementScreen._deleteSlot; _finish; Assert: sau xóa và lưu chỉ slot được chọn rỗng.
+  // Thiết kế nghiệm thu: UTD-06.03-01.
+  testWidgets('[UT149-04] DeleteSOSShortcut_SelectedSlot_PreservesOtherSlots', (
     tester,
   ) async {
-    final storage = _ShortcutStorage();
-    await _open(tester, storage, const [_medical, null, _family]);
-    await _tap(tester, find.byKey(const ValueKey('replace-shortcut-0')));
-
-    final name = find.byKey(const ValueKey('shortcut-name-field'));
-    expect(tester.widget<TextFormField>(name).controller?.text, _medical.name);
-    await tester.enterText(name, 'Medical assistance');
-    await _tap(tester, find.widgetWithText(FilledButton, 'Save changes'));
-    await _saveSlots(tester);
-
-    expect(storage.saved[0]?.name, 'Medical assistance');
-    expect(storage.saved[0]?.type, SosShortcutType.medical);
-    expect(storage.saved[0]?.useContactSettings, _medical.useContactSettings);
-    expect(storage.saved[2], same(_family));
-  });
-
-  testWidgets('UT149-C04 removes only the selected slot', (tester) async {
     final storage = _ShortcutStorage();
     await _open(tester, storage, const [_medical, null, _family]);
     await _tap(tester, find.byKey(const ValueKey('delete-shortcut-0')));
@@ -90,7 +109,10 @@ void main() {
     expect(storage.saved, [null, null, _family, null]);
   });
 
-  testWidgets('UT149-C05 retains edits when storage fails and permits retry', (
+  // Chức năng UC-6.3; cấp độ Widget. Mục đích: kiểm tra đã xóa một slot trong bản nháp nhưng lưu thất bại; kết quả mong đợi: giữ bản nháp, báo lỗi và lưu được khi thử lại.
+  // Arrange: chuẩn bị đã xóa một slot trong bản nháp nhưng lưu thất bại; Act: gọi SosShortcutManagementScreen._deleteSlot; _finish; Assert: giữ bản nháp, báo lỗi và lưu được khi thử lại.
+  // Thiết kế nghiệm thu: UTD-06.03-02.
+  testWidgets('[UT149-05] DeleteSOSShortcut_SaveFailure_KeepsDraftForRetry', (
     tester,
   ) async {
     final storage = _ShortcutStorage()..failSave = true;

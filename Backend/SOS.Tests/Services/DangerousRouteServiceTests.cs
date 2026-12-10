@@ -17,9 +17,32 @@ public sealed class DangerousRouteServiceTests
     private static readonly Guid UserId = Guid.Parse("0199a101-0000-7000-8000-000000000001");
     private static readonly Guid ModeratorId = Guid.Parse("0199a102-0000-7000-8000-000000000001");
 
+    // Mục đích: xóa tuyến nguy hiểm có ảnh phải xóa dữ liệu và ảnh gốc.
     [TestMethod]
-    public async Task CreateDangerousRouteAsync_TwoValidPoints_CreatesPendingRouteWithoutDistanceRule()
+    [TestCategory("UT249-01")]
+    public async Task UT249_01_DeleteDangerousRouteAsync_ExistingRoute_RemovesRecordAndImage()
     {
+        // Arrange: tuyến approved có ảnh lưu trong kho và repository giả.
+        var route = CreateRoute("approved") with { ImageOwnerId = UserId, ImageFileName = "route.jpg" };
+        var repository = new DangerousRouteRepositoryStub(route);
+        var storage = new FileStorageStub();
+        var service = CreateService(repository, storage: storage);
+
+        // Act: xóa tuyến nguy hiểm.
+        var deleted = await service.DeleteDangerousRouteAsync(route.RouteId);
+
+        // Assert: tuyến không còn trong repository và ảnh bị xóa đúng một lần.
+        Assert.IsTrue(deleted);
+        Assert.IsEmpty(repository.Items);
+        CollectionAssert.AreEqual(new[] { (UserId, "route.jpg") }, storage.DeletedFiles);
+    }
+
+    [TestMethod]
+    [TestCategory("UT245-06")]
+    public async Task UT245_06_CreateDangerousRouteAsync_ValidGeometry_CreatesPendingRoute()
+    {
+        // Mục đích: xác minh CreateDangerousRoute_ValidGeometry_CreatesPendingRoute khi hình học tuyến và ảnh hợp lệ.
+        // Arrange: hình học tuyến và ảnh hợp lệ. Act: tạo tuyến. Assert: pending, đường đi và thông báo duyệt được lưu.
         var repository = new DangerousRouteRepositoryStub();
         var realtime = new DangerousRouteRealtimePublisherStub();
         var notifier = new MapModerationNotifierStub();
@@ -57,8 +80,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerousRouteAsync_PrivateSubmission_PreservesVisibility()
+    [TestCategory("UT245-01")]
+    public async Task UT245_01_CreateDangerousRouteAsync_PrivateSubmission_PreservesVisibility()
     {
+        // Arrange: Chuẩn bị chủ sở hữu tạo tuyến đường riêng tư.
+        // Act: Gọi CreateDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu trạng thái riêng tư, đã duyệt và không có hạn.
         var repository = new DangerousRouteRepositoryStub();
         var result = await CreateService(repository).CreateDangerousRouteAsync(
             UserId,
@@ -78,8 +105,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerousRouteAsync_ThreePendingPublicWarnings_ReturnsRateLimit()
+    [TestCategory("UT245-02")]
+    public async Task UT245_02_CreateDangerousRouteAsync_ThreePendingRoutes_DeniesBeforeUpload()
     {
+        // Arrange: Chuẩn bị đã có ba cảnh báo chờ duyệt.
+        // Act: Gọi CreateDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối tạo thêm trước khi tải ảnh.
         var pending = Enumerable.Range(0, 3)
             .Select(index => CreateRoute("pending") with
             {
@@ -106,8 +137,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerousRouteAsync_CheckpointsDoNotConsumeRouteDailyLimit()
+    [TestCategory("UT245-03")]
+    public async Task UT245_03_CreateDangerousRouteAsync_ExistingCheckpoints_KeepsSeparateQuota()
     {
+        // Arrange: Chuẩn bị đã dùng hạn mức checkpoint.
+        // Act: Gọi CreateDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh vẫn cho phép tạo tuyến vì dùng hạn mức riêng.
         var now = DateTime.UtcNow;
         var routes = Enumerable.Range(1, 9)
             .Select(index => CreateRoute("approved") with
@@ -150,8 +185,11 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task GetDangerousRoutesAsync_ModerationView_HidesPrivateRoute()
+    [TestCategory("UT253-01")]
+    public async Task UT253_01_GetDangerousRoutesAsync_ModeratorView_HidesPrivateRoute()
     {
+        // Mục đích: xác minh ViewDangerousRoutes_ModeratorView_HidesPrivateRoute khi private route đã approved.
+        // Arrange: private route đã approved. Act: xem danh sách moderation. Assert: không lộ route private.
         var privateRoute = CreateRoute("approved") with
         {
             CreatedByAppUserId = UserId,
@@ -166,9 +204,12 @@ public sealed class DangerousRouteServiceTests
 
     // UT154-C01: an approved route detail retains its geometry and risk level.
     [TestMethod]
-    [TestCategory("UT154-C01")]
-    public async Task GetDangerousRouteAsync_ApprovedRoute_MapsSafetyDetails()
+    // Thiết kế nghiệm thu: UTD-10.03-02.
+    [TestCategory("UT154-01")]
+    public async Task UT154_01_GetDangerousRouteAsync_ApprovedRoute_ReturnsGeometryAndRisk()
     {
+        // Mục đích: xác minh ViewDangerousRouteDetails_ApprovedRoute_ReturnsGeometryAndRisk khi route approved.
+        // Arrange: route approved. Act: xem chi tiết. Assert: trả hình học và mức nguy hiểm.
         var route = CreateRoute("approved");
         var service = CreateService(new DangerousRouteRepositoryStub(route));
 
@@ -184,9 +225,12 @@ public sealed class DangerousRouteServiceTests
 
     // UT154-C02: public detail excludes pending data while an explicit moderation read can include it.
     [TestMethod]
-    [TestCategory("UT154-C02")]
-    public async Task GetDangerousRouteAsync_PendingRoute_RequiresModerationScope()
+    // Thiết kế nghiệm thu: UTD-10.03-03.
+    [TestCategory("UT154-02")]
+    public async Task UT154_02_GetDangerousRouteAsync_PendingRoute_RequiresModerator()
     {
+        // Mục đích: xác minh ViewDangerousRouteDetails_PendingRoute_RequiresModerator khi route pending.
+        // Arrange: route pending. Act: xem public rồi moderation. Assert: public không thấy, moderation được xem.
         var pending = CreateRoute("pending");
         var service = CreateService(new DangerousRouteRepositoryStub(pending));
 
@@ -197,8 +241,11 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateOwnedPrivateDangerousRouteAsync_PrivateTarget_UpdatesWithoutChangeRequest()
+    [TestCategory("UT264-01")]
+    public async Task UT264_01_UpdateOwnedPrivateDangerousRouteAsync_OwnPrivateRoute_UpdatesDirectly()
     {
+        // Mục đích: xác minh UpdateDangerousRoute_OwnPrivateRoute_UpdatesDirectly khi chủ có route private.
+        // Arrange: chủ có route private. Act: sửa tên tuyến. Assert: cập nhật trực tiếp không tạo change request.
         var route = CreateRoute("approved") with
         {
             CreatedByAppUserId = UserId,
@@ -219,8 +266,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerousRouteAsync_InvalidVisibility_IsRejectedBeforeUpload()
+    [TestCategory("UT245-04")]
+    public async Task UT245_04_CreateDangerousRouteAsync_InvalidVisibility_RejectsBeforeUpload()
     {
+        // Arrange: Chuẩn bị phạm vi hiển thị không hợp lệ.
+        // Act: Gọi CreateDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối trước khi tải ảnh.
         var storage = new FileStorageStub();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
@@ -239,8 +290,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task CreateDangerousRouteAsync_IdenticalPoints_IsRejected()
+    [TestCategory("UT245-05")]
+    public async Task UT245_05_CreateDangerousRouteAsync_IdenticalPoints_RejectsGeometry()
     {
+        // Arrange: Chuẩn bị hai điểm tọa độ trùng nhau.
+        // Act: Gọi CreateDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối hình học của tuyến.
         var service = CreateService(new DangerousRouteRepositoryStub());
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
@@ -254,8 +309,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task CreateManagedDangerousRouteAsync_WithoutExpiration_StoresIndefiniteRoute()
+    [TestCategory("UT247-01")]
+    public async Task UT247_01_CreateManagedDangerousRouteAsync_ModeratorWithoutExpiry_StoresRoute()
     {
+        // Arrange: Chuẩn bị điều hành viên tạo tuyến không ngày hết hạn.
+        // Act: Gọi CreateManagedDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu ảnh thuộc người tạo và không đặt hạn.
         var repository = new DangerousRouteRepositoryStub();
         var service = CreateService(repository);
 
@@ -274,8 +333,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task CreateManagedDangerousRouteAsync_WithoutImage_IsRejectedBeforePersistence()
+    [TestCategory("UT247-02")]
+    public async Task UT247_02_CreateManagedDangerousRouteAsync_ModeratorWithoutImage_RejectsBeforeSave()
     {
+        // Arrange: Chuẩn bị điều hành viên gửi tuyến thiếu ảnh.
+        // Act: Gọi CreateManagedDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh báo yêu cầu ảnh và không lưu.
         var repository = new DangerousRouteRepositoryStub();
         var storage = new FileStorageStub();
 
@@ -292,8 +355,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateDangerousRouteAsync_WithImage_ReplacesPreviousPhoto()
+    [TestCategory("UT262-01")]
+    public async Task UT262_01_UpdateDangerousRouteAsync_NewImage_ReplacesOldImage()
     {
+        // Arrange: Chuẩn bị tuyến có ảnh cũ và ảnh thay thế.
+        // Act: Gọi UpdateDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu ảnh mới và xóa ảnh cũ.
         var oldOwnerId = Guid.NewGuid();
         var route = CreateRoute("approved") with
         {
@@ -322,8 +389,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateDangerousRouteAsync_PastExpiration_IsRejected()
+    [TestCategory("UT262-02")]
+    public async Task UT262_02_UpdateDangerousRouteAsync_PastExpiry_RejectsRequest()
     {
+        // Arrange: Chuẩn bị ngày hết hạn đã qua.
+        // Act: Gọi UpdateDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối ngày hết hạn không hợp lệ.
         var route = CreateRoute("approved");
         var service = CreateService(new DangerousRouteRepositoryStub(route));
 
@@ -341,8 +412,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateDangerousRouteAsync_ApprovesPendingUserRoute_NotifiesCreator()
+    [TestCategory("UT262-03")]
+    public async Task UT262_03_UpdateDangerousRouteAsync_PendingApproval_NotifiesCreator()
     {
+        // Arrange: Chuẩn bị duyệt tuyến do người dùng gửi.
+        // Act: Gọi UpdateDangerousRouteAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh thông báo chấp thuận đến đúng chủ tuyến.
         var route = CreateRoute("pending") with { CreatedByAppUserId = UserId };
         var repository = new DangerousRouteRepositoryStub(route);
         var notifier = new MapModerationNotifierStub();
@@ -374,8 +449,11 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task ReviewDangerousRouteChangeRequestAsync_ApproveDelete_ArchivesRoute()
+    [TestCategory("UT260-02")]
+    public async Task UT260_02_ReviewDangerousRouteChangeRequestAsync_ApproveDelete_ArchivesAndNotifies()
     {
+        // Mục đích: xác minh ReviewDangerousRoute_ApproveDelete_ArchivesAndNotifies khi yêu cầu xóa route pending.
+        // Arrange: yêu cầu xóa route pending. Act: duyệt xóa. Assert: route archived và chủ được thông báo.
         var route = CreateRoute("approved") with { CreatedByAppUserId = UserId };
         var repository = new DangerousRouteRepositoryStub(route);
         var notifier = new MapModerationNotifierStub();
@@ -397,8 +475,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task PrivateRoute_RequestedPublicVisibility_RemainsPrivateUntilApproval()
+    [TestCategory("UT260-01")]
+    public async Task UT260_01_ReviewDangerousRouteChangeRequestAsync_PublicChange_PublishesOnlyAfterApproval()
     {
+        // Arrange: Chuẩn bị yêu cầu đổi tuyến riêng tư sang công khai.
+        // Act: Gọi ReviewDangerousRouteChangeRequestAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ công khai sau khi được duyệt.
         var expiresAt = DateTime.UtcNow.AddDays(3);
         var route = CreateRoute("approved") with
         {
@@ -432,8 +514,12 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task GetPendingDangerousRouteModerationRequestsAsync_ReturnsCreateUpdateAndDeleteRequests()
+    [TestCategory("UT255-01")]
+    public async Task UT255_01_GetPendingDangerousRouteModerationRequestsAsync_PendingQueue_ReturnsAllRequestTypes()
     {
+        // Arrange: Chuẩn bị hàng đợi có yêu cầu tạo, sửa và xóa.
+        // Act: Gọi GetPendingDangerousRouteModerationRequestsAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh trả đúng các loại yêu cầu chờ duyệt.
         var creation = CreateRoute("pending") with { CreatedByAppUserId = UserId };
         var updateRoute = CreateRoute("approved") with { CreatedByAppUserId = UserId };
         var deleteRoute = CreateRoute("approved") with { CreatedByAppUserId = UserId };
@@ -458,7 +544,8 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitSafetyVerificationAsync_FirstTwoSafeResponses_ArchiveRoute()
+    [TestCategory("UT133-02")]
+    public async Task UT133_02_SubmitSafetyVerificationAsync_FirstTwoSafeResponses_ArchiveRoute()
     {
         var route = CreateVerificationEligibleRoute();
         var routes = new DangerousRouteRepositoryStub(route);
@@ -483,7 +570,8 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitSafetyVerificationAsync_UnknownThenTwoSafeResponses_DoesNotArchiveEarly()
+    [TestCategory("UT133-07")]
+    public async Task UT133_07_SubmitSafetyVerificationAsync_UnknownThenTwoSafeResponses_DoesNotArchiveEarly()
     {
         var route = CreateVerificationEligibleRoute();
         var routes = new DangerousRouteRepositoryStub(route);
@@ -502,7 +590,8 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitSafetyVerificationAsync_ExistingResponse_IsRejectedPermanently()
+    [TestCategory("UT133-01")]
+    public async Task UT133_01_SubmitSafetyVerificationAsync_ExistingResponse_IsRejectedPermanently()
     {
         var route = CreateVerificationEligibleRoute();
         var routes = new DangerousRouteRepositoryStub(route);
@@ -522,7 +611,8 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitSafetyVerificationAsync_TooFarFromRoute_IsRejected()
+    [TestCategory("UT133-05")]
+    public async Task UT133_05_SubmitSafetyVerificationAsync_TooFarFromRoute_IsRejected()
     {
         var route = CreateVerificationEligibleRoute();
         var routes = new DangerousRouteRepositoryStub(route);
@@ -538,7 +628,8 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitSafetyVerificationAsync_PendingRoute_IsNotEligible()
+    [TestCategory("UT133-04")]
+    public async Task UT133_04_SubmitSafetyVerificationAsync_PendingRoute_IsNotEligible()
     {
         var route = CreateRoute("pending");
         var routes = new DangerousRouteRepositoryStub(route);
@@ -554,7 +645,8 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitSafetyVerificationAsync_NotNearExpiration_IsRejected()
+    [TestCategory("UT133-03")]
+    public async Task UT133_03_SubmitSafetyVerificationAsync_NotNearExpiration_IsRejected()
     {
         var now = DateTime.UtcNow;
         var route = CreateRoute("approved") with
@@ -577,7 +669,8 @@ public sealed class DangerousRouteServiceTests
     }
 
     [TestMethod]
-    public async Task SubmitSafetyVerificationAsync_TwoDangerousResponses_ExtendsRoute()
+    [TestCategory("UT133-06")]
+    public async Task UT133_06_SubmitSafetyVerificationAsync_TwoDangerousResponses_ExtendsRoute()
     {
         var route = CreateVerificationEligibleRoute();
         var originalExpiry = route.ExpiresAt;

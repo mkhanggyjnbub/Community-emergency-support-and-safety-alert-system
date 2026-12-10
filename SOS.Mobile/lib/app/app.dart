@@ -10,6 +10,7 @@ import '../providers/supporter_registration_provider.dart';
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -42,6 +43,7 @@ import '../data/remote/sos_api.dart';
 import '../data/remote/safety_circle_api.dart';
 import '../data/remote/violation_behavior_api.dart';
 import '../data/repositories/cached_contact_repository.dart';
+import '../data/repositories/auth_repository.dart';
 import '../data/repositories/connectivity_repository.dart';
 import '../data/repositories/comment_repository.dart';
 import '../data/repositories/credibility_repository.dart';
@@ -116,6 +118,9 @@ class SosApp extends StatefulWidget {
 }
 
 class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
+  Timer? _deviceLoginApprovalTimer;
+  bool _checkingDeviceLoginApproval = false;
+  String? _lastDeviceLoginPrompt;
   late final StorageService _storageService;
   late final SecureStorageService _secureStorageService;
   late final LocationService _locationService;
@@ -210,80 +215,100 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       _notificationApi,
     );
     _sessionProvider.beforeSignOut = _deviceNotificationService.signOut;
-    _notificationProvider = NotificationProvider(
-      RemoteNotificationRepository(_notificationApi),
-      realtime: _notificationRealtime,
-      onRealtimeNotification: (notification) {
-        final currentRole = _sessionProvider.currentUser?.userType;
-        final systemBanner =
-            _hasPushPresentation(notification.type) &&
-            _deviceNotificationService.showForegroundNotification(notification);
-        if (notification.type == 'support_assignment' &&
-            currentRole == 'Supporter') {
-          unawaited(_rescueProvider.load());
+    void handleIncomingNotification(
+      NotificationModel notification, {
+      required bool fromSync,
+    }) {
+      final currentRole = _sessionProvider.currentUser?.userType;
+      final appIsForeground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      final systemBanner =
+          !fromSync &&
+          appIsForeground &&
+          _hasPushPresentation(notification.type) &&
+          _deviceNotificationService.showForegroundNotification(notification);
+      final suppressDuplicateAlert =
+          systemBanner ||
+          (!fromSync && !appIsForeground) ||
+          (fromSync &&
+              !const {
+                'evidence_access_requested',
+                'sos_completion_confirmation',
+              }.contains(notification.type));
+      if (notification.type == 'support_assignment' &&
+          currentRole == 'Supporter') {
+        unawaited(_rescueProvider.load());
+      }
+      if (notification.type.startsWith('safety_circle_')) {
+        unawaited(_safetyCircleProvider.refreshFromRealtime());
+      }
+      if (notification.type == 'sos_alert') {
+        unawaited(_rescueProvider.load());
+        if (!suppressDuplicateAlert &&
+            _sessionProvider.currentUser?.userType == 'Supporter') {
+          unawaited(_sosAlertSound.play(notification.id));
         }
-        if (notification.type.startsWith('safety_circle_')) {
-          unawaited(_safetyCircleProvider.refreshFromRealtime());
-        }
-        if (notification.type == 'sos_alert') {
-          unawaited(_rescueProvider.load());
-          if (!systemBanner &&
-              _sessionProvider.currentUser?.userType == 'Supporter') {
-            unawaited(_sosAlertSound.play(notification.id));
-          }
-        }
-        if (notification.type == 'rescue_accepted') {
-          _sosProvider.receiveSupporterAccepted(
-            notificationId: notification.id,
-            sosRequestId: notification.targetId,
-            supporterName: notification.senderName,
-          );
-        }
-        if (SosAlertSoundService.isSosEndedNotification(notification.type) &&
-            currentRole == 'Supporter' &&
-            !systemBanner) {
+      }
+      if (notification.type == 'rescue_accepted') {
+        _sosProvider.receiveSupporterAccepted(
+          notificationId: notification.id,
+          sosRequestId: notification.targetId,
+          supporterName: notification.senderName,
+        );
+      }
+      if (SosAlertSoundService.isSosEndedNotification(notification.type) &&
+          currentRole == 'Supporter' &&
+          !suppressDuplicateAlert) {
+        unawaited(
+          _sosAlertSound.play(
+            notification.id,
+            assetPath: SosAlertSoundService.safeAssetPath,
+          ),
+        );
+      }
+      if (notification.type == 'sos_completion_confirmation' &&
+          isSupportedSosRequesterRole(currentRole) &&
+          !suppressDuplicateAlert) {
+        _showSosCompletionConfirmation(notification);
+      }
+      if (notification.type == 'sos_support_continued' &&
+          currentRole == 'Supporter') {
+        unawaited(_rescueProvider.load());
+        if (!suppressDuplicateAlert) {
           unawaited(
             _sosAlertSound.play(
               notification.id,
-              assetPath: SosAlertSoundService.safeAssetPath,
+              assetPath: SosAlertSoundService.supportContinuedAssetPath,
             ),
           );
         }
-        if (notification.type == 'sos_completion_confirmation' &&
-            isSupportedSosRequesterRole(currentRole) &&
-            !systemBanner) {
-          _showSosCompletionConfirmation(notification);
+      }
+      if (const {
+            'sos_completion_confirmed',
+            'sos_completion_auto_closed',
+          }.contains(notification.type) &&
+          isSupportedSosRequesterRole(currentRole) &&
+          notification.targetId != null) {
+        unawaited(_sosProvider.receiveCompletionClosed(notification.targetId!));
+      }
+      if (notification.type == 'evidence_access_requested') {
+        if (!suppressDuplicateAlert) {
+          _showEvidenceAccessRequestPopup(notification);
         }
-        if (notification.type == 'sos_support_continued' &&
-            currentRole == 'Supporter') {
-          unawaited(_rescueProvider.load());
-          if (!systemBanner) {
-            unawaited(
-              _sosAlertSound.play(
-                notification.id,
-                assetPath: SosAlertSoundService.supportContinuedAssetPath,
-              ),
-            );
-          }
+      } else if (shouldShowManagedNotificationPopup(notification)) {
+        if (!suppressDuplicateAlert) {
+          _showManagedNotificationPopup(notification);
         }
-        if (const {
-              'sos_completion_confirmed',
-              'sos_completion_auto_closed',
-            }.contains(notification.type) &&
-            isSupportedSosRequesterRole(currentRole) &&
-            notification.targetId != null) {
-          unawaited(
-            _sosProvider.receiveCompletionClosed(notification.targetId!),
-          );
-        }
-        if (notification.type == 'evidence_access_requested') {
-          if (!systemBanner) _showEvidenceAccessRequestPopup(notification);
-        } else if (shouldShowManagedNotificationPopup(notification)) {
-          if (!systemBanner) {
-            _showManagedNotificationPopup(notification);
-          }
-        }
-      },
+      }
+    }
+
+    _notificationProvider = NotificationProvider(
+      RemoteNotificationRepository(_notificationApi),
+      realtime: _notificationRealtime,
+      onRealtimeNotification: (notification) =>
+          handleIncomingNotification(notification, fromSync: false),
+      onSyncedNotification: (notification) =>
+          handleIncomingNotification(notification, fromSync: true),
     );
     _authProvider = AuthProvider(
       repository: RemoteAuthRepository(
@@ -386,6 +411,15 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
     );
     _sessionProvider.addListener(_syncLiveSharingSession);
     WidgetsBinding.instance.addObserver(this);
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      _deviceLoginApprovalTimer = Timer.periodic(const Duration(seconds: 12), (
+        _,
+      ) {
+        unawaited(_checkDeviceLoginApproval());
+      });
+    }
   }
 
   void _syncLiveSharingSession() {
@@ -461,8 +495,13 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
       }.contains(_sessionProvider.currentUser?.userType)) {
         unawaited(
           _deviceNotificationService.start(
-            (notification) =>
-                _notificationProvider.receiveExternalNotification(notification),
+            (notification) {
+              if (notification.type == 'device_login_approval') {
+                unawaited(_checkDeviceLoginApproval());
+              } else {
+                _notificationProvider.receiveExternalNotification(notification);
+              }
+            },
             onTap: (notification) =>
                 unawaited(_openPushNotification(notification)),
           ),
@@ -472,6 +511,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
   }
 
   static bool _hasPushPresentation(String type) => const {
+    'normal',
     'emergency',
     'sos_alert',
     'additional_rescue_support',
@@ -491,6 +531,10 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
   Future<void> _openPushNotification(NotificationModel notification) async {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_sessionProvider.canUseRemoteServices) return;
+    if (notification.type == 'device_login_approval') {
+      await _checkDeviceLoginApproval();
+      return;
+    }
     final navigator = _navigatorKey.currentState;
     if (navigator == null) return;
     NotificationDetail? detail;
@@ -554,10 +598,71 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _checkDeviceLoginApproval() async {
+    final auth = _authProvider.repository;
+    if (_checkingDeviceLoginApproval ||
+        !mounted ||
+        !_sessionProvider.canUseRemoteServices ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        auth is! DeviceLoginRepository) {
+      return;
+    }
+    final devices = auth as DeviceLoginRepository;
+    final version = _sessionProvider.sessionVersion;
+    _checkingDeviceLoginApproval = true;
+    try {
+      final pending = await devices.pendingDeviceLogin();
+      final context = _navigatorKey.currentContext;
+      if (!mounted ||
+          context == null ||
+          !context.mounted ||
+          _sessionProvider.sessionVersion != version ||
+          pending == null ||
+          pending.id == _lastDeviceLoginPrompt) {
+        return;
+      }
+      _lastDeviceLoginPrompt = pending.id;
+      final approved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Xác nhận đăng nhập'),
+          content: Text(
+            'Thiết bị ${pending.deviceName} đang yêu cầu đăng nhập. Đó có phải là bạn không? '
+            'Nếu xác nhận, thiết bị này sẽ đăng xuất khi thiết bị mới đăng nhập.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Không phải tôi'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Có, là tôi'),
+            ),
+          ],
+        ),
+      );
+      if (approved != null &&
+          mounted &&
+          _sessionProvider.sessionVersion == version) {
+        await devices.decideDeviceLogin(pending.id, approved);
+      }
+    } catch (_) {
+      // Retry a transient connection or decision failure on the next check.
+      _lastDeviceLoginPrompt = null;
+    } finally {
+      _checkingDeviceLoginApproval = false;
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _iotSosCoordinator.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
+      if (_deviceLoginApprovalTimer != null) {
+        unawaited(_checkDeviceLoginApproval());
+      }
       _syncSupporterPresence();
       if (_sessionProvider.canUseRemoteServices) {
         unawaited(_notificationProvider.load());
@@ -707,6 +812,7 @@ class _SosAppState extends State<SosApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _deviceLoginApprovalTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_notificationRealtime.stopSupporterPresence());
     _sessionProvider.removeListener(_syncLiveSharingSession);

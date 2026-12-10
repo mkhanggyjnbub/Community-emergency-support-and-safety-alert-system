@@ -60,7 +60,7 @@ public sealed class ExceptionHandlingMiddleware(
     internal static (int StatusCode, ApiResponse<object> Response) Map(Exception exception) =>
         exception switch
         {
-            RegistrationEmailUnavailableException => (
+            RegistrationEmailUnavailableException or DeviceLoginEmailUnavailableException => (
                 StatusCodes.Status503ServiceUnavailable,
                 ApiResponse<object>.Fail(exception.Message)),
             EvidenceRecoveryEmailUnavailableException => (

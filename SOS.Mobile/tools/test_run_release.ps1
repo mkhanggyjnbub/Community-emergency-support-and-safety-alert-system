@@ -57,7 +57,7 @@ exit /b %SOS_TEST_FLUTTER_EXIT%
         Write-Output "PASS $Name"
     }
 
-    Invoke-Case 'DryRun selects the physical phone and supplies both URLs' '-DryRun' 0 'flutter run --release -d phone-one --dart-define=API_BASE_URL=http://127.0.0.1:5080/api --dart-define=SIGNALR_HUB_URL=http://127.0.0.1:5080/hubs/safety-alerts'
+    Invoke-Case 'DryRun selects the physical phone and supplies both URLs' '-DryRun' 0 'flutter run --release -d phone-one --flavor user --dart-define=API_BASE_URL=http://127.0.0.1:5080/api --dart-define=SIGNALR_HUB_URL=http://127.0.0.1:5080/hubs/safety-alerts'
     $calls = Get-Content -LiteralPath (Join-Path $fixture 'adb-calls.txt') -Raw
     if ($calls -match 'reverse|install' -or (Test-Path (Join-Path $fixture 'flutter-calls.txt'))) { throw 'DryRun changed state.' }
     Invoke-Case 'Reject an explicit emulator' '-DryRun -DeviceId emulator-5554' 1 'not connected or authorized'
@@ -77,7 +77,7 @@ exit /b %SOS_TEST_FLUTTER_EXIT%
     $testPort = $listener.LocalEndpoint.Port
     Invoke-Case 'Forward USB before invoking Flutter' "-Port $testPort" 0 'ADB reverse ready'
     $calls = Get-Content -LiteralPath (Join-Path $fixture 'flutter-calls.txt') -Raw
-    if ($calls -notmatch "run --release -d phone-one --dart-define=API_BASE_URL=http://127.0.0.1:$testPort/api" -or $calls -match 'uninstall') { throw 'Incorrect Flutter invocation.' }
+    if ($calls -notmatch "run --release -d phone-one --flavor user --dart-define=API_BASE_URL=http://127.0.0.1:$testPort/api" -or $calls -match 'uninstall') { throw 'Incorrect Flutter invocation.' }
     $env:SOS_TEST_FLUTTER_EXIT = '7'
     Invoke-Case 'Propagate Flutter exit code' "-Port $testPort" 7 'failed with exit code 7'
     $env:SOS_TEST_REVERSE_EXIT = '5'

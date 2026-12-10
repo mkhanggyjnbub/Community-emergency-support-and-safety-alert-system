@@ -1,10 +1,16 @@
+import { reportCaseTitle, reportEach } from "./unitCaseTitles.mjs";
+const reportTitles = {
+  "bursts are coalesced and reconnect refreshes again": "[UT526-01] SubscribeReportUpdates_BurstsAreCoalescedAndReconnectRefreshesAgain_BurstsAreCoalescedAndReconnectRefreshesAgain",
+  "events during a refresh are queued and logout cancels later updates": "[UT526-02] SubscribeReportUpdates_EventsDuringARefreshAreQueuedAndLogoutCancelsLaterUpdates_Updates"
+};
+
 // @vitest-environment jsdom
 import { test, expect, vi, afterEach } from 'vitest';
 import { subscribeReportUpdates } from '../js/realtime/reportUpdates.js';
 
 afterEach(() => vi.useRealTimers());
 
-test('bursts are coalesced and reconnect refreshes again', async () => {
+test(reportCaseTitle('bursts are coalesced and reconnect refreshes again', reportTitles), async () => {
   vi.useFakeTimers();
   const refresh = vi.fn().mockResolvedValue();
   const stop = subscribeReportUpdates(refresh);
@@ -17,7 +23,7 @@ test('bursts are coalesced and reconnect refreshes again', async () => {
   stop();
 });
 
-test('events during a refresh are queued and logout cancels later updates', async () => {
+test(reportCaseTitle('events during a refresh are queued and logout cancels later updates', reportTitles), async () => {
   vi.useFakeTimers();
   let resolve;
   const refresh = vi.fn().mockImplementationOnce(() => new Promise(r => { resolve = r; })).mockResolvedValue();

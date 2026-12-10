@@ -20,11 +20,145 @@ public sealed class AuthServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 29, 1, 0, 0, TimeSpan.Zero);
 
-    // UT001-01 verifies both issued tokens and the lifetime of the persisted Android session.
+    [TestMethod]
+    [DataRow(false, DisplayName = "UT207_01_CompleteDeviceLoginAsync_EmailOtp_RevokesLatestSessionOnce")]
+    [DataRow(true, DisplayName = "UT207_02_CompleteDeviceLoginAsync_EmailOtp_RevokesLatestSessionOnce")]
+    public async Task NewMobileLogin_EmailOtpCompletesOnceAndRevokesOnlyLatestSession(bool useGoogle)
+    {
+        // Arrange: Chuẩn bị thiết bị mới và hai phiên cũ, có xác minh OTP.
+        // Act: Gọi CompleteDeviceLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ phiên cũ mới nhất bị thu hồi và OTP chỉ dùng một lần.
+        var user = EnabledUser();
+        user.GoogleSub = "google-user";
+        var devices = new LoginDeviceRepositoryStub();
+        var first = AddMobileDevice(devices, user, "first", Now.AddDays(-2), Now.AddDays(2));
+        var latest = AddMobileDevice(devices, user, "latest", Now.AddDays(-1), Now.AddDays(2));
+        var email = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            emailSender: email, devices: devices, google: new GoogleVerifierStub(new("google-user", user.Email, user.FullName, true, true)),
+            deviceChallenges: new DeviceLoginChallengeStoreStub());
+
+        var required = await Assert.ThrowsExactlyAsync<DeviceLoginVerificationRequiredException>(() => useGoogle
+            ? service.GoogleLoginAsync(new() { IdToken = "verified-by-stub", Platform = "android", DeviceIdentifier = "new" })
+            : service.LoginAsync(MobileLogin(user.Email, "new")));
+        var proof = new DeviceLoginProof(user.AppUserId, required.Verification.VerificationToken);
+
+        Assert.HasCount(2, devices.Devices);
+        Assert.IsNull(await service.GetPendingDeviceLoginAsync(user.AppUserId, first.LoginDeviceId, default));
+        Assert.IsNotNull(await service.GetPendingDeviceLoginAsync(user.AppUserId, latest.LoginDeviceId, default));
+        Assert.IsNull(await service.CompleteDeviceLoginAsync(proof, default));
+        Assert.AreEqual(0, email.SendCallCount);
+
+        await service.SendDeviceLoginOtpAsync(proof, default);
+        Assert.AreEqual(user.Email, email.LastTo);
+        var otp = email.LastOtp;
+        await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
+            service.CompleteDeviceLoginAsync(proof with { Otp = "000000" }, default));
+        Assert.IsNull(latest.RevokedAt);
+        Assert.IsNotNull(await service.CompleteDeviceLoginAsync(proof with { Otp = otp }, default));
+
+        Assert.HasCount(3, devices.Devices);
+        Assert.IsNull(first.RevokedAt);
+        Assert.IsNotNull(latest.RevokedAt);
+        Assert.AreEqual(2, email.SendCallCount);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.CompleteDeviceLoginAsync(proof with { Otp = otp }, default));
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "UT208_01_DecideDeviceLoginAsync_PreviousSession_ControlsNewDevice")]
+    [DataRow(true, DisplayName = "UT208_02_DecideDeviceLoginAsync_PreviousSession_ControlsNewDevice")]
+    public async Task NewMobileLogin_OnlyPreviousSessionCanApproveOrDecline(bool approve)
+    {
+        // Arrange: Chuẩn bị yêu cầu thiết bị mới đang chờ phiên trước phê duyệt.
+        // Act: Gọi DecideDeviceLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh phiên lạ bị từ chối, kết quả của phiên trước được áp dụng.
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        var previous = AddMobileDevice(devices, user, "previous", Now.AddDays(-1), Now.AddDays(2));
+        var email = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            emailSender: email, devices: devices, deviceChallenges: new DeviceLoginChallengeStoreStub());
+        var required = await Assert.ThrowsExactlyAsync<DeviceLoginVerificationRequiredException>(() =>
+            service.LoginAsync(MobileLogin(user.Email, "new")));
+        var pending = await service.GetPendingDeviceLoginAsync(user.AppUserId, previous.LoginDeviceId, default);
+        Assert.IsNotNull(pending);
+        var decision = new DeviceLoginDecision(pending.Id, approve);
+        await Assert.ThrowsExactlyAsync<ConflictException>(() =>
+            service.DecideDeviceLoginAsync(user.AppUserId, Guid.NewGuid(), decision, default));
+        await service.DecideDeviceLoginAsync(user.AppUserId, previous.LoginDeviceId, decision, default);
+        Assert.IsNull(previous.RevokedAt);
+
+        var proof = new DeviceLoginProof(user.AppUserId, required.Verification.VerificationToken);
+        if (approve)
+        {
+            Assert.IsNotNull(await service.CompleteDeviceLoginAsync(proof, default));
+            Assert.IsNotNull(previous.RevokedAt);
+            Assert.AreEqual(1, email.SendCallCount);
+        }
+        else
+        {
+            await Assert.ThrowsExactlyAsync<ConflictException>(() => service.SendDeviceLoginOtpAsync(proof, default));
+            Assert.IsNull(previous.RevokedAt);
+            Assert.HasCount(1, devices.Devices);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true, false, 1, DisplayName = "UT001_06_LoginAsync_NewOrReturningDevice_SendsExpectedEmailCount")]
+    [DataRow(true, true, 0, DisplayName = "UT001_07_LoginAsync_NewOrReturningDevice_SendsExpectedEmailCount")]
+    [DataRow(false, false, 1, DisplayName = "UT001_08_LoginAsync_NewOrReturningDevice_SendsExpectedEmailCount")]
+    public async Task DirectMobileLogin_EmailsForNewOrExpiredDevice(bool known, bool active, int expectedEmails)
+    {
+        // Arrange: Chuẩn bị thiết bị mới, phiên cũ còn hạn hoặc phiên cũ đã hết hạn.
+        // Act: Gọi LoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh đúng mã tài khoản và số email theo từng bộ dữ liệu.
+        var user = EnabledUser();
+        var devices = new LoginDeviceRepositoryStub();
+        if (known)
+            AddMobileDevice(devices, user, "returning", Now.AddDays(-2), active ? Now.AddDays(1) : Now.AddDays(-1));
+        var email = new EmailSenderStub();
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null),
+            new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            emailSender: email, devices: devices, deviceChallenges: new DeviceLoginChallengeStoreStub());
+
+        var session = await service.LoginAsync(MobileLogin(user.Email, "returning"));
+        Assert.AreEqual(user.AppUserId, session.UserId);
+        Assert.AreEqual(expectedEmails, email.SendCallCount);
+    }
+
+    private static LoginRequest MobileLogin(string email, string deviceIdentifier) => new()
+    {
+        Username = email, Password = "valid-password", LoginType = "USER", Platform = "android",
+        DeviceIdentifier = deviceIdentifier
+    };
+
+    private static LoginDevice AddMobileDevice(LoginDeviceRepositoryStub devices, AppUser user, string identifier,
+        DateTimeOffset createdAt, DateTimeOffset expiresAt)
+    {
+        var device = new LoginDevice
+        {
+            LoginDeviceId = Guid.NewGuid(), AppUserId = user.AppUserId, Platform = "android", DeviceIdentifier = identifier,
+            CreatedAt = createdAt.UtcDateTime, LastSeenAt = createdAt.UtcDateTime, ExpiresAt = expiresAt.UtcDateTime
+        };
+        devices.Devices.Add(device);
+        return device;
+    }
+
+    /// <summary>
+    /// Test Case ID: UT001-01. Chức năng: Đăng nhập tài khoản hệ thống.
+    /// Mục đích: Xác minh token và phiên Android được tạo đúng khi thông tin hợp lệ.
+    /// Điều kiện: Tài khoản Customer đang hoạt động và mật khẩu được xác thực.
+    /// Kết quả mong đợi: Trả access/refresh token; lưu bản băm refresh token với hạn 90 ngày.
+    /// Loại kiểm thử: Normal.
+    /// </summary>
     [TestMethod]
     [TestCategory("UT001-01")]
-    public async Task LoginAsync_WithValidUser_IssuesAndPersistsHashedToken()
+    public async Task UT001_01_LoginAsync_ValidMobileCredentials_IssuesAndPersistsTokens()
     {
+        // Arrange: Chuẩn bị Customer hợp lệ, bộ tạo token và kho phiên Android giả lập.
         var user = new AppUser
         {
             AppUserId = Guid.NewGuid(),
@@ -49,6 +183,7 @@ public sealed class AuthServiceTests
             new AccessTokenProviderStub("signed-token", Now.AddDays(7)),
             devices: devices);
 
+        // Act: Đăng nhập từ thiết bị Android đã định danh.
         var response = await service.LoginAsync(new LoginRequest
         {
             Username = user.Email,
@@ -58,6 +193,7 @@ public sealed class AuthServiceTests
             DeviceIdentifier = "device-001"
         });
 
+        // Assert: Kiểm tra phản hồi, bản băm token và thời hạn phiên được lưu.
         Assert.AreEqual("signed-token", response.Token);
         Assert.AreEqual(user.AppUserId, response.UserId);
         Assert.AreEqual(user.Email, response.Email);
@@ -80,11 +216,18 @@ public sealed class AuthServiceTests
         Assert.AreEqual(Now.AddDays(90).UtcDateTime, session.ExpiresAt);
     }
 
-    // UT001-02 verifies a wrong password cannot create a session or issue tokens.
+    /// <summary>
+    /// Test Case ID: UT001-02. Chức năng: Đăng nhập tài khoản hệ thống.
+    /// Mục đích: Xác minh mật khẩu sai không tạo phiên đăng nhập.
+    /// Điều kiện: Customer đang hoạt động nhưng bộ xác thực từ chối mật khẩu.
+    /// Kết quả mong đợi: Báo lỗi xác thực, không cấp token và không lưu thiết bị.
+    /// Loại kiểm thử: Abnormal.
+    /// </summary>
     [TestMethod]
     [TestCategory("UT001-02")]
-    public async Task LoginAsync_WithInvalidPassword_DoesNotIssueToken()
+    public async Task UT001_02_LoginAsync_InvalidPassword_RejectsWithoutIssuingSession()
     {
+        // Arrange: Chuẩn bị tài khoản đang hoạt động và mật khẩu bị từ chối.
         var user = new AppUser
         {
             AppUserId = Guid.NewGuid(),
@@ -105,6 +248,7 @@ public sealed class AuthServiceTests
             tokenProvider,
             devices: devices);
 
+        // Act: Gửi yêu cầu đăng nhập với mật khẩu không chính xác.
         await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() =>
             service.LoginAsync(new LoginRequest
             {
@@ -115,6 +259,7 @@ public sealed class AuthServiceTests
                 DeviceIdentifier = "device-001"
             }));
 
+        // Assert: Không gọi bộ tạo token và không ghi token hoặc phiên thiết bị.
         Assert.AreEqual(0, tokenProvider.CreateCallCount);
         Assert.IsNull(tokenRepository.Added);
         Assert.IsEmpty(devices.Devices);
@@ -122,8 +267,12 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT002-01")]
-    public async Task ChangePasswordAsync_HashesPasswordBeforeSaving()
+    public async Task UT002_01_ChangePasswordAsync_ValidCurrentPassword_HashesAndRevokesSessions()
     {
+        // Mục đích: xác minh đổi mật khẩu với điều kiện mật khẩu cũ hợp lệ.
+        // Arrange: mật khẩu cũ hợp lệ.
+        // Act: đổi mật khẩu.
+        // Assert: hash mới được lưu, phiên và token cũ bị vô hiệu.
         var user = new AppUser
         {
             AppUserId = Guid.NewGuid(),
@@ -199,8 +348,10 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT003-02")]
-    public async Task Logout_RejectsAnotherOwnersDevice()
+    public async Task UT003_02_LogoutAsync_ForeignDevice_RejectsWithoutRevocation()
     {
+        // Mục đích: xác minh LogOut_ForeignDevice_RejectsWithoutRevocation khi ID phiên thuộc người dùng khác.
+        // Arrange: ID phiên thuộc người dùng khác. Act: đăng xuất. Assert: từ chối và không thu hồi phiên nào.
         var actor = EnabledUser();
         var devices = new LoginDeviceRepositoryStub();
         var actorsSession = new LoginDevice
@@ -227,8 +378,10 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT003-03")]
-    public async Task Logout_ExpiredSessionStillSucceedsAndRevokesAtCurrentTime()
+    public async Task UT003_03_LogoutAsync_ExpiredOwnSession_RevokesAtCurrentTime()
     {
+        // Mục đích: xác minh LogOut_ExpiredOwnSession_RevokesAtCurrentTime khi phiên của chính chủ vừa hết hạn.
+        // Arrange: phiên của chính chủ vừa hết hạn. Act: đăng xuất. Assert: trả thành công và ghi thời điểm thu hồi.
         var user = EnabledUser();
         var clock = new TestTimeProvider(Now);
         var devices = new LoginDeviceRepositoryStub();
@@ -262,7 +415,7 @@ public sealed class AuthServiceTests
     // UT004-01 (Normal): an active session belonging to the active user is accepted.
     [TestMethod]
     [TestCategory("UT004-01")]
-    public async Task IsAccessTokenActive_ActiveUserSessionReturnsTrue()
+    public async Task UT004_01_IsAccessTokenActiveAsync_IsAccessTokenActiveActiveUserSessionReturnsTrue_IsAccessTokenActiveActiveUserSessionReturnsTrue()
     {
         var user = EnabledUser();
         var clock = new TestTimeProvider(Now);
@@ -296,7 +449,7 @@ public sealed class AuthServiceTests
     // UT004-02 (Abnormal): a revoked session is rejected independently.
     [TestMethod]
     [TestCategory("UT004-02")]
-    public async Task IsAccessTokenActive_RevokedSessionReturnsFalse()
+    public async Task UT004_02_IsAccessTokenActiveAsync_IsAccessTokenActiveRevokedSessionReturnsFalse_IsAccessTokenActiveRevokedSessionReturnsFalse()
     {
         var user = EnabledUser();
         var clock = new TestTimeProvider(Now);
@@ -329,7 +482,7 @@ public sealed class AuthServiceTests
     // UT004-03 (Abnormal): an expired session is rejected independently.
     [TestMethod]
     [TestCategory("UT004-03")]
-    public async Task IsAccessTokenActive_ExpiredSessionReturnsFalse()
+    public async Task UT004_03_IsAccessTokenActiveAsync_IsAccessTokenActiveExpiredSessionReturnsFalse_IsAccessTokenActiveExpiredSessionReturnsFalse()
     {
         var user = EnabledUser();
         var clock = new TestTimeProvider(Now);
@@ -362,7 +515,7 @@ public sealed class AuthServiceTests
     // UT004-04 (Abnormal): a session owned by another user is rejected independently.
     [TestMethod]
     [TestCategory("UT004-04")]
-    public async Task IsAccessTokenActive_ForeignSessionReturnsFalse()
+    public async Task UT004_04_IsAccessTokenActiveAsync_IsAccessTokenActiveForeignSessionReturnsFalse_IsAccessTokenActiveForeignSessionReturnsFalse()
     {
         var user = EnabledUser();
         var userRepository = new UserRepositoryStub(user);
@@ -397,7 +550,7 @@ public sealed class AuthServiceTests
     // UT004-05 (Boundary): expiry is exclusive, so ExpiresAt == Now is inactive.
     [TestMethod]
     [TestCategory("UT004-05")]
-    public async Task IsAccessTokenActive_ExpiresExactlyNowReturnsFalse()
+    public async Task UT004_05_IsAccessTokenActiveAsync_IsAccessTokenActiveExpiresExactlyNowReturnsFalse_IsAccessTokenActiveExpiresExactlyNowReturnsFalse()
     {
         var user = EnabledUser();
         var clock = new TestTimeProvider(Now);
@@ -427,11 +580,18 @@ public sealed class AuthServiceTests
         Assert.IsFalse(result);
     }
 
-    // UT001-03 verifies suspension prevents issuing a session even with a valid password.
+    /// <summary>
+    /// Test Case ID: UT001-03. Chức năng: Đăng nhập tài khoản hệ thống.
+    /// Mục đích: Xác minh tài khoản bị đình chỉ không thể đăng nhập dù mật khẩu đúng.
+    /// Điều kiện: Customer có trạng thái suspended và bộ xác thực chấp nhận mật khẩu.
+    /// Kết quả mong đợi: Báo AccountDisabledException; không cấp token hay tạo phiên.
+    /// Loại kiểm thử: Abnormal.
+    /// </summary>
     [TestMethod]
     [TestCategory("UT001-03")]
-    public async Task LoginAsync_WithSuspendedAccount_ThrowsAccountDisabled()
+    public async Task UT001_03_LoginAsync_SuspendedAccount_RejectsWithoutIssuingSession()
     {
+        // Arrange: Chuẩn bị tài khoản bị đình chỉ cùng mật khẩu đúng.
         var user = new AppUser
         {
             AppUserId = Guid.NewGuid(),
@@ -451,6 +611,7 @@ public sealed class AuthServiceTests
             tokenProvider,
             devices: devices);
 
+        // Act: Thử đăng nhập trên Android bằng tài khoản đã chuẩn bị.
         await Assert.ThrowsExactlyAsync<AccountDisabledException>(() =>
             service.LoginAsync(new LoginRequest
             {
@@ -460,22 +621,26 @@ public sealed class AuthServiceTests
                 Platform = "android",
                 DeviceIdentifier = "device-001"
             }));
+        // Assert: Không ghi phiên thiết bị và không tạo access token.
         Assert.IsEmpty(devices.Devices);
         Assert.AreEqual(0, tokenProvider.CreateCallCount);
     }
 
     [TestMethod]
-    [DataRow(false, -1, true)]
-    [DataRow(false, 0, false)]
-    [DataRow(false, 1439, false)]
-    [DataRow(false, 1440, true)]
-    [DataRow(true, -1, true)]
-    [DataRow(true, 0, false)]
-    [DataRow(true, 1439, false)]
-    [DataRow(true, 1440, true)]
+    [DataRow(false, -1, true, DisplayName = "UT001_09_LoginAsync_SuspensionWindow_EnforcesBothBoundaries")]
+    [DataRow(false, 0, false, DisplayName = "UT001_10_LoginAsync_SuspensionWindow_EnforcesBothBoundaries")]
+    [DataRow(false, 1439, false, DisplayName = "UT001_11_LoginAsync_SuspensionWindow_EnforcesBothBoundaries")]
+    [DataRow(false, 1440, true, DisplayName = "UT001_12_LoginAsync_SuspensionWindow_EnforcesBothBoundaries")]
+    [DataRow(true, -1, true, DisplayName = "UT094_03_GoogleLoginAsync_SuspensionWindow_EnforcesBothBoundaries")]
+    [DataRow(true, 0, false, DisplayName = "UT094_04_GoogleLoginAsync_SuspensionWindow_EnforcesBothBoundaries")]
+    [DataRow(true, 1439, false, DisplayName = "UT094_05_GoogleLoginAsync_SuspensionWindow_EnforcesBothBoundaries")]
+    [DataRow(true, 1440, true, DisplayName = "UT094_06_GoogleLoginAsync_SuspensionWindow_EnforcesBothBoundaries")]
     public async Task UserLogin_EnforcesScheduledSuspensionAtBothBoundaries(
         bool useGoogle, int minutesFromStart, bool allowed)
     {
+        // Arrange: Chuẩn bị thời điểm sát đầu hoặc cuối khoảng đình chỉ.
+        // Act: Gọi LoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh chỉ cấp phiên ngoài khoảng đình chỉ.
         var user = EnabledUser();
         user.GoogleSub = "google-sub";
         user.SuspendedFrom = Now.UtcDateTime;
@@ -513,11 +678,18 @@ public sealed class AuthServiceTests
         Assert.HasCount(allowed ? 1 : 0, devices.Devices);
     }
 
-    // UT001-04 verifies the validator runs before either account lookup.
+    /// <summary>
+    /// Test Case ID: UT001-04. Chức năng: Đăng nhập tài khoản hệ thống.
+    /// Mục đích: Xác minh mật khẩu rỗng bị chặn trước khi tra cứu tài khoản.
+    /// Điều kiện: Yêu cầu có email nhưng Password là chuỗi rỗng; BR-018.
+    /// Kết quả mong đợi: Báo lỗi validation và không đọc kho USER hoặc STAFF.
+    /// Loại kiểm thử: Abnormal.
+    /// </summary>
     [TestMethod]
     [TestCategory("UT001-04")]
-    public async Task LoginAsync_WithMissingPassword_ThrowsValidationBeforeLookup()
+    public async Task UT001_04_LoginAsync_EmptyPassword_RejectsBeforeAccountLookup()
     {
+        // Arrange: Chuẩn bị hai kho tài khoản giả và yêu cầu thiếu mật khẩu.
         var users = new UserRepositoryStub(null);
         var staffs = new StaffRepositoryStub(null);
         var service = CreateService(
@@ -527,6 +699,7 @@ public sealed class AuthServiceTests
             new PasswordHasherStub(verifyResult: true),
             new AccessTokenProviderStub("signed-token", Now.AddDays(7)));
 
+        // Act: Gửi yêu cầu đăng nhập không có mật khẩu.
         var exception = await Assert.ThrowsExactlyAsync<RequestValidationException>(() =>
             service.LoginAsync(new LoginRequest
             {
@@ -535,6 +708,7 @@ public sealed class AuthServiceTests
                 LoginType = "user"
             }));
 
+        // Assert: Xác minh lỗi cụ thể và cả hai kho đều chưa được truy vấn.
         CollectionAssert.Contains(exception.Errors.ToArray(), "Password is required.");
         Assert.AreEqual(0, users.FirstOrDefaultCallCount);
         Assert.AreEqual(0, staffs.FirstOrDefaultCallCount);
@@ -543,8 +717,10 @@ public sealed class AuthServiceTests
     // UT007-01 (Normal): a valid OTP consumes the challenge and activates the pending account.
     [TestMethod]
     [TestCategory("UT007-01")]
-    public async Task VerifyRegistrationOtp_ValidOtpActivatesPendingAccountAndConsumesToken()
+    public async Task UT007_01_VerifyRegistrationOtpAsync_ValidOtp_ActivatesAndConsumesChallenge()
     {
+        // Mục đích: xác minh RegisterAccount_ValidOtp_ActivatesAndConsumesChallenge khi OTP đúng cho tài khoản pending.
+        // Arrange: OTP đúng cho tài khoản pending. Act: xác minh email. Assert: tài khoản active và token dùng đúng một lần.
         var clock = new TestTimeProvider(Now);
         var userRepository = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -585,8 +761,10 @@ public sealed class AuthServiceTests
     // UT005-02 (Abnormal): an already registered application email is rejected without side effects.
     [TestMethod]
     [TestCategory("UT005-02")]
-    public async Task Registration_WithExistingEmail_ThrowsConflict()
+    public async Task UT005_02_InitiateRegistrationAsync_DuplicateEmail_RejectsWithoutSideEffects()
     {
+        // Mục đích: xác minh RegisterAccount_DuplicateEmail_RejectsWithoutSideEffects khi email đã có tài khoản.
+        // Arrange: email đã có tài khoản. Act: gửi đăng ký. Assert: từ chối và không hash, tạo OTP hay gửi email.
         var existing = new AppUser
         {
             AppUserId = Guid.NewGuid(),
@@ -624,8 +802,10 @@ public sealed class AuthServiceTests
     // UT005-03 (Boundary): a strong password at the exact eight-character minimum is accepted.
     [TestMethod]
     [TestCategory("UT005-03")]
-    public async Task InitiateRegistration_MinimumLengthStrongPasswordCreatesChallenge()
+    public async Task UT005_03_InitiateRegistrationAsync_MinimumStrongPassword_CreatesChallenge()
     {
+        // Mục đích: xác minh RegisterAccount_MinimumStrongPassword_CreatesChallenge khi mật khẩu mạnh đúng tám ký tự.
+        // Arrange: mật khẩu mạnh đúng tám ký tự. Act: gửi đăng ký. Assert: tạo challenge và tài khoản pending.
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
         var passwordHasher = new PasswordHasherStub(verifyResult: true);
@@ -659,7 +839,7 @@ public sealed class AuthServiceTests
     // UT007-02 (Abnormal): one wrong OTP persists one failed attempt without activating the account.
     [TestMethod]
     [TestCategory("UT007-02")]
-    public async Task VerifyRegistrationOtp_WrongOtpIncrementsAttemptWithoutActivatingAccount()
+    public async Task UT007_02_VerifyRegistrationOtpAsync_VerifyRegistrationOtpWrongOtpIncrementsAttemptWithoutActivatingAccount_VerifyRegistrationOtpWrongOtpIncrementsAttemptWithoutActivatingAccount()
     {
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -685,7 +865,7 @@ public sealed class AuthServiceTests
     // UT007-03 (Boundary): the fifth wrong OTP consumes the challenge and blocks the correct OTP.
     [TestMethod]
     [TestCategory("UT007-03")]
-    public async Task VerifyRegistrationOtp_FifthWrongOtpConsumesChallenge()
+    public async Task UT007_03_VerifyRegistrationOtpAsync_VerifyRegistrationOtpFifthWrongOtpConsumesChallenge_VerifyRegistrationOtpFifthWrongOtpConsumesChallenge()
     {
         var userRepository = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -731,7 +911,7 @@ public sealed class AuthServiceTests
     // UT007-04 (Boundary): ExpiresAt is exclusive, so a token expiring exactly now is rejected.
     [TestMethod]
     [TestCategory("UT007-04")]
-    public async Task VerifyRegistrationOtp_ExpiresExactlyNowThrowsWithoutConsumingToken()
+    public async Task UT007_04_VerifyRegistrationOtpAsync_VerifyRegistrationOtpExpiresExactlyNowThrowsWithoutConsumingToken_VerifyRegistrationOtpExpiresExactlyNowThrowsWithoutConsumingToken()
     {
         var clock = new TestTimeProvider(Now);
         var users = new UserRepositoryStub(null);
@@ -757,8 +937,8 @@ public sealed class AuthServiceTests
 
     // UT007-07 (Abnormal): an empty challenge is rejected before account or token lookup.
     [TestMethod]
-    [TestCategory("UT007-07")]
-    public async Task VerifyRegistrationOtp_EmptyChallengeIdThrowsBeforeRepositoryLookup()
+    [TestCategory("UT007-06")]
+    public async Task UT007_06_VerifyRegistrationOtpAsync_VerifyRegistrationOtpEmptyChallengeIdThrowsBeforeRepositoryLookup_VerifyRegistrationOtpEmptyChallengeIdThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -777,8 +957,12 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public void BcryptPasswordHasher_WithMalformedHash_ReturnsFalse()
+    [TestCategory("UT369-01")]
+    public void UT369_01_Verify_MalformedHash_ReturnsFalse()
     {
+        // Arrange: Chuẩn bị hash BCrypt sai định dạng.
+        // Act: Gọi Verify với dữ liệu của từng trường hợp.
+        // Assert: Xác minh bộ so khớp trả false.
         var passwordHasher = new BcryptPasswordHasher();
 
         Assert.IsFalse(passwordHasher.Verify("password", "plain-text-password"));
@@ -839,8 +1023,10 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT003-01")]
-    public async Task Logout_RevokesRotatedSessionButKeepsAnotherDevice()
+    public async Task UT003_01_LogoutAsync_RotatedCurrentSession_RevokesOnlyCurrentDevice()
     {
+        // Mục đích: xác minh LogOut_RotatedCurrentSession_RevokesOnlyCurrentDevice khi hai thiết bị và token của thiết bị đầu đã rotate.
+        // Arrange: hai thiết bị và token của thiết bị đầu đã rotate. Act: đăng xuất thiết bị đầu. Assert: phiên đầu bị thu hồi, thiết bị còn lại tiếp tục hoạt động.
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
         var devices = new LoginDeviceRepositoryStub();
@@ -869,8 +1055,12 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT002-02")]
-    public async Task ChangePassword_WrongCurrentPasswordIsValidationAndKeepsSession()
+    public async Task UT002_02_ChangePasswordAsync_WrongCurrentPassword_PreservesSession()
     {
+        // Mục đích: xác minh đổi mật khẩu với điều kiện mật khẩu cũ không đúng.
+        // Arrange: mật khẩu cũ không đúng.
+        // Act: đổi mật khẩu.
+        // Assert: báo lỗi và giữ mật khẩu, phiên, token cũ.
         var user = EnabledUser();
         var originalUpdatedAt = user.UpdatedAt;
         var userRepository = new UserRepositoryStub(user);
@@ -908,8 +1098,12 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT002-03")]
-    public async Task ChangePassword_EmptyUserIdThrowsBeforeRepositoryLookup()
+    public async Task UT002_03_ChangePasswordAsync_EmptyUserId_RejectsBeforeLookup()
     {
+        // Mục đích: xác minh đổi mật khẩu với điều kiện ID người dùng rỗng.
+        // Arrange: ID người dùng rỗng.
+        // Act: đổi mật khẩu.
+        // Assert: báo lỗi trước mọi truy vấn và thao tác hash.
         var userRepository = new UserRepositoryStub(EnabledUser());
         var staffRepository = new StaffRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -933,8 +1127,12 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT002-04")]
-    public async Task ChangePassword_RevokesAllDevices()
+    public async Task UT002_04_ChangePasswordAsync_MultipleDevices_RevokesAllSessions()
     {
+        // Mục đích: xác minh đổi mật khẩu với điều kiện người dùng đăng nhập trên nhiều thiết bị.
+        // Arrange: người dùng đăng nhập trên nhiều thiết bị.
+        // Act: đổi mật khẩu.
+        // Assert: mọi phiên bị thu hồi và refresh token cũ bị từ chối.
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
         var devices = new LoginDeviceRepositoryStub();
@@ -952,7 +1150,7 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT001-05")]
-    public async Task Login_NormalizesEmailAndLimitsAccountAttempts()
+    public async Task UT001_05_LoginAsync_LoginNormalizesEmailAndLimitsAccountAttempts_LoginNormalizesEmailAndLimitsAccountAttempts()
     {
         var user = EnabledUser();
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
@@ -967,8 +1165,10 @@ public sealed class AuthServiceTests
     // UT008-01 (Normal): an eligible user receives a hashed password-reset OTP and prior reset artifacts are invalidated.
     [TestMethod]
     [TestCategory("UT008-01")]
-    public async Task InitiateForgotPassword_EligibleUserStoresHashedOtpAndSendsEmail()
+    public async Task UT008_01_InitiateForgotPasswordAsync_EligibleUser_SendsHashedOtp()
     {
+        // Mục đích: xác minh ForgotPassword_EligibleUser_SendsHashedOtp khi Customer hợp lệ có token cũ.
+        // Arrange: Customer hợp lệ có token cũ. Act: yêu cầu khôi phục. Assert: OTP mới được hash và token cũ bị vô hiệu.
         var user = EnabledUser();
         var originalStatus = user.Status;
         var originalPasswordHash = user.PasswordHash;
@@ -1017,8 +1217,10 @@ public sealed class AuthServiceTests
     // UT008-02 (Normal): STAFF uses the staff owner field and the same five-minute hashed OTP workflow.
     [TestMethod]
     [TestCategory("UT008-02")]
-    public async Task InitiateForgotPassword_EligibleStaffStoresStaffOwnedHashedOtpAndSendsEmail()
+    public async Task UT008_02_InitiateForgotPasswordAsync_EligibleStaff_SendsOwnedHashedOtp()
     {
+        // Mục đích: xác minh ForgotPassword_EligibleStaff_SendsOwnedHashedOtp khi Staff hợp lệ.
+        // Arrange: Staff hợp lệ. Act: yêu cầu khôi phục. Assert: OTP mới thuộc Staff và email được gửi.
         var staff = new Staff
         {
             StaffId = Guid.NewGuid(), Email = "staff@example.com", FullName = "Staff",
@@ -1052,7 +1254,7 @@ public sealed class AuthServiceTests
     // UT008-04 (Abnormal): an ineligible owner returns the same generic success without token or email side effects.
     [TestMethod]
     [TestCategory("UT008-04")]
-    public async Task InitiateForgotPassword_SuspendedUserReturnsWithoutTokenOrEmail()
+    public async Task UT008_04_InitiateForgotPasswordAsync_InitiateForgotPasswordSuspendedUserReturnsWithoutTokenOrEmail_InitiateForgotPasswordSuspendedUserReturnsWithoutTokenOrEmail()
     {
         var user = EnabledUser();
         user.Status = "suspended";
@@ -1073,7 +1275,7 @@ public sealed class AuthServiceTests
     // UT008-05 (Boundary): persisted cooldown suppresses a resend at 59 seconds even with a fresh memory cache.
     [TestMethod]
     [TestCategory("UT008-05")]
-    public async Task InitiateForgotPassword_OneSecondBeforePersistentCooldownReturnsWithoutChanges()
+    public async Task UT008_05_InitiateForgotPasswordAsync_InitiateForgotPasswordOneSecondBeforePersistentCooldownReturnsWithoutChanges_InitiateForgotPasswordOneSecondBeforePersistentCooldownReturnsWithoutChanges()
     {
         var user = EnabledUser();
         var clock = new TestTimeProvider(Now);
@@ -1103,8 +1305,8 @@ public sealed class AuthServiceTests
 
     // UT008-07 (Abnormal): an unsupported login type is rejected before repository and email operations.
     [TestMethod]
-    [TestCategory("UT008-07")]
-    public async Task InitiateForgotPassword_UnsupportedLoginTypeThrowsBeforeRepositoryLookup()
+    [TestCategory("UT008-06")]
+    public async Task UT008_06_InitiateForgotPasswordAsync_InitiateForgotPasswordUnsupportedLoginTypeThrowsBeforeRepositoryLookup_InitiateForgotPasswordUnsupportedLoginTypeThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
         var staffs = new StaffRepositoryStub(null);
@@ -1125,8 +1327,8 @@ public sealed class AuthServiceTests
 
     // UT008-09 (Abnormal): malformed email is rejected before rate-limit reservation or repository lookup.
     [TestMethod]
-    [TestCategory("UT008-09")]
-    public async Task InitiateForgotPassword_InvalidEmailThrowsBeforeRepositoryLookup()
+    [TestCategory("UT008-08")]
+    public async Task UT008_08_InitiateForgotPasswordAsync_InitiateForgotPasswordInvalidEmailThrowsBeforeRepositoryLookup_InitiateForgotPasswordInvalidEmailThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
         var staffs = new StaffRepositoryStub(null);
@@ -1147,8 +1349,8 @@ public sealed class AuthServiceTests
 
     // UT009-04 (Boundary): the fifth wrong OTP consumes the challenge and blocks the correct OTP.
     [TestMethod]
-    [TestCategory("UT009-04")]
-    public async Task VerifyForgotPasswordOtp_FifthWrongOtpConsumesChallenge()
+    [TestCategory("UT009-05")]
+    public async Task UT009_05_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpFifthWrongOtpConsumesChallenge_VerifyForgotPasswordOtpFifthWrongOtpConsumesChallenge()
     {
         var sender = new EmailSenderStub();
         var tokens = new AuthTokenRepositoryStub();
@@ -1176,8 +1378,10 @@ public sealed class AuthServiceTests
     // UT010-01 (Normal): a valid USER reset updates the password, consumes tokens, and revokes only that user's sessions.
     [TestMethod]
     [TestCategory("UT010-01")]
-    public async Task ResetPassword_ValidUserRequestUpdatesPasswordConsumesTokensAndRevokesSessions()
+    public async Task UT010_01_ResetPasswordAsync_ValidResetToken_UpdatesPasswordAndRevokesSessions()
     {
+        // Mục đích: xác minh ForgotPassword_ValidResetToken_UpdatesPasswordAndRevokesSessions khi OTP và reset token đúng của Customer.
+        // Arrange: OTP và reset token đúng của Customer. Act: đặt mật khẩu mới. Assert: hash mới được lưu, token dùng một lần và chỉ phiên của chủ bị thu hồi.
         var user = EnabledUser();
         var sender = new EmailSenderStub();
         var tokens = new AuthTokenRepositoryStub();
@@ -1227,7 +1431,7 @@ public sealed class AuthServiceTests
     // UT010-03 (Abnormal): a weak password is rejected before account, token, or session operations.
     [TestMethod]
     [TestCategory("UT010-03")]
-    public async Task ResetPassword_WeakPasswordThrowsWithoutSideEffects()
+    public async Task UT010_03_ResetPasswordAsync_ResetPasswordWeakPasswordThrowsWithoutSideEffects_ResetPasswordWeakPasswordThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
         var users = new UserRepositoryStub(user);
@@ -1256,7 +1460,7 @@ public sealed class AuthServiceTests
     // UT010-04 (Abnormal): mismatched password confirmation is rejected before side effects.
     [TestMethod]
     [TestCategory("UT010-04")]
-    public async Task ResetPassword_MismatchedConfirmationThrowsWithoutSideEffects()
+    public async Task UT010_04_ResetPasswordAsync_ResetPasswordMismatchedConfirmationThrowsWithoutSideEffects_ResetPasswordMismatchedConfirmationThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
         var users = new UserRepositoryStub(user);
@@ -1285,7 +1489,7 @@ public sealed class AuthServiceTests
     // UT010-05 (Abnormal): an unknown reset token is rejected without password or session changes.
     [TestMethod]
     [TestCategory("UT010-05")]
-    public async Task ResetPassword_UnknownTokenThrowsWithoutSideEffects()
+    public async Task UT010_05_ResetPasswordAsync_ResetPasswordUnknownTokenThrowsWithoutSideEffects_ResetPasswordUnknownTokenThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
@@ -1313,7 +1517,7 @@ public sealed class AuthServiceTests
     // UT010-06 (Abnormal): a consumed reset token cannot be reused.
     [TestMethod]
     [TestCategory("UT010-06")]
-    public async Task ResetPassword_ConsumedTokenCannotBeReused()
+    public async Task UT010_06_ResetPasswordAsync_ResetPasswordConsumedTokenCannotBeReused_ResetPasswordConsumedTokenCannotBeReused()
     {
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
@@ -1347,7 +1551,7 @@ public sealed class AuthServiceTests
     // UT010-07 (Abnormal): a reset token owned by another account is rejected.
     [TestMethod]
     [TestCategory("UT010-07")]
-    public async Task ResetPassword_ForeignOwnersTokenThrowsWithoutSideEffects()
+    public async Task UT010_07_ResetPasswordAsync_ResetPasswordForeignOwnersTokenThrowsWithoutSideEffects_ResetPasswordForeignOwnersTokenThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
@@ -1374,7 +1578,7 @@ public sealed class AuthServiceTests
     // UT010-08 (Boundary): ExpiresAt is exclusive, so a reset token expiring exactly now is rejected.
     [TestMethod]
     [TestCategory("UT010-08")]
-    public async Task ResetPassword_TokenExpiresExactlyNowThrowsWithoutSideEffects()
+    public async Task UT010_08_ResetPasswordAsync_ResetPasswordTokenExpiresExactlyNowThrowsWithoutSideEffects_ResetPasswordTokenExpiresExactlyNowThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
@@ -1401,7 +1605,7 @@ public sealed class AuthServiceTests
     // UT010-09 (Boundary): a strong password at the exact eight-character minimum is accepted.
     [TestMethod]
     [TestCategory("UT010-09")]
-    public async Task ResetPassword_MinimumLengthStrongPasswordSucceeds()
+    public async Task UT010_09_ResetPasswordAsync_ResetPasswordMinimumLengthStrongPasswordSucceeds_ResetPasswordMinimumLengthStrongPasswordSucceeds()
     {
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
@@ -1429,7 +1633,7 @@ public sealed class AuthServiceTests
     // UT010-10 (Abnormal): an ineligible account is rejected before token consumption.
     [TestMethod]
     [TestCategory("UT010-10")]
-    public async Task ResetPassword_SuspendedAccountThrowsWithoutSideEffects()
+    public async Task UT010_10_ResetPasswordAsync_ResetPasswordSuspendedAccountThrowsWithoutSideEffects_ResetPasswordSuspendedAccountThrowsWithoutSideEffects()
     {
         var user = EnabledUser();
         user.Status = "suspended";
@@ -1458,7 +1662,7 @@ public sealed class AuthServiceTests
     // UT006-02 (Abnormal): resend before the 60-second cooldown is rejected without side effects.
     [TestMethod]
     [TestCategory("UT006-02")]
-    public async Task ResendRegistrationOtp_BeforeCooldownThrowsRateLimitWithoutChanges()
+    public async Task UT006_02_ResendRegistrationOtpAsync_ResendRegistrationOtpBeforeCooldownThrowsRateLimitWithoutChanges_ResendRegistrationOtpBeforeCooldownThrowsRateLimitWithoutChanges()
     {
         var clock = new TestTimeProvider(Now);
         var sender = new EmailSenderStub();
@@ -1492,7 +1696,7 @@ public sealed class AuthServiceTests
     // UT006-03 (Boundary): exactly 60 seconds satisfies both cooldown comparisons.
     [TestMethod]
     [TestCategory("UT006-03")]
-    public async Task ResendRegistrationOtp_AtExactCooldownBoundaryRefreshesExistingChallenge()
+    public async Task UT006_03_ResendRegistrationOtpAsync_ResendRegistrationOtpAtExactCooldownBoundaryRefreshesExistingChallenge_ResendRegistrationOtpAtExactCooldownBoundaryRefreshesExistingChallenge()
     {
         var clock = new TestTimeProvider(Now);
         var sender = new EmailSenderStub();
@@ -1526,8 +1730,8 @@ public sealed class AuthServiceTests
 
     // UT006-05 (Boundary): the persisted token enforces cooldown even when the in-memory limiter is cold.
     [TestMethod]
-    [TestCategory("UT006-05")]
-    public async Task ResendRegistrationOtp_OneSecondBeforePersistentCooldownBoundaryThrowsRateLimit()
+    [TestCategory("UT006-04")]
+    public async Task UT006_04_ResendRegistrationOtpAsync_ResendRegistrationOtpOneSecondBeforePersistentCooldownBoundaryThrowsRateLimit_ResendRegistrationOtpOneSecondBeforePersistentCooldownBoundaryThrowsRateLimit()
     {
         var clock = new TestTimeProvider(Now);
         var sender = new EmailSenderStub();
@@ -1569,8 +1773,8 @@ public sealed class AuthServiceTests
 
     // UT006-06 (Abnormal): an empty challenge is rejected before any repository or email dependency is used.
     [TestMethod]
-    [TestCategory("UT006-06")]
-    public async Task ResendRegistrationOtp_EmptyChallengeIdThrowsBeforeRepositoryLookup()
+    [TestCategory("UT006-05")]
+    public async Task UT006_05_ResendRegistrationOtpAsync_ResendRegistrationOtpEmptyChallengeIdThrowsBeforeRepositoryLookup_ResendRegistrationOtpEmptyChallengeIdThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -1592,8 +1796,8 @@ public sealed class AuthServiceTests
 
     // UT006-07 (Abnormal): a completed account cannot receive another registration OTP.
     [TestMethod]
-    [TestCategory("UT006-07")]
-    public async Task ResendRegistrationOtp_VerifiedAccountThrowsWithoutTokenOrEmailChanges()
+    [TestCategory("UT006-06")]
+    public async Task UT006_06_ResendRegistrationOtpAsync_ResendRegistrationOtpVerifiedAccountThrowsWithoutTokenOrEmailChanges_ResendRegistrationOtpVerifiedAccountThrowsWithoutTokenOrEmailChanges()
     {
         var user = EnabledUser();
         user.EmailVerifiedAt = Now.UtcDateTime;
@@ -1633,8 +1837,8 @@ public sealed class AuthServiceTests
 
     // UT006-08 (Abnormal): token mutation is observable before a delivery failure is propagated.
     [TestMethod]
-    [TestCategory("UT006-08")]
-    public async Task ResendRegistrationOtp_EmailDeliveryFailurePropagatesAfterTokenUpdate()
+    [TestCategory("UT006-07")]
+    public async Task UT006_07_ResendRegistrationOtpAsync_ResendRegistrationOtpEmailDeliveryFailurePropagatesAfterTokenUpdate_ResendRegistrationOtpEmailDeliveryFailurePropagatesAfterTokenUpdate()
     {
         var user = new AppUser
         {
@@ -1685,8 +1889,10 @@ public sealed class AuthServiceTests
     // UT005-01 (Normal): a valid request creates a pending account, HMAC OTP challenge, and verification email.
     [TestMethod]
     [TestCategory("UT005-01")]
-    public async Task InitiateRegistration_ValidRequestCreatesPendingAccountAndSendsHmacOtp()
+    public async Task UT005_01_InitiateRegistrationAsync_ValidDetails_CreatesPendingChallenge()
     {
+        // Mục đích: xác minh RegisterAccount_ValidDetails_CreatesPendingChallenge khi thông tin đăng ký hợp lệ.
+        // Arrange: thông tin đăng ký hợp lệ. Act: gửi đăng ký. Assert: tài khoản pending, OTP hash và email xác minh được tạo.
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
         var sender = new EmailSenderStub();
@@ -1716,7 +1922,7 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT005-04")]
-    public async Task InitiateRegistration_DeliveryFailureKeepsAccountPendingAndRetainsCooldown()
+    public async Task UT005_04_InitiateRegistrationAsync_InitiateRegistrationDeliveryFailureKeepsAccountPendingAndRetainsCooldown_InitiateRegistrationDeliveryFailureKeepsAccountPendingAndRetainsCooldown()
     {
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -1741,8 +1947,8 @@ public sealed class AuthServiceTests
 
     // UT007-06 (Abnormal): an activated account cannot verify the consumed registration challenge again.
     [TestMethod]
-    [TestCategory("UT007-06")]
-    public async Task VerifyRegistrationOtp_ActivatedAccountCannotReuseConsumedChallenge()
+    [TestCategory("UT007-05")]
+    public async Task UT007_05_VerifyRegistrationOtpAsync_VerifyRegistrationOtpActivatedAccountCannotReuseConsumedChallenge_VerifyRegistrationOtpActivatedAccountCannotReuseConsumedChallenge()
     {
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -1770,8 +1976,8 @@ public sealed class AuthServiceTests
 
     // UT009-05 (Boundary): ExpiresAt is exclusive, so an OTP expiring exactly now is rejected.
     [TestMethod]
-    [TestCategory("UT009-05")]
-    public async Task VerifyForgotPasswordOtp_ExpiresExactlyNowThrowsWithoutConsumingOtp()
+    [TestCategory("UT009-06")]
+    public async Task UT009_06_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpExpiresExactlyNowThrowsWithoutConsumingOtp_VerifyForgotPasswordOtpExpiresExactlyNowThrowsWithoutConsumingOtp()
     {
         var clock = new TestTimeProvider(Now);
         var sender = new EmailSenderStub();
@@ -1789,8 +1995,8 @@ public sealed class AuthServiceTests
 
     // UT009-01 (Normal): a valid USER OTP is consumed and exchanged for a hashed 15-minute reset token.
     [TestMethod]
-    [TestCategory("UT009-01")]
-    public async Task VerifyForgotPasswordOtp_ValidUserOtpReturnsHashedResetToken()
+    [TestCategory("UT009-02")]
+    public async Task UT009_02_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpValidUserOtpReturnsHashedResetToken_VerifyForgotPasswordOtpValidUserOtpReturnsHashedResetToken()
     {
         var user = EnabledUser();
         var sender = new EmailSenderStub();
@@ -1828,8 +2034,8 @@ public sealed class AuthServiceTests
 
     // UT009-02 (Normal): a valid STAFF OTP creates a staff-owned hashed reset token.
     [TestMethod]
-    [TestCategory("UT009-02")]
-    public async Task VerifyForgotPasswordOtp_ValidStaffOtpReturnsStaffOwnedHashedResetToken()
+    [TestCategory("UT009-03")]
+    public async Task UT009_03_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpValidStaffOtpReturnsStaffOwnedHashedResetToken_VerifyForgotPasswordOtpValidStaffOtpReturnsStaffOwnedHashedResetToken()
     {
         var staff = new Staff
         {
@@ -1868,8 +2074,8 @@ public sealed class AuthServiceTests
 
     // UT009-03 (Abnormal): one wrong OTP persists one failed attempt without issuing a reset token.
     [TestMethod]
-    [TestCategory("UT009-03")]
-    public async Task VerifyForgotPasswordOtp_WrongOtpIncrementsAttemptWithoutIssuingResetToken()
+    [TestCategory("UT009-04")]
+    public async Task UT009_04_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpWrongOtpIncrementsAttemptWithoutIssuingResetToken_VerifyForgotPasswordOtpWrongOtpIncrementsAttemptWithoutIssuingResetToken()
     {
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
@@ -1892,8 +2098,8 @@ public sealed class AuthServiceTests
 
     // UT009-06 (Abnormal): a consumed OTP cannot create another reset token.
     [TestMethod]
-    [TestCategory("UT009-06")]
-    public async Task VerifyForgotPasswordOtp_ConsumedOtpCannotBeReused()
+    [TestCategory("UT009-07")]
+    public async Task UT009_07_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpConsumedOtpCannotBeReused_VerifyForgotPasswordOtpConsumedOtpCannotBeReused()
     {
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
@@ -1920,8 +2126,8 @@ public sealed class AuthServiceTests
 
     // UT009-07 (Abnormal): an unknown owner receives the generic OTP error without token access.
     [TestMethod]
-    [TestCategory("UT009-07")]
-    public async Task VerifyForgotPasswordOtp_UnknownEmailThrowsWithoutTokenChanges()
+    [TestCategory("UT009-08")]
+    public async Task UT009_08_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpUnknownEmailThrowsWithoutTokenChanges_VerifyForgotPasswordOtpUnknownEmailThrowsWithoutTokenChanges()
     {
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -1938,8 +2144,8 @@ public sealed class AuthServiceTests
 
     // UT009-08 (Abnormal): invalid OTP format is rejected before owner or token lookup.
     [TestMethod]
-    [TestCategory("UT009-08")]
-    public async Task VerifyForgotPasswordOtp_InvalidOtpFormatThrowsBeforeRepositoryLookup()
+    [TestCategory("UT009-09")]
+    public async Task UT009_09_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpInvalidOtpFormatThrowsBeforeRepositoryLookup_VerifyForgotPasswordOtpInvalidOtpFormatThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(EnabledUser());
         var tokens = new AuthTokenRepositoryStub();
@@ -1957,8 +2163,8 @@ public sealed class AuthServiceTests
 
     // UT009-09 (Abnormal): an ineligible account is rejected inside the transaction before OTP consumption.
     [TestMethod]
-    [TestCategory("UT009-09")]
-    public async Task VerifyForgotPasswordOtp_SuspendedAccountThrowsWithoutConsumingOtp()
+    [TestCategory("UT009-10")]
+    public async Task UT009_10_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpSuspendedAccountThrowsWithoutConsumingOtp_VerifyForgotPasswordOtpSuspendedAccountThrowsWithoutConsumingOtp()
     {
         var user = EnabledUser();
         user.Status = "suspended";
@@ -1986,8 +2192,8 @@ public sealed class AuthServiceTests
 
     // UT009-10 (Abnormal): unsupported login type is rejected before owner and token lookup.
     [TestMethod]
-    [TestCategory("UT009-10")]
-    public async Task VerifyForgotPasswordOtp_UnsupportedLoginTypeThrowsBeforeRepositoryLookup()
+    [TestCategory("UT009-11")]
+    public async Task UT009_11_VerifyForgotPasswordOtpAsync_VerifyForgotPasswordOtpUnsupportedLoginTypeThrowsBeforeRepositoryLookup_VerifyForgotPasswordOtpUnsupportedLoginTypeThrowsBeforeRepositoryLookup()
     {
         var users = new UserRepositoryStub(null);
         var staffs = new StaffRepositoryStub(null);
@@ -2008,7 +2214,7 @@ public sealed class AuthServiceTests
     // UT006-01 (Normal): a valid resend after the cooldown refreshes the persisted challenge and sends a new OTP.
     [TestMethod]
     [TestCategory("UT006-01")]
-    public async Task ResendRegistrationOtp_AfterCooldownRefreshesExistingChallenge()
+    public async Task UT006_01_ResendRegistrationOtpAsync_ResendRegistrationOtpAfterCooldownRefreshesExistingChallenge_ResendRegistrationOtpAfterCooldownRefreshesExistingChallenge()
     {
         var clock = new TestTimeProvider(Now);
         var sender = new EmailSenderStub();
@@ -2047,7 +2253,7 @@ public sealed class AuthServiceTests
     // UT011-01 (Normal): a valid USER refresh rotates only the selected session and preserves its absolute expiry.
     [TestMethod]
     [TestCategory("UT011-01")]
-    public async Task RefreshToken_ValidUserRotatesRefreshTokenAndPreservesSessionExpiry()
+    public async Task UT011_01_RefreshTokenAsync_RefreshTokenValidUserRotatesRefreshTokenAndPreservesSessionExpiry_RefreshTokenValidUserRotatesRefreshTokenAndPreservesSessionExpiry()
     {
         const string refreshToken = "user-refresh-token";
         var user = EnabledUser();
@@ -2090,7 +2296,7 @@ public sealed class AuthServiceTests
     // UT011-02 (Normal): a valid STAFF refresh uses the staff owner branch and rotates the staff session.
     [TestMethod]
     [TestCategory("UT011-02")]
-    public async Task RefreshToken_ValidStaffRotatesRefreshTokenAndReturnsStaffIdentity()
+    public async Task UT011_02_RefreshTokenAsync_RefreshTokenValidStaffRotatesRefreshTokenAndReturnsStaffIdentity_RefreshTokenValidStaffRotatesRefreshTokenAndReturnsStaffIdentity()
     {
         const string refreshToken = "staff-refresh-token";
         var staff = new Staff
@@ -2131,7 +2337,7 @@ public sealed class AuthServiceTests
     // UT011-03 (Abnormal): whitespace is rejected before hashing or repository lookup.
     [TestMethod]
     [TestCategory("UT011-03")]
-    public async Task RefreshToken_WhitespaceTokenThrowsBeforeRepositoryLookup()
+    public async Task UT011_03_RefreshTokenAsync_RefreshTokenWhitespaceTokenThrowsBeforeRepositoryLookup_RefreshTokenWhitespaceTokenThrowsBeforeRepositoryLookup()
     {
         var devices = new LoginDeviceRepositoryStub();
         var provider = new AccessTokenProviderStub("access", Now.AddMinutes(15));
@@ -2151,7 +2357,7 @@ public sealed class AuthServiceTests
     // UT011-04 (Abnormal): an unknown opaque refresh token cannot rotate any session.
     [TestMethod]
     [TestCategory("UT011-04")]
-    public async Task RefreshToken_UnknownTokenThrowsWithoutSessionChanges()
+    public async Task UT011_04_RefreshTokenAsync_RefreshTokenUnknownTokenThrowsWithoutSessionChanges_RefreshTokenUnknownTokenThrowsWithoutSessionChanges()
     {
         var user = EnabledUser();
         var devices = new LoginDeviceRepositoryStub();
@@ -2178,7 +2384,7 @@ public sealed class AuthServiceTests
     // UT011-05 (Abnormal): a revoked session is rejected without rotating its token.
     [TestMethod]
     [TestCategory("UT011-05")]
-    public async Task RefreshToken_RevokedSessionThrowsWithoutRotation()
+    public async Task UT011_05_RefreshTokenAsync_RefreshTokenRevokedSessionThrowsWithoutRotation_RefreshTokenRevokedSessionThrowsWithoutRotation()
     {
         const string refreshToken = "revoked-refresh-token";
         var user = EnabledUser();
@@ -2207,7 +2413,7 @@ public sealed class AuthServiceTests
     // UT011-06 (Abnormal): a disabled owner cannot use an otherwise valid refresh session.
     [TestMethod]
     [TestCategory("UT011-06")]
-    public async Task RefreshToken_DisabledAccountThrowsWithoutRotation()
+    public async Task UT011_06_RefreshTokenAsync_RefreshTokenDisabledAccountThrowsWithoutRotation_RefreshTokenDisabledAccountThrowsWithoutRotation()
     {
         const string refreshToken = "disabled-owner-refresh-token";
         var user = EnabledUser();
@@ -2237,7 +2443,7 @@ public sealed class AuthServiceTests
     // UT011-07 (Abnormal): the previous token is no longer accepted after rotation.
     [TestMethod]
     [TestCategory("UT011-07")]
-    public async Task RefreshToken_RotatedTokenCannotBeReused()
+    public async Task UT011_07_RefreshTokenAsync_RefreshTokenRotatedTokenCannotBeReused_RefreshTokenRotatedTokenCannotBeReused()
     {
         const string refreshToken = "single-use-refresh-token";
         var user = EnabledUser();
@@ -2267,7 +2473,7 @@ public sealed class AuthServiceTests
     // UT011-08 (Boundary): expiry is exclusive, so ExpiresAt == Now is rejected.
     [TestMethod]
     [TestCategory("UT011-08")]
-    public async Task RefreshToken_ExpiresExactlyNowThrowsWithoutRotation()
+    public async Task UT011_08_RefreshTokenAsync_RefreshTokenExpiresExactlyNowThrowsWithoutRotation_RefreshTokenExpiresExactlyNowThrowsWithoutRotation()
     {
         const string refreshToken = "boundary-refresh-token";
         var user = EnabledUser();
@@ -2297,7 +2503,7 @@ public sealed class AuthServiceTests
     // UT011-09 (Abnormal): a session whose owner no longer exists cannot be refreshed.
     [TestMethod]
     [TestCategory("UT011-09")]
-    public async Task RefreshToken_MissingOwnerThrowsWithoutRotation()
+    public async Task UT011_09_RefreshTokenAsync_RefreshTokenMissingOwnerThrowsWithoutRotation_RefreshTokenMissingOwnerThrowsWithoutRotation()
     {
         const string refreshToken = "missing-owner-refresh-token";
         var devices = new LoginDeviceRepositoryStub();
@@ -2326,7 +2532,7 @@ public sealed class AuthServiceTests
     // UT011-10 (Abnormal): concurrent reuse allows one atomic rotation and rejects the competing request.
     [TestMethod]
     [TestCategory("UT011-10")]
-    public async Task ConcurrentRefresh_AllowsOnlyOneRotationAndPreservesAbsoluteExpiry()
+    public async Task UT011_10_RefreshTokenAsync_ConcurrentRefreshAllowsOnlyOneRotationAndPreservesAbsoluteExpiry_ConcurrentRefreshAllowsOnlyOneRotationAndPreservesAbsoluteExpiry()
     {
         var user = EnabledUser();
         var devices = new LoginDeviceRepositoryStub();
@@ -2357,7 +2563,7 @@ public sealed class AuthServiceTests
     // UT010-02 (Normal): a valid STAFF reset updates staff fields and revokes only staff-owned sessions.
     [TestMethod]
     [TestCategory("UT010-02")]
-    public async Task ResetPassword_ValidStaffRequestUpdatesPasswordAndRevokesStaffSessions()
+    public async Task UT010_02_ResetPasswordAsync_ResetPasswordValidStaffRequestUpdatesPasswordAndRevokesStaffSessions_ResetPasswordValidStaffRequestUpdatesPasswordAndRevokesStaffSessions()
     {
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@example.com", FullName = "Staff", Position = "Dispatcher", Status = "active", PasswordHash = "hash", MustChangePassword = true };
         var tokens = new AuthTokenRepositoryStub();
@@ -2400,10 +2606,13 @@ public sealed class AuthServiceTests
 
     // UT006-04 / UT007-05 (Abnormal): a stale challenge cannot replace or consume the latest registration OTP.
     [TestMethod]
-    [TestCategory("UT006-04")]
-    [TestCategory("UT007-05")]
-    public async Task ReRegistration_BindsUpdatedPasswordToNewChallengeOnly()
+    // Thiết kế nghiệm thu: UTD-01.01-01, UTD-01.01-02.
+    [TestCategory("UT005-06")]
+    public async Task UT005_06_InitiateRegistrationAsync_StaleChallenge_PreservesLatestChallenge()
     {
+        // Arrange: Chuẩn bị đăng ký lại để tạo thử thách mới.
+        // Act: Gọi InitiateRegistrationAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh OTP cũ không sửa thử thách mới và chỉ OTP mới kích hoạt tài khoản.
         var clock = new TestTimeProvider(Now);
         var sender = new EmailSenderStub();
         var tokens = new AuthTokenRepositoryStub();
@@ -2418,6 +2627,7 @@ public sealed class AuthServiceTests
         var currentHash = currentToken.TokenHash;
         var currentCreatedAt = currentToken.CreatedAt;
         var currentExpiresAt = currentToken.ExpiresAt;
+        var sentBeforeVerification = sender.SendCallCount;
         var verificationException = await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.VerifyRegistrationOtpAsync(
             new VerifyOtpRequest { Email = "new@example.com", Otp = sender.LastOtp, ChallengeId = old.ChallengeId }));
         Assert.AreEqual("OTP expired or invalid email.", verificationException.Message);
@@ -2428,6 +2638,7 @@ public sealed class AuthServiceTests
         Assert.AreEqual(currentExpiresAt, currentToken.ExpiresAt);
         Assert.IsNull(currentToken.UsedAt);
         Assert.AreEqual(0, currentToken.AttemptCount);
+        Assert.AreEqual(sentBeforeVerification, sender.SendCallCount);
         clock.Advance(TimeSpan.FromSeconds(60));
         var latest = tokens.Tokens.Last();
         var tokenCount = tokens.Tokens.Count;
@@ -2458,8 +2669,12 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT002-05")]
-    public async Task ChangePassword_FiveWrongGuessesLockForFiveMinutes()
+    public async Task UT002_05_ChangePasswordAsync_FiveWrongGuesses_LocksForFiveMinutes()
     {
+        // Mục đích: xác minh đổi mật khẩu qua mốc khóa với điều kiện năm lần nhập sai mật khẩu cũ.
+        // Arrange: năm lần nhập sai mật khẩu cũ.
+        // Act: đổi mật khẩu qua mốc khóa.
+        // Assert: khóa năm phút rồi cho thử lại; hash cũ không đổi.
         var user = EnabledUser();
         var clock = new TestTimeProvider(Now);
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(), new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), timeProvider: clock);
@@ -2476,8 +2691,8 @@ public sealed class AuthServiceTests
 
     // UT008-06 (Boundary): the fifth send is allowed, while the sixth is locked for ten minutes.
     [TestMethod]
-    [TestCategory("UT008-06")]
-    public async Task ForgotPassword_FifthCodeUsableAndSuccessClearsSendLock()
+    [TestCategory("UT009-01")]
+    public async Task UT009_01_VerifyForgotPasswordOtpAsync_ForgotPasswordFifthCodeUsableAndSuccessClearsSendLock_ForgotPasswordFifthCodeUsableAndSuccessClearsSendLock()
     {
         var user = EnabledUser();
         var clock = new TestTimeProvider(Now);
@@ -2504,7 +2719,7 @@ public sealed class AuthServiceTests
     // UT008-03 (Abnormal): unknown email follows the same send limit while revealing no account existence.
     [TestMethod]
     [TestCategory("UT008-03")]
-    public async Task UnknownEmail_HasSameFiveSendLimitAndTenMinuteUnlock()
+    public async Task UT008_03_InitiateForgotPasswordAsync_UnknownEmailHasSameFiveSendLimitAndTenMinuteUnlock_UnknownEmailHasSameFiveSendLimitAndTenMinuteUnlock()
     {
         var clock = new TestTimeProvider(Now);
         var sender = new EmailSenderStub();
@@ -2525,8 +2740,12 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public void PasswordValidators_ShareRulesAndPreserveSpaces()
+    [TestCategory("UT349-01")]
+    public void UT349_01_IsStrong_SharedRules_PreservesPermittedSpaces()
     {
+        // Arrange: Chuẩn bị mật khẩu mạnh có khoảng trắng và hai ví dụ mật khẩu yếu.
+        // Act: Gọi IsStrong với dữ liệu của từng trường hợp.
+        // Assert: Xác minh ba validator dùng chính sách mạnh nhất quán.
         new RegisterRequestValidator().ValidateAndThrow(new RegisterRequest { FullName = "User", Email = "u@example.com", Phone = "0912345678", Password = " Aa1! xyz " });
         new ChangePasswordRequestValidator().ValidateAndThrow(new ChangePasswordRequest { OldPassword = "old", NewPassword = " Aa1! xyz ", ConfirmPassword = " Aa1! xyz " });
         new ResetPasswordRequestValidator().ValidateAndThrow(new ResetPasswordRequest { ResetToken = "token", NewPassword = " Aa1! xyz ", ConfirmPassword = " Aa1! xyz " });
@@ -2536,8 +2755,8 @@ public sealed class AuthServiceTests
 
     // UT008-08 (Abnormal): delivery failure is hidden after token persistence and produces one warning log.
     [TestMethod]
-    [TestCategory("UT008-08")]
-    public async Task InitiateForgotPassword_EmailDeliveryFailureKeepsGenericSuccessAndLogsWarning()
+    [TestCategory("UT008-07")]
+    public async Task UT008_07_InitiateForgotPasswordAsync_InitiateForgotPasswordEmailDeliveryFailureKeepsGenericSuccessAndLogsWarning_InitiateForgotPasswordEmailDeliveryFailureKeepsGenericSuccessAndLogsWarning()
     {
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
@@ -2562,8 +2781,12 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task InitiateForgotPassword_UnconfiguredEmailReturnsUnavailableBeforeAccountLookup()
+    [TestCategory("UT008-09")]
+    public async Task UT008_09_InitiateForgotPasswordAsync_EmailUnconfigured_RejectsBeforeToken()
     {
+        // Arrange: Chuẩn bị dịch vụ gửi email chưa cấu hình.
+        // Act: Gọi InitiateForgotPasswordAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh báo không khả dụng và không tạo token hay gửi email.
         var user = EnabledUser();
         var tokens = new AuthTokenRepositoryStub();
         var sender = new EmailSenderStub { IsConfigured = false };
@@ -2583,10 +2806,13 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    [DataRow("USER")]
-    [DataRow("STAFF")]
+    [DataRow("USER", DisplayName = "UT010_11_ResetPasswordAsync_PendingAccount_RequiresOtpAndStrongPassword")]
+    [DataRow("STAFF", DisplayName = "UT010_12_ResetPasswordAsync_PendingAccount_RequiresOtpAndStrongPassword")]
     public async Task PendingAccount_RequiresEmailOtpAndStrongPasswordBeforeActivation(string type)
     {
+        // Arrange: Chuẩn bị tài khoản USER hoặc STAFF ở trạng thái chờ.
+        // Act: Gọi ResetPasswordAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh OTP hợp lệ và mật khẩu mạnh mới kích hoạt, token không được dùng lại.
         var user = EnabledUser(); user.Status = "pending"; user.EmailVerifiedAt = null;
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = user.Email, FullName = "Staff", Position = "Dispatcher", Status = "pending", PasswordHash = "temporary", MustChangePassword = true };
         var sender = new EmailSenderStub();
@@ -2613,7 +2839,8 @@ public sealed class AuthServiceTests
         EmailSenderStub? emailSender = null,
         TestTimeProvider? timeProvider = null,
         LoginDeviceRepositoryStub? devices = null, IGoogleIdentityVerifier? google = null,
-        ILogger<AuthService>? logger = null, INotificationRepository? notifications = null) =>
+        ILogger<AuthService>? logger = null, INotificationRepository? notifications = null,
+        IDeviceLoginChallengeStore? deviceChallenges = null) =>
         new(
             userRepository,
             staffRepository,
@@ -2628,7 +2855,8 @@ public sealed class AuthServiceTests
             new VerifyOtpRequestValidator(),
             new ChangePasswordRequestValidator(),
             new ResetPasswordRequestValidator(),
-            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher(), logger, google, notifications);
+            devices ?? new LoginDeviceRepositoryStub(), new AuthUnitOfWorkStub(), CreateHasher(), logger, google, notifications,
+            deviceChallenges: deviceChallenges);
 
     private sealed class GoogleVerifierStub(GoogleIdentity identity) : IGoogleIdentityVerifier
     {
@@ -2645,8 +2873,13 @@ public sealed class AuthServiceTests
     // and replace provider details with a generic authentication error.
     [TestMethod]
     [TestCategory("BR030-01")]
-    public async Task GoogleLogin_RejectedVerifierPreservesLinkedAccountAndHidesProviderError()
+    // Thiết kế nghiệm thu: UTD-01.03-04, UTD-01.03-06 (phần từ chối của nhà cung cấp).
+    [TestCategory("UT094-07")]
+    public async Task UT094_07_GoogleLoginAsync_RejectedIdentity_HidesProviderDetails()
     {
+        // Arrange: Chuẩn bị dịch vụ Google từ chối danh tính.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không lộ chi tiết lỗi, giữ định danh cũ và không cấp phiên.
         var user = EnabledUser();
         user.GoogleSub = "linked-google-sub";
         var devices = new LoginDeviceRepositoryStub();
@@ -2663,24 +2896,35 @@ public sealed class AuthServiceTests
         Assert.IsEmpty(devices.Devices);
     }
 
+    // Chức năng: liên kết Google với tài khoản đã đăng ký. Arrange: email trùng, Google xác minh email nhưng chưa có mật khẩu xác nhận.
+    // Act: đăng nhập Google khi chưa xác nhận rồi cung cấp mật khẩu. Assert: lần đầu từ chối, không đổi tài khoản; lần sau mới liên kết đúng chủ sở hữu.
     [TestMethod]
-    public async Task GoogleLogin_ExistingEmailPreservesUserAndPassword()
+    [TestCategory("BR027-01")]
+    // Thiết kế nghiệm thu: UTD-01.03-06 (phần xác nhận quyền sở hữu khi email trùng).
+    [TestCategory("UT094-02")]
+    public async Task UT094_02_GoogleLoginAsync_MatchingEmailRequiresOwnershipProof_BindsOnlyAfterPassword()
     {
         var user = EnabledUser();
         var users = new UserRepositoryStub(user);
         var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("google-sub", user.Email, "Google Name", true, true)));
-        var response = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" }));
+        Assert.IsNull(user.GoogleSub);
+        Assert.IsNull(users.Added);
+        var response = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub", ExistingPassword = "existing-password" });
         Assert.AreEqual(user.AppUserId, response.UserId);
         Assert.AreEqual("google-sub", user.GoogleSub);
         Assert.IsNotNull(user.PasswordHash);
         Assert.IsNull(users.Added);
     }
 
-    // Additional registration security coverage for a Google-only application user.
+    // Chức năng: đăng nhập Google cho tài khoản đã đăng ký. Arrange: danh tính Google hợp lệ nhưng email chưa có tài khoản trong hệ thống.
+    // Act: gửi yêu cầu đăng nhập. Assert: từ chối, không tạo Customer, token hoặc email; không cấp phiên đăng nhập.
     [TestMethod]
-    public async Task GoogleLogin_NewUserHasNoPasswordAndCannotRegisterAgain()
+    [TestCategory("BR025-01")]
+    [TestCategory("UT094-01")]
+    public async Task UT094_01_GoogleLoginAsync_UnregisteredIdentity_DeniesWithoutCreatingAccount()
     {
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
@@ -2688,14 +2932,8 @@ public sealed class AuthServiceTests
         var service = CreateService(users, new StaffRepositoryStub(null), tokens,
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender,
             google: new GoogleVerifierStub(new("google-sub", "new@gmail.com", "New User", true, true)));
-        var first = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
-        var second = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
-        Assert.AreEqual(first.UserId, second.UserId);
-        Assert.IsNull(users.Added!.PasswordHash);
-        var error = await Assert.ThrowsExactlyAsync<ConflictException>(() => service.InitiateRegistrationAsync(new()
-        { Email = "new@gmail.com", FullName = "New User", Phone = "0901234567", Password = "StrongPass1!" }));
-        Assert.AreEqual("This email is linked to a Google account. Please sign in with Google and add a password using Change Password in Profile.", error.Message);
-        Assert.IsNull(users.Added.PasswordHash);
+        await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" }));
+        Assert.IsNull(users.Added);
         Assert.AreEqual(0, tokens.Tokens.Count);
         Assert.IsNull(sender.LastBody);
     }
@@ -2703,8 +2941,13 @@ public sealed class AuthServiceTests
     [TestMethod]
     [TestCategory("BR028-01")]
     [TestCategory("BR032-01")]
-    public async Task GoogleLogin_UnverifiedOrNonAuthoritativeEmailCannotLink()
+    // Thiết kế nghiệm thu: UTD-01.03-02.
+    [TestCategory("UT094-08")]
+    public async Task UT094_08_GoogleLoginAsync_UntrustedEmail_RejectsLink()
     {
+        // Arrange: Chuẩn bị email chưa xác minh hoặc không có xác nhận sở hữu.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối liên kết và không thay định danh.
         foreach (var verified in new[] { true, false })
         {
             var user = EnabledUser();
@@ -2719,8 +2962,12 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("BR029-01")]
-    public async Task GoogleLogin_DisabledAccountCannotSignIn()
+    [TestCategory("UT094-09")]
+    public async Task UT094_09_GoogleLoginAsync_LockedAccount_DeniesSignIn()
     {
+        // Arrange: Chuẩn bị tài khoản bị khóa.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không thể đăng nhập hoặc liên kết định danh.
         var user = EnabledUser();
         user.Status = "Locked";
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
@@ -2732,8 +2979,12 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("BR032-01")]
-    public async Task GoogleLogin_ThirdPartyEmailCanLinkAfterPasswordVerification()
+    [TestCategory("UT094-10")]
+    public async Task UT094_10_GoogleLoginAsync_ThirdPartyEmail_LinksWithPassword()
     {
+        // Arrange: Chuẩn bị email bên thứ ba và mật khẩu ứng dụng chính xác.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh liên kết đúng tài khoản hiện hành.
         var user = EnabledUser();
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
@@ -2744,8 +2995,12 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task GoogleLogin_LinkedSubjectPreservesIdentityWhenGoogleEmailChanges()
+    [TestCategory("UT094-11")]
+    public async Task UT094_11_GoogleLoginAsync_ChangedProviderEmail_PreservesLinkedIdentity()
     {
+        // Arrange: Chuẩn bị email Google thay đổi nhưng định danh đã liên kết còn khớp.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh giữ mã và email của tài khoản hiện tại.
         var user = EnabledUser();
         user.GoogleSub = "google-sub";
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
@@ -2758,8 +3013,12 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT002-06")]
-    public async Task PasswordStatusAndSetup_GoogleAccountAddsPasswordToSameUser()
+    public async Task UT002_06_ChangePasswordAsync_GoogleAccount_AddsPasswordWithoutChangingIdentity()
     {
+        // Mục đích: xác minh thiết lập mật khẩu lần đầu với điều kiện tài khoản Google chưa có mật khẩu.
+        // Arrange: tài khoản Google chưa có mật khẩu.
+        // Act: thiết lập mật khẩu lần đầu.
+        // Assert: hash mới thuộc cùng người dùng và không cho dùng lại luồng thiết lập.
         var user = EnabledUser();
         user.PasswordHash = null;
         user.GoogleSub = "google-sub";
@@ -2776,9 +3035,10 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [TestCategory("UT002-07")]
-    [TestCategory("UT002-08")]
-    public async Task PasswordSetup_RejectsMismatchedConfirmationAndDisabledAccount()
+    public async Task UT002_07_ChangePasswordAsync_MismatchedConfirmation_RejectsRequest()
     {
+        // Mục đích: không thiết lập mật khẩu nếu xác nhận không khớp.
+        // Arrange: tài khoản Google chưa có mật khẩu.
         var user = EnabledUser();
         user.PasswordHash = null;
         user.GoogleSub = "google-sub";
@@ -2786,24 +3046,42 @@ public sealed class AuthServiceTests
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
         await Assert.ThrowsExactlyAsync<RequestValidationException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
             new() { NewPassword = "StrongPass1!", ConfirmPassword = "WrongPass1!" }));
+        // Assert: mật khẩu vẫn trống.
         Assert.IsNull(user.PasswordHash);
+    }
+
+    [TestMethod]
+    [TestCategory("UT002-08")]
+    public async Task UT002_08_ChangePasswordAsync_DisabledAccount_RejectsRequest()
+    {
+        // Mục đích: tài khoản bị khóa không được thiết lập mật khẩu đầu tiên.
+        // Arrange: tài khoản Google chưa có mật khẩu nhưng trạng thái bị khóa.
+        var user = EnabledUser();
+        user.PasswordHash = null;
+        user.GoogleSub = "google-sub";
         user.Status = "Locked";
+        var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
+            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
+        // Act và Assert: yêu cầu bị từ chối, mật khẩu vẫn trống.
         await Assert.ThrowsExactlyAsync<AccountDisabledException>(() => service.ChangePasswordAsync(user.AppUserId, "USER",
             new() { NewPassword = "StrongPass1!", ConfirmPassword = "StrongPass1!" }));
         Assert.IsNull(user.PasswordHash);
     }
 
     [TestMethod]
-    [DataRow("Administrator")]
-    [DataRow("Dispatcher")]
-    [DataRow("MapModerator")]
+    [DataRow("Administrator", DisplayName = "UT094_12_GoogleLoginAsync_ExistingStaff_PreservesRoleAndSession")]
+    [DataRow("Dispatcher", DisplayName = "UT094_13_GoogleLoginAsync_ExistingStaff_PreservesRoleAndSession")]
+    [DataRow("MapModerator", DisplayName = "UT094_14_GoogleLoginAsync_ExistingStaff_PreservesRoleAndSession")]
     public async Task GoogleLogin_StaffPreservesIdentityRolePasswordAndCreatesStaffSession(string role)
     {
+        // Arrange: Chuẩn bị nhân viên có vai trò và mật khẩu đã lưu.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh giữ hồ sơ, vai trò và gắn phiên đúng nhân viên.
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", FullName = "Stored Staff Name", Position = role, Status = "active", PasswordHash = "stored-hash" };
         var users = new UserRepositoryStub(null); var devices = new LoginDeviceRepositoryStub();
         var service = CreateService(users, new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices,
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Google Name", true, true)));
-        var result = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "verified-token" });
+        var result = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "verified-token", ExistingPassword = "existing-password" });
         Assert.AreEqual(staff.StaffId, result.UserId); Assert.AreEqual("STAFF", result.LoginType); Assert.AreEqual(role, result.Role);
         Assert.AreEqual("Stored Staff Name", staff.FullName); Assert.AreEqual("stored-hash", staff.PasswordHash); Assert.AreEqual("staff-sub", staff.GoogleSub);
         Assert.IsNull(users.Added); Assert.AreEqual(staff.StaffId, devices.Devices.Single().StaffId); Assert.IsNull(devices.Devices.Single().AppUserId);
@@ -2811,10 +3089,13 @@ public sealed class AuthServiceTests
         Assert.AreEqual("STAFF", refreshed.LoginType); Assert.AreEqual(staff.StaffId, refreshed.UserId);
     }
     [TestMethod]
-    [DataRow("Customer")]
-    [DataRow("Supporter")]
+    [DataRow("Customer", DisplayName = "UT094_15_GoogleLoginAsync_UserRequestsStaffMode_DeniesWithoutChangingRole")]
+    [DataRow("Supporter", DisplayName = "UT094_16_GoogleLoginAsync_UserRequestsStaffMode_DeniesWithoutChangingRole")]
     public async Task GoogleLogin_UserCannotAccessStaffLogin(string role)
     {
+        // Arrange: Chuẩn bị Customer hoặc Supporter dùng chế độ đăng nhập nhân viên.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối và giữ vai trò người dùng.
         var user = new AppUser { AppUserId = Guid.NewGuid(), Email = "user@gmail.com", GoogleSub = "user-sub", UserType = role, Status = "active" };
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("user-sub", user.Email, "Name", true, true)));
@@ -2824,8 +3105,12 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task GoogleLogin_StaffMustExistAndDoesNotCreateUserFallback()
+    [TestCategory("UT094-17")]
+    public async Task UT094_17_GoogleLoginAsync_UnknownStaff_RejectsWithoutCreatingUser()
     {
+        // Arrange: Chuẩn bị email Google không thuộc nhân viên nào.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối và không tạo tài khoản thay thế.
         var users = new UserRepositoryStub(null);
         var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", "unknown@gmail.com", "Name", true, true)));
@@ -2833,12 +3118,15 @@ public sealed class AuthServiceTests
         Assert.IsNull(users.Added);
     }
     [TestMethod]
-    [DataRow("pending")]
-    [DataRow("suspended")]
-    [DataRow("deleted")]
+    [DataRow("pending", DisplayName = "UT094_18_GoogleLoginAsync_InactiveStaff_DeniesWithoutLinking")]
+    [DataRow("suspended", DisplayName = "UT094_19_GoogleLoginAsync_InactiveStaff_DeniesWithoutLinking")]
+    [DataRow("deleted", DisplayName = "UT094_20_GoogleLoginAsync_InactiveStaff_DeniesWithoutLinking")]
     [TestCategory("BR029-01")]
     public async Task GoogleLogin_NonActiveStaffCannotLinkOrLogin(string status)
     {
+        // Arrange: Chuẩn bị nhân viên đang chờ, đình chỉ hoặc đã xóa.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh không cấp phiên và không liên kết Google.
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = status };
         var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, true)));
@@ -2846,8 +3134,12 @@ public sealed class AuthServiceTests
         Assert.IsNull(staff.GoogleSub);
     }
     [TestMethod]
-    public async Task GoogleLogin_StaffThirdPartyEmailNeedsApplicationPasswordAndRejectsOtherSubject()
+    [TestCategory("UT094-21")]
+    public async Task UT094_21_GoogleLoginAsync_ThirdPartyStaffEmail_RequiresMatchingProof()
     {
+        // Arrange: Chuẩn bị email nhân viên dùng tên miền bên thứ ba.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh yêu cầu mật khẩu rồi từ chối nếu định danh đã thuộc subject khác.
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@example.com", Position = "Dispatcher", Status = "active", PasswordHash = "hash" };
         var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Name", true, false)));
@@ -2861,7 +3153,7 @@ public sealed class AuthServiceTests
     // Additional cross-domain registration coverage for an email owned by a staff account.
     [TestMethod]
     [TestCategory("UT005-05")]
-    public async Task InitiateRegistration_StaffEmailThrowsConflictWithoutSideEffects()
+    public async Task UT005_05_InitiateRegistrationAsync_InitiateRegistrationStaffEmailThrowsConflictWithoutSideEffects_InitiateRegistrationStaffEmailThrowsConflictWithoutSideEffects()
     {
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = "active" };
         var users = new UserRepositoryStub(null);
@@ -2882,8 +3174,12 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task GoogleLogin_StaffEmailCannotProvisionApplicationUser()
+    [TestCategory("UT094-22")]
+    public async Task UT094_22_GoogleLoginAsync_StaffEmailInUserMode_DeniesProvisioning()
     {
+        // Arrange: Chuẩn bị dùng email nhân viên ở chế độ người dùng.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối và không tự tạo người dùng.
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Status = "active" };
         var users = new UserRepositoryStub(null);
         var service = CreateService(users, new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(),
@@ -2895,8 +3191,12 @@ public sealed class AuthServiceTests
     }
     [TestMethod]
     [TestCategory("UT002-09")]
-    public async Task GoogleOnlyStaffCanSetFirstPasswordWithoutChangingIdentity()
+    public async Task UT002_09_ChangePasswordAsync_GoogleStaff_PreservesIdentity()
     {
+        // Mục đích: xác minh thiết lập mật khẩu lần đầu với điều kiện nhân viên Google chưa có mật khẩu.
+        // Arrange: nhân viên Google chưa có mật khẩu.
+        // Act: thiết lập mật khẩu lần đầu.
+        // Assert: hash được lưu và Google subject giữ nguyên.
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "staff@gmail.com", Position = "Dispatcher", Status = "active", GoogleSub = "staff-sub" };
         var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)));
         await service.ChangePasswordAsync(staff.StaffId, "STAFF", new() { NewPassword = "StrongPass1!", ConfirmPassword = "StrongPass1!" });
@@ -2904,8 +3204,12 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task GoogleLogin_LinkedStaffUsesStableSubjectAndRejectsInvalidDomain()
+    [TestCategory("UT094-23")]
+    public async Task UT094_23_GoogleLoginAsync_LinkedStaff_PreservesIdentityAndRejectsInvalidType()
     {
+        // Arrange: Chuẩn bị định danh đã liên kết, email mới và loại đăng nhập ADMIN.
+        // Act: Gọi GoogleLoginAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh giữ danh tính nhân viên và từ chối loại không hợp lệ.
         var staff = new Staff { StaffId = Guid.NewGuid(), Email = "original@example.com", GoogleSub = "staff-sub", Position = "Administrator", Status = "active" };
         var service = CreateService(new UserRepositoryStub(null), new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(false), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("staff-sub", "changed@gmail.com", "Name", true, true)));
@@ -3029,7 +3333,7 @@ public sealed class AuthServiceTests
                     : null);
         }
 
-        public Task<bool> ExistsAsync(
+        public virtual Task<bool> ExistsAsync(
             Expression<Func<TEntity, bool>> predicate,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(entity is not null && predicate.Compile()(entity));
@@ -3083,6 +3387,12 @@ public sealed class AuthServiceTests
         public int FindByRefreshHashCallCount { get; private set; }
         public int TrackedLookupCallCount { get; private set; }
         public override Task AddAsync(LoginDevice entity, CancellationToken cancellationToken = default) { Devices.Add(entity); return Task.CompletedTask; }
+        public override Task<bool> ExistsAsync(Expression<Func<LoginDevice, bool>> predicate, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Devices.Any(predicate.Compile()));
+        public Task<LoginDevice?> FindLatestActiveMobileAsync(Guid ownerId, DateTime now, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Devices.Where(device => device.AppUserId == ownerId && device.RevokedAt == null &&
+                device.ExpiresAt > now && device.Platform is "android" or "ios")
+                .OrderByDescending(device => device.CreatedAt).FirstOrDefault());
         public override Task<LoginDevice?> FirstOrDefaultAsync(Expression<Func<LoginDevice, bool>> predicate, CancellationToken cancellationToken = default)
         {
             TrackedLookupCallCount++;
@@ -3099,6 +3409,19 @@ public sealed class AuthServiceTests
             foreach (var device in Devices.Where(d => (isStaff ? d.StaffId == ownerId : d.AppUserId == ownerId) && d.RevokedAt == null)) device.RevokedAt = now;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class DeviceLoginChallengeStoreStub : IDeviceLoginChallengeStore
+    {
+        private DeviceLoginChallenge? _challenge;
+
+        public Task<DeviceLoginChallenge?> ReadAsync(Guid accountId, CancellationToken ct) => Task.FromResult(_challenge);
+        public Task WriteAsync(Guid accountId, DeviceLoginChallenge challenge, CancellationToken ct)
+        {
+            _challenge = challenge;
+            return Task.CompletedTask;
+        }
+        public Task<bool> ReserveOtpEmailAsync(Guid accountId, TimeSpan cooldown, CancellationToken ct) => Task.FromResult(true);
     }
 
     private sealed class PasswordHasherStub(bool verifyResult) : IPasswordHasher
@@ -3161,11 +3484,14 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    [DataRow("USER", false)]
-    [DataRow("STAFF", false)]
-    [DataRow("USER", true)]
+    [DataRow("USER", false, DisplayName = "UT002_10_ChangePasswordAsync_ValidRequest_PersistsNoticeAndAttemptsEmail")]
+    [DataRow("STAFF", false, DisplayName = "UT002_11_ChangePasswordAsync_ValidRequest_PersistsNoticeAndAttemptsEmail")]
+    [DataRow("USER", true, DisplayName = "UT002_12_ChangePasswordAsync_ValidRequest_PersistsNoticeAndAttemptsEmail")]
     public async Task ChangePassword_CreatesPrivateNoticeAndSendsTimestampEmail(string loginType, bool failEmail)
     {
+        // Arrange: Chuẩn bị yêu cầu đổi mật khẩu hợp lệ của USER hoặc STAFF.
+        // Act: Gọi ChangePasswordAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh lưu thông báo riêng và thử gửi email có thời điểm đổi.
         var user = EnabledUser();
         var staff = new Staff { StaffId = user.AppUserId, Email = "staff@example.test", FullName = "Staff",
             Position = "Dispatcher", Status = "active", PasswordHash = "old-hash" };
@@ -3195,8 +3521,12 @@ public sealed class AuthServiceTests
     }
 
     [TestMethod]
-    public async Task ChangePassword_InvalidCurrentPasswordDoesNotNotify()
+    [TestCategory("UT002-13")]
+    public async Task UT002_13_ChangePasswordAsync_WrongCurrentPassword_SkipsNotification()
     {
+        // Arrange: Chuẩn bị mật khẩu hiện tại không đúng.
+        // Act: Gọi ChangePasswordAsync với dữ liệu của từng trường hợp.
+        // Assert: Xác minh từ chối và không gửi thông báo.
         var user = EnabledUser(); var email = new EmailSenderStub();
         var notices = new Moq.Mock<INotificationRepository>();
         var service = CreateService(new UserRepositoryStub(user), new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),

@@ -22,6 +22,8 @@ Profile mới không chấp nhận 3.41.9 hoặc Flutter 3.50.0 có framework re
 
 Public Web client ID đã có trong profile; không dùng Android client ID thay thế.
 Package và release SHA-1 dùng chung, không đăng ký lại cho từng desktop hay điện thoại.
+User release dùng SHA-1 `4D:F6:4D:F7:C9:EE:6A:75:4C:0C:6D:D2:F6:9B:E1:B7:2F:CB:37:F2`,
+khớp keystore hiện có và Android OAuth client User đã được chủ dự án xác nhận.
 
 Ví dụ cài SDK riêng trên laptop B có ổ D: (mỗi dòng là một lệnh, chỉ clone một lần
 khi thư mục đích chưa tồn tại; không thay đổi SDK Flutter khác trên máy):
@@ -41,7 +43,23 @@ flutter --version --machine
 Flutter cần tải cache SDK trong lần chạy đầu. Cấu hình JDK 21 bằng đường dẫn thật
 đã cài trên máy B; không sao chép đường dẫn JBR của máy A nếu máy B dùng JBR 25.
 Thay vì đổi PATH, có thể truyền `-FlutterPath 'D:\flutter-sos-3.50.0\bin\flutter.bat'`
-vào script build để chọn SDK riêng trực tiếp. SDK sai sẽ bị chặn trước compile.
+vào script build để chọn SDK riêng trực tiếp. Khi không truyền `-FlutterPath`,
+script tự chọn thư mục `flutter-sos-3.50.0` ở gốc ổ đĩa chứa project nếu đã cài
+(ví dụ `D:\flutter-sos-3.50.0`), rồi mới dùng Flutter trong PATH. SDK được chọn
+vẫn phải qua kiểm tra version/revision trước compile.
+
+Staff WAN mặc định build trong bản sao để giữ nguyên lockfile local và các thay
+đổi của người dùng, kể cả khi lockfile được tạo bởi SDK khác:
+
+```powershell
+.\tools\build_release_apk.ps1 -App staff -BuildNumber 3
+```
+
+Chế độ này làm mới bản sao source trong `build/staff-release-workspace`, chạy
+`pub get` chỉ trong bản sao, rồi build với kiểm tra lockfile và chữ ký như bình
+thường. APK đã xác minh được chép về `build/distribution/`; lockfile gốc giữ nguyên.
+Có thể chọn rõ `-Isolated` cho User/Staff; truyền `-Isolated:$false` nếu muốn
+kiểm tra lockfile gốc nghiêm ngặt và không đồng bộ dependency trong bản sao.
 
 ## Build từ bất kỳ thư mục PowerShell nào
 

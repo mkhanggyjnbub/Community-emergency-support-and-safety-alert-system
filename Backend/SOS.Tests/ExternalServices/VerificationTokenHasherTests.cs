@@ -12,7 +12,8 @@ namespace SOS.Tests.ExternalServices;
 public sealed class VerificationTokenHasherTests
 {
     [TestMethod]
-    public void Otp_UsesHmacSha256WithChallengeContextAndBackendKey()
+    [TestCategory("UT371-02")]
+    public void UT371_02_HashOtp_OtpUsesHmacSha256WithChallengeContextAndBackendKey_OtpUsesHmacSha256WithChallengeContextAndBackendKey()
     {
         var key = new string('s', 32);
         var hasher = Create(key);
@@ -28,7 +29,8 @@ public sealed class VerificationTokenHasherTests
     }
 
     [TestMethod]
-    public void RandomToken_UsesSha256AndFitsExistingColumn()
+    [TestCategory("UT371-03")]
+    public void UT371_03_HashOtp_RandomTokenUsesSha256AndFitsExistingColumn_RandomTokenUsesSha256AndFitsExistingColumn()
     {
         var hash = Create(new string('s', 32)).HashRandomToken("high-entropy-token");
         Assert.AreEqual(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("high-entropy-token"))), hash);
@@ -36,7 +38,8 @@ public sealed class VerificationTokenHasherTests
     }
 
     [TestMethod]
-    public void MissingDedicatedKey_DerivesDistinctOtpKeyFromBackendSecret()
+    [TestCategory("UT371-01")]
+    public void UT371_01_HashOtp_MissingDedicatedKeyDerivesDistinctOtpKeyFromBackendSecret_MissingDedicatedKeyDerivesDistinctOtpKeyFromBackendSecret()
     {
         var hasher = Create(null);
         var id = Guid.NewGuid();

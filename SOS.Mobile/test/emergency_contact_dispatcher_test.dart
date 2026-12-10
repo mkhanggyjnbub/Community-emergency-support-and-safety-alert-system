@@ -4,10 +4,21 @@ import 'package:community_emergency_sos/services/emergency_communication_service
 import 'package:community_emergency_sos/services/emergency_contact_dispatcher.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'unit_case_titles.dart';
+
+const reportTitles = {
+  "sends configured SMS with location and calls contacts by priority": "[UT506-04] DeviceEmergencyContactDispatcherDispatch_SendsConfiguredSMSWithLocationAndCallsContactsByPriority_SendsConfiguredSMSWithLocationAndCallsContactsByPriority",
+  "keeps short SOS text and location in one SMS": "[UT506-03] DeviceEmergencyContactDispatcherDispatch_ShortSOSTextAndLocationInOneSMS_KeepsShortSOSTextAndLocationInOneSMS",
+  "still sends SOS text if the separate location SMS fails": "[UT506-06] DeviceEmergencyContactDispatcherDispatch_StillSendsSOSTextIfTheSeparateLocationSMSFails_StillSendsSOSTextIfTheSeparateLocationSMSFails",
+  "does not send or call when required permissions are denied": "[UT506-01] DeviceEmergencyContactDispatcherDispatch_DoesNotSendOrCallWhenRequiredPermissionsAreDenied_DoesNotSendOrCallWhenRequiredPermissionsAreDenied",
+  "separates failed sends from sends without Android confirmation": "[UT506-05] DeviceEmergencyContactDispatcherDispatch_SeparatesFailedSendsFromSendsWithoutAndroidConfirmation_SeparatesFailedSendsFromSendsWithoutAndroidConfirmation",
+  "explains missing default SMS SIM": "[UT506-02] DeviceEmergencyContactDispatcherDispatch_ExplainsMissingDefaultSMSSIM_ExplainsMissingDefaultSMSSIM"
+};
+
 
 void main() {
   test(
-    'sends configured SMS with location and calls contacts by priority',
+    reportCaseTitle('sends configured SMS with location and calls contacts by priority', reportTitles),
     () async {
       final repository = _EmergencyContactRepositoryFake([
         _contact('second', '+84900000002', sms: true, call: true, priority: 2),
@@ -43,7 +54,7 @@ void main() {
     },
   );
 
-  test('keeps short SOS text and location in one SMS', () async {
+  test(reportCaseTitle('keeps short SOS text and location in one SMS', reportTitles), () async {
     final gateway = _EmergencyCommunicationGatewayFake();
     final result =
         await DeviceEmergencyContactDispatcher(
@@ -63,7 +74,7 @@ void main() {
     expect(gateway.sentMessages.single, startsWith('SOS\nVị trí hiện tại:'));
   });
 
-  test('still sends SOS text if the separate location SMS fails', () async {
+  test(reportCaseTitle('still sends SOS text if the separate location SMS fails', reportTitles), () async {
     final gateway = _EmergencyCommunicationGatewayFake(
       failingMessageContains: 'Vị trí hiện tại:',
     );
@@ -84,7 +95,7 @@ void main() {
     expect(gateway.sentMessages.last, 'Tôi đang gặp nguy hiểm');
   });
 
-  test('does not send or call when required permissions are denied', () async {
+  test(reportCaseTitle('does not send or call when required permissions are denied', reportTitles), () async {
     final gateway = _EmergencyCommunicationGatewayFake(
       smsGranted: false,
       callGranted: false,
@@ -110,7 +121,7 @@ void main() {
   });
 
   test(
-    'separates failed sends from sends without Android confirmation',
+    reportCaseTitle('separates failed sends from sends without Android confirmation', reportTitles),
     () async {
       final gateway = _EmergencyCommunicationGatewayFake(
         failingSms: {'0900000001'},
@@ -138,7 +149,7 @@ void main() {
     },
   );
 
-  test('explains missing default SMS SIM', () async {
+  test(reportCaseTitle('explains missing default SMS SIM', reportTitles), () async {
     final gateway = _EmergencyCommunicationGatewayFake(
       noDefaultSimSms: {'0900000001'},
     );
