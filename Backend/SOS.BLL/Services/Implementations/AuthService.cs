@@ -65,18 +65,18 @@ public sealed partial class AuthService(
                     EnsureEnabled(user);
                     if (!string.IsNullOrEmpty(user.GoogleSub))
                         throw new ConflictException("This account is already linked to another Google identity.");
-                    // Xác nhận quyền sở hữu tài khoản hiện có trước khi liên kết Google, kể cả khi email đã xác minh.
-                    if (string.IsNullOrEmpty(request.ExistingPassword)
-                        || string.IsNullOrEmpty(user.PasswordHash) || !passwords.Verify(request.ExistingPassword, user.PasswordHash))
-                        throw new ConflictException("Enter your existing app password in the password field, then select Google again to link this email securely.");
+                    EnsureGoogleLinkAllowed(identity, request.ExistingPassword, user.PasswordHash);
                     user.GoogleSub = identity.Subject;
                     user.EmailVerifiedAt ??= Now;
                     user.UpdatedAt = Now;
                 }
                 else
                 {
-                    // Google login chỉ dành cho tài khoản đã đăng ký; không tự tạo Customer mới.
-                    throw new AuthenticationFailedException();
+                    var name = string.IsNullOrWhiteSpace(identity.Name) ? email : identity.Name.Trim();
+                    user = AuthMappings.ToNewCustomer(name[..Math.Min(name.Length, RegisterRequestValidator.FullNameMaxLength)],
+                        email, null, null, Now);
+                    user.GoogleSub = identity.Subject;
+                    await users.AddAsync(user, ct);
                 }
             }
             EnsureEnabled(user);
@@ -103,9 +103,7 @@ public sealed partial class AuthService(
             EnsureEnabled(staff.Status);
             if (string.IsNullOrEmpty(staff.GoogleSub))
             {
-                if (string.IsNullOrEmpty(request.ExistingPassword)
-                    || string.IsNullOrEmpty(staff.PasswordHash) || !passwords.Verify(request.ExistingPassword, staff.PasswordHash))
-                    throw new ConflictException("Enter your existing app password in the password field, then select Google again to link this email securely.");
+                EnsureGoogleLinkAllowed(identity, request.ExistingPassword, staff.PasswordHash);
                 staff.GoogleSub = identity.Subject;
                 staff.EmailVerifiedAt ??= Now;
                 staff.UpdatedAt = Now;
@@ -122,6 +120,15 @@ public sealed partial class AuthService(
             await devices.AddAsync(device, ct);
             return IssueToken(FromStaff(staff), AuthConstants.StaffLoginType, device);
         }, cancellationToken);
+    }
+
+    private void EnsureGoogleLinkAllowed(GoogleIdentity identity, string? existingPassword, string? passwordHash)
+    {
+        // Google cannot confirm current ownership of an email address it does not manage.
+        if (identity.AuthoritativeEmail) return;
+        if (string.IsNullOrEmpty(existingPassword) || string.IsNullOrEmpty(passwordHash)
+            || !passwords.Verify(existingPassword, passwordHash))
+            throw new ConflictException("Google does not manage this email address. To link your SOS account, enter your SOS password on the SOS login screen and try Google sign-in again.");
     }
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
