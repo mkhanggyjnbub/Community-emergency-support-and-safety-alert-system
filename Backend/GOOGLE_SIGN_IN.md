@@ -151,13 +151,15 @@ their stored role, and never creates a User or Staff account.
 It returns the same login envelope as `/api/auth/login`.
 
 - Look up the Google subject first, so an already linked account keeps its user ID.
-- Otherwise match the normalized email to an existing active account and link it.
-- For verified Gmail/Google Workspace identities, Google is authoritative for the email.
-- For other email domains, first linking requires the existing app password. Enter it
-  in the login password field and select Google again. The password is verified, not changed.
+- On first sign-in, a verified Gmail or Google Workspace email can link to the
+  matching active SOS account directly from the Google account picker.
+- For a Google Account with an email address that Google does not manage, linking
+  an existing SOS account requires its current password. Enter it on the SOS login
+  screen before selecting Google again.
 - A different Google subject cannot replace a previously linked subject.
 - Pending/disabled accounts are not activated or unlocked by Google sign-in.
-- A new Google user is a Customer, has no password and keeps the usual SOS defaults.
+- When USER sign-in finds no existing account, it creates an active Customer with
+  the verified Google email, no SOS password, and the usual SOS defaults.
 - Registration of an existing Google-only email returns conflict and directs the user
   to Google sign-in and password setup in Profile.
 - `GET /api/profile` includes `hasPassword` and `isGoogleLinked` for the
