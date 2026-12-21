@@ -26,7 +26,7 @@ if (!$PSBoundParameters.ContainsKey('ExpectedSigningSha1')) {
     $ExpectedSigningSha1 = if ($isStaff) {
         '98:4B:0C:AF:07:1A:1C:AA:E9:57:EB:C3:7E:E5:BB:52:F5:0F:07:5A'
     } else {
-        'A9:3A:75:4A:9D:B5:D9:1D:B2:BA:54:B6:B0:DC:7B:82:26:C4:49:CB'
+        '4D:F6:4D:F7:C9:EE:6A:75:4C:0C:6D:D2:F6:9B:E1:B7:2F:CB:37:F2'
     }
 }
 if ($PSBoundParameters.ContainsKey('App') -and !$PSBoundParameters.ContainsKey('Connection')) {
