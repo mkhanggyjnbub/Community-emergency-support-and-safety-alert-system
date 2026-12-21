@@ -20,12 +20,11 @@ namespace SOS.Tests.Integration;
 [TestClass]
 public sealed class NotificationCancellationTests
 {
-    // Chức năng: ẩn thông báo đã tạo. Arrange: thông báo đã lên lịch, thông báo ẩn sẵn và lượt gửi lại đến hạn.
-    // Act: người tạo ẩn thông báo rồi worker nhận hàng đợi. Assert: danh sách người tạo không còn mục ẩn, nhưng worker vẫn nhận đủ các mục đến hạn.
+    // Deleting a scheduled notice cancels delivery, including pending retries hidden by older versions.
     [TestMethod]
     [TestCategory("UT112-06")]
     [TestCategory("BR204-01")]
-    public async Task UT112_06_DeleteScheduledNotification_HidesCreatorListing_PreservesWorkerDelivery()
+    public async Task UT112_06_DeleteScheduledNotification_CancelsWorkerDelivery()
     {
         IntegrationTestEnvironment.EnsurePostgres();
         var connectionString = Environment.GetEnvironmentVariable("SOS_NOTIFICATION_TEST_DATABASE");
@@ -127,7 +126,7 @@ public sealed class NotificationCancellationTests
 
             var claimed = await repository.ClaimDueScheduledAsync(now, 20);
             CollectionAssert.AreEquivalent(
-                new[] { scheduledId, legacyHiddenId, legacyProcessingId, unaffectedId },
+                new[] { unaffectedId },
                 claimed.Select(notification => notification.NotificationId).ToArray());
             Assert.IsTrue(claimed.All(notification => notification.LifecycleStatus == "processing"));
             Assert.AreEqual(0, await repository.DeleteCreatedNotificationAsync(unaffectedId, ownerId));

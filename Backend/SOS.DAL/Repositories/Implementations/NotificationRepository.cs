@@ -305,14 +305,15 @@ public sealed class NotificationRepository : GenericRepository<Notification>, IN
             // Keep the long lease once recipient fan-out has started, but recover a row
             // quickly when the process stopped immediately after claiming it. Recipient
             // delivery is idempotent, while an empty recipient set proves fan-out never began.
-            // Ẩn khỏi danh sách của người tạo không hủy lịch gửi hay lượt thử gửi lại.
+            // A hidden scheduled notification was cancelled by its creator.
             var staleBefore = utcNow.AddMinutes(-30);
             var abandonedBeforeFanOut = utcNow.AddMinutes(-1);
             claimed = await Entities.FromSqlInterpolated($"""
-                SELECT * FROM notification
+                SELECT notification.*, notification.xmin FROM notification
                 WHERE (
-                    (lifecycle_status = 'scheduled' AND scheduled_at <= {utcNow})
+                    (lifecycle_status = 'scheduled' AND is_hidden_by_creator = false AND scheduled_at <= {utcNow})
                     OR (lifecycle_status = 'processing' AND delivery_attempts < 3 AND
+                       is_hidden_by_creator = false AND
                        (processing_started_at < {staleBefore}
                         OR (processing_started_at < {abandonedBeforeFanOut}
                             AND NOT EXISTS (
