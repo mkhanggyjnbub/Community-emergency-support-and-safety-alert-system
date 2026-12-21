@@ -2896,44 +2896,58 @@ public sealed class AuthServiceTests
         Assert.IsEmpty(devices.Devices);
     }
 
-    // Chức năng: liên kết Google với tài khoản đã đăng ký. Arrange: email trùng, Google xác minh email nhưng chưa có mật khẩu xác nhận.
-    // Act: đăng nhập Google khi chưa xác nhận rồi cung cấp mật khẩu. Assert: lần đầu từ chối, không đổi tài khoản; lần sau mới liên kết đúng chủ sở hữu.
+    // Google quản lý địa chỉ email trùng với tài khoản đang hoạt động.
     [TestMethod]
     [TestCategory("BR027-01")]
     // Thiết kế nghiệm thu: UTD-01.03-06 (phần xác nhận quyền sở hữu khi email trùng).
     [TestCategory("UT094-02")]
-    public async Task UT094_02_GoogleLoginAsync_MatchingEmailRequiresOwnershipProof_BindsOnlyAfterPassword()
+    public async Task UT094_02_GoogleLoginAsync_AuthoritativeEmail_LinksWithoutPassword()
     {
         var user = EnabledUser();
         var users = new UserRepositoryStub(user);
+        var passwords = new PasswordHasherStub(false);
         var service = CreateService(users, new StaffRepositoryStub(null), new AuthTokenRepositoryStub(),
-            new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
+            passwords, new AccessTokenProviderStub("jwt", Now.AddMinutes(15)),
             google: new GoogleVerifierStub(new("google-sub", user.Email, "Google Name", true, true)));
-        await Assert.ThrowsExactlyAsync<ConflictException>(() => service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" }));
-        Assert.IsNull(user.GoogleSub);
-        Assert.IsNull(users.Added);
-        var response = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub", ExistingPassword = "existing-password" });
+
+        var response = await service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" });
+
         Assert.AreEqual(user.AppUserId, response.UserId);
         Assert.AreEqual("google-sub", user.GoogleSub);
         Assert.IsNotNull(user.PasswordHash);
+        Assert.AreEqual(0, passwords.VerifyCallCount);
         Assert.IsNull(users.Added);
     }
 
-    // Chức năng: đăng nhập Google cho tài khoản đã đăng ký. Arrange: danh tính Google hợp lệ nhưng email chưa có tài khoản trong hệ thống.
-    // Act: gửi yêu cầu đăng nhập. Assert: từ chối, không tạo Customer, token hoặc email; không cấp phiên đăng nhập.
     [TestMethod]
     [TestCategory("BR025-01")]
     [TestCategory("UT094-01")]
-    public async Task UT094_01_GoogleLoginAsync_UnregisteredIdentity_DeniesWithoutCreatingAccount()
+    public async Task UT094_01_GoogleLoginAsync_UnregisteredIdentity_CreatesCustomerAndReusesItOnRetry()
     {
         var users = new UserRepositoryStub(null);
         var tokens = new AuthTokenRepositoryStub();
         var sender = new EmailSenderStub();
         var service = CreateService(users, new StaffRepositoryStub(null), tokens,
             new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), sender,
-            google: new GoogleVerifierStub(new("google-sub", "new@gmail.com", "New User", true, true)));
-        await Assert.ThrowsExactlyAsync<AuthenticationFailedException>(() => service.GoogleLoginAsync(new() { IdToken = "verified-by-stub" }));
-        Assert.IsNull(users.Added);
+            google: new GoogleVerifierStub(new("google-sub", "New@gmail.com", " New User ", true, true)));
+
+        var request = new GoogleLoginRequest { IdToken = "verified-by-stub" };
+        var first = await service.GoogleLoginAsync(request);
+        var created = users.Added!;
+        var second = await service.GoogleLoginAsync(request);
+
+        Assert.AreSame(created, users.Added);
+        Assert.AreEqual(created.AppUserId, first.UserId);
+        Assert.AreEqual(first.UserId, second.UserId);
+        Assert.AreEqual("USER", first.LoginType);
+        Assert.AreEqual("Customer", first.Role);
+        Assert.AreEqual("active", created.Status);
+        Assert.AreEqual("new@gmail.com", created.Email);
+        Assert.AreEqual("New User", created.FullName);
+        Assert.AreEqual("google-sub", created.GoogleSub);
+        Assert.AreEqual(Now.UtcDateTime, created.EmailVerifiedAt);
+        Assert.IsNull(created.PasswordHash);
+        Assert.IsNull(created.PhoneNumber);
         Assert.AreEqual(0, tokens.Tokens.Count);
         Assert.IsNull(sender.LastBody);
     }
@@ -3081,7 +3095,7 @@ public sealed class AuthServiceTests
         var users = new UserRepositoryStub(null); var devices = new LoginDeviceRepositoryStub();
         var service = CreateService(users, new StaffRepositoryStub(staff), new AuthTokenRepositoryStub(), new PasswordHasherStub(true), new AccessTokenProviderStub("jwt", Now.AddMinutes(15)), devices: devices,
             google: new GoogleVerifierStub(new("staff-sub", staff.Email, "Google Name", true, true)));
-        var result = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "verified-token", ExistingPassword = "existing-password" });
+        var result = await service.GoogleLoginAsync(new() { LoginType = "STAFF", IdToken = "verified-token" });
         Assert.AreEqual(staff.StaffId, result.UserId); Assert.AreEqual("STAFF", result.LoginType); Assert.AreEqual(role, result.Role);
         Assert.AreEqual("Stored Staff Name", staff.FullName); Assert.AreEqual("stored-hash", staff.PasswordHash); Assert.AreEqual("staff-sub", staff.GoogleSub);
         Assert.IsNull(users.Added); Assert.AreEqual(staff.StaffId, devices.Devices.Single().StaffId); Assert.IsNull(devices.Devices.Single().AppUserId);
